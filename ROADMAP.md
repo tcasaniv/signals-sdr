@@ -99,6 +99,29 @@ Cada pipeline se divide transparentemente en 4 etapas pedagógicas:
 
 ## 3. Próximas Fases de Desarrollo
 
+### Fase Prioritaria (Inmediata): Suite de Modulación Digital, Generador de Señales y Código Morse (v0.4.6)
+Esta fase tiene prioridad inmediata sobre cualquier desarrollo posterior con el objetivo de dotar a Signals SDR de herramientas fundamentales de telecomunicaciones digitales y de instrumentación de laboratorio:
+1. **Separación de Responsabilidades en Crates Independientes:**
+   - Publicación previa en `crates.io` de crates especializados con CLI, tests y compatibilidad WASM:
+     - `signal-generator`: Generador de formas de onda (seno, cuadrada con ciclo de trabajo ajustable, triangular, sierra, ruido blanco/gaussiano, chirp) para audio e I/Q.
+     - `ask-modulator`: Modulaciones digitales de amplitud OOK (On-Off Keying) binario y multinivel $M$-ASK.
+     - `fsk-modulator`: Modulaciones digitales de frecuencia 2-FSK, 4-FSK y fase continua (CPFSK).
+     - `psk-modulator`: Modulaciones digitales de fase BPSK, QPSK con codificación Gray y filtro conformado de pulsos Root-Raised Cosine (RRC).
+     - `cw-modulator`: Codificador de texto a telegrafía Morse internacional (ITU) con control de WPM, conformación de envolvente coseno alzado anti-clicks y síntesis CW/MCW.
+2. **Nuevos Pipelines Didácticos en Signals SDR:**
+   - **Pipeline de Modulación Digital (OOK / ASK / FSK / BPSK / QPSK):**
+     - Subpestaña 1 (Fuente): Generador de datos de 8 bits mediante DIP-Switch interactivo visual (con lectura binaria, hexadecimal, decimal y ASCII), modo de señal sintética y texto libre.
+     - Subpestaña 2 (Modular): Selección de modulador digital, control de velocidad de símbolos (baud rate), muestras por símbolo (SPS), filtro RRC y diagrama de constelación I/Q interactivo en tiempo real con osciloscopio y analizador FFT.
+     - Subpestañas 3 y 4: Efectos de canal completos y transmisión multidestino (SDR Seify, RTL-TCP, streaming UDP GNU Radio, Instrumento Virtual y archivos I/Q).
+   - **Pipeline de Código Morse CW:**
+     - Subpestaña 1 (Fuente): Entrada de texto libre, visualización instantánea de puntos y rayas ITU, ajuste de WPM y sidetone audible.
+     - Subpestaña 2 (Modular): Generación de portadora pura CW y modulación MCW con rampa de subida y bajada anti-clicks.
+     - Subpestañas 3 y 4: Flujo pedagógico estándar completo.
+   - **Pipeline Generador de Señales Sintéticas:**
+     - Instrumento de generación analógica y RF en laboratorio para calibración y pruebas de equipos SDR receptores.
+3. **Desacoplamiento Futuro de Efectos de Canal:**
+   - Plan de extracción del módulo de efectos de canal (`AWGN`, `Doppler`, `Multipath Fading Rayleigh/Rician`, `FSPL`) a un crate autónomo en Rust reutilizable fuera de la aplicación.
+
 ### Fase 4: Protocolos Satelitales y de Telemetría Avanzados (v0.5.0 - Q1-Q2 2027)
 1. **NOAA HRPT Completo:** Flujo de tramas Minor Frame / Major Frame con telemetría AVHRR de 5 canales espectrales en tiempo real.
 2. **GOES LRIT / HRIT:** Transmisión digital de satélites meteorológicos geoestacionarios con tramas CCSDS y modulación QPSK.
