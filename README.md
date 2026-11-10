@@ -13,28 +13,42 @@ El objetivo central de Signals SDR es proporcionar una plataforma de entrenamien
 ---
 
 ## Características Principales
+<details>
+<summary><strong>Diseño Adaptativo y Responsivo (Google Material 3 + Apple HIG):</strong></summary>
 
-- **Diseño Adaptativo y Responsivo (Google Material 3 + Apple HIG):**
   - **Escritorio ($\ge$ 720 px):** *Navigation Rail* lateral estrecho (72 px) con píldoras M3, selector de tema claro/oscuro, panel de catálogo deslizable y redimensionable libremente (220 a 450 px) con buscador en tiempo real y chips de categoría (`Todos`, `Satélites`, `SSTV`, `Analógicas`, `I/Q DSP`). Tarjetas de ajustes a ancho completo con chevrons vectoriales.
   - **Móvil ($<$ 720 px):** Barra superior táctil con navegación asistida *Master-Detail* y barra inferior (*Bottom Bar*) con indicadores de píldora activa.
   - **Sub-barras Atómicas y Prevención de Cortes:** Sub-barras contextuales organizadas en filas semánticas explícitas que evitan quiebres de caracteres o desbordes en cualquier resolución.
   - **Barra de Reproducción en 3 Niveles:** Adaptabilidad fluida para pantallas ultra-estrechas (< 480 px con slider a ancho completo y tiempo compacto `mm:ss / mm:ss`), intermedias (480 a 820 px) y escritorio ($\ge$ 820 px).
   - **Iconografía 100% Vectorial:** Ausencia absoluta de emojis en la interfaz gráfica; empleo exclusivo de Google Material Symbols & Icons (`egui_icons` y trazados vectoriales limpios).
 
-- **Flujo Didáctico Transparente de 4 Fases por Pipeline:**
-  1. **1. Elegir fuente:** Carga de imágenes locales (PNG, JPG, BMP, WebP), descarga directa por URL, audios (WAV, MP3) o archivos I/Q.
-  2. **2. Codificar / Modular:** Desglose transparente paso a paso de cada algoritmo de codificación de trama, empaquetado, corrección de errores (FEC Reed-Solomon / Convolucional), subportadoras y síntesis analógica o digital I/Q.
-  3. **3. Efectos de canal:** Simulación física en segundo plano (hilo del SO `std::thread::spawn` sin bloquear la UI) de degradaciones de RF: AWGN con control de SNR en dB, desplazamiento Doppler orbital $\pm 3\text{ kHz}$, desvanecimiento multicamino (Rayleigh / Rician), pérdidas por trayectoria (FSPL) y márgenes de ruido (*Noise Padding*), preservando el 100% de las muestras generadas sin recortes.
-  4. **4. Transmisión:** Emisión interactiva hacia transceptores SDR físicos, servidor RTL-TCP emulado, streaming UDP hacia GNU Radio o exportación a archivos I/Q normalizados.
+</details>
 
-- **Servidor RTL-TCP Didáctico Integrado:**
+<details>
+<summary><strong>Flujo Didáctico Transparente de 4 Fases por Pipeline:</strong></summary>
+
+  1. **Paso 1. Elegir fuente:** Carga de imágenes locales (PNG, JPG, BMP, WebP), descarga directa por URL, audios (WAV, MP3) o archivos I/Q.
+  2. **Paso 2. Codificar / Modular:** Desglose transparente paso a paso de cada algoritmo de codificación de trama, empaquetado, corrección de errores (FEC Reed-Solomon / Convolucional), subportadoras y síntesis analógica o digital I/Q.
+  3. **Paso 3. Efectos de canal:** Simulación física en segundo plano (hilo del SO `std::thread::spawn` sin bloquear la UI) de degradaciones de RF: AWGN con control de SNR en dB, desplazamiento Doppler orbital $\pm 3\text{ kHz}$, desvanecimiento multicamino (Rayleigh / Rician), pérdidas por trayectoria (FSPL) y márgenes de ruido (*Noise Padding*), preservando el 100% de las muestras generadas sin recortes.
+  4. **Paso 4. Transmisión:** Emisión interactiva hacia transceptores SDR físicos, servidor RTL-TCP emulado, streaming UDP hacia GNU Radio o exportación a archivos I/Q normalizados.
+
+</details>
+
+<details>
+<summary><strong>Servidor RTL-TCP Didáctico Integrado:</strong></summary>
+
   - Emulación completa de un dongle RTL-SDR en `127.0.0.1:1234` con cabecera oficial `RTL0` (sintonizador tipo 5 Rafael Micro R820T).
   - Compatible de inmediato con **SDR#**, **SDR++**, **GQRX**, **WebSDR** y **GNU Radio**.
   - Soporte de comandos de control de ganancia: indexada `0x0D` (29 pasos de ganancia oficiales del chip R820T de 0.0 dB a 49.6 dB) y ganancia directa `0x04` en décimas de dB.
   - Modelo físico de ganancia logarítmica ($10^{(\text{gain}-38)/20}$) con punto óptimo a 38 dB y piso de ruido de dither continuo del ADC RTL2832U a **~ -75 dBFS** (eliminando el espectro plano artificial a -200 dBFS).
   - **15 tasas de muestreo estándar** con cobertura total de los selectores de SDR# y SDR++ (`0.25 MSps` a `3.2 MSps`) y sincronización dinámica de pacing según la tasa configurada por el cliente.
 
-- **Instrumento Virtual de Laboratorio (Panel Flexible Integrado):**
+</details>
+
+
+<details>
+<summary><strong>Instrumento Virtual de Laboratorio (Panel Flexible Integrado):</strong></summary>
+
   - Renderizado directamente en el área de trabajo derecha (`CentralPanel`) sin modales flotantes invasivos que tapen los menús, con botón de cierre `[X]` para retornar al transmisor.
   - **Espectro RF (FFT):** Analizador de magnitud en dB con ventana configurable y retención de picos máximos y mínimos.
   - **Cascada Espectral (Waterfall):** Representación 2D tiempo-frecuencia en falso color con múltiples resoluciones de columna.
@@ -49,27 +63,47 @@ El objetivo central de Signals SDR es proporcionar una plataforma de entrenamien
   - **Telemetría y Métricas:** Cálculo en vivo de potencia pico (dBFS), potencia RMS, factor de cresta (PAPR), desbalance DC y aislamiento de portadora.
   - **Exportación de Laboratorio en Alta Resolución (1080p PNG):** Guardado directo de gráficos anotados con encabezado institucional, parámetros de RF y configuración activa.
 
-- **Herramientas de Acondicionamiento y Limpieza I/Q (Paso 2 - Generic IQ):**
+</details>
+
+<details>
+<summary><strong>Herramientas de Acondicionamiento y Limpieza I/Q (Paso 2 - Generic IQ):</strong></summary>
+
   - **Filtro FIR Pasa-Bajos Simétrico (Denoising):** Filtro de fase lineal con ventana de Hann y frecuencia de corte regulable.
   - **Corrección de Desbalance de Ganancia y Ortogonalidad:** Compensación de amplitudes y ortogonalización Gram-Schmidt para suprimir imágenes espectrales.
   - **Inversión Espectral:** Inversión de signo en $Q$ (conjugada compleja) para corregir señales con banda lateral invertida.
   - **Control Automático de Ganancia (AGC) y Squelch:** Nivelación dinámica y supresión de ruido por umbral en dBFS.
   - **Bypass Didáctico:** Modos simétricos `[ Sin procesamiento ]` y `[ Con procesamiento ]`.
 
-- **Portabilidad Out-of-the-Box y Desacoplamiento de SoapySDR en Windows:**
+</details>
+
+<details>
+<summary><strong>Portabilidad Out-of-the-Box y Desacoplamiento de SoapySDR en Windows:</strong></summary>
+
   - **Delay-Loading (`/DELAYLOAD:SoapySDR.dll`):** Ejecución instantánea en cualquier equipo con Windows sin requerir instalación previa de controladores ni mostrar errores de DLL faltante.
   - **Detección Dinámica en Tiempo de Ejecución:** Escaneo silencioso en Radioconda, PothosSDR y Conda con selector manual en Ajustes.
   - **Scripts Asistentes:** Inclusión de scripts de instalación automatizada de drivers en Windows (`instalar-controladores-sdr.bat`) y Linux/macOS (`instalar-dependencias.sh`).
 
-- **Streaming de Red GNU Radio (UDP):**
+</details>
+
+<details>
+<summary><strong>Streaming de Red GNU Radio (UDP):</strong></summary>
+
   - Envío continuo de paquetes I/Q a través de sockets UDP hacia bloques *UDP Source* en GNU Radio Companion.
   - Formatos seleccionables: `Float32` (estándar GNU Radio), `Complex32` e `Int16`.
 
-- **Soporte de Hardware SDR mediante Seify:**
+</details>
+
+<details>
+<summary><strong>Soporte de Hardware SDR mediante Seify:</strong></summary>
+
   - Selector jerárquico de 2 etapas (tipo de hardware y número de serie / IP) para HackRF One, Nuand bladeRF, Ettus Research USRP, SoapySDR o transceptor virtual Dummy.
   - Controles contextuales de ganancia TX, interruptor de amplificador RF (+14 dB en HackRF) y tasas de muestreo adaptadas.
 
-- **Múltiples Formatos de Exportación e Importación I/Q:**
+</details>
+
+<details>
+<summary><strong>Múltiples Formatos de Exportación e Importación I/Q:</strong></summary>
+
   - WAV I/Q (PCM 16 bits estéreo compatible con SDR#, GQRX, WebSDR).
   - RAW SC16_Q11 (compatible con bladeRF-cli).
   - RAW SC16 Completo ($\pm 32767$).
@@ -77,12 +111,19 @@ El objetivo central de Signals SDR es proporcionar una plataforma de entrenamien
   - RAW float32 (compatible con GNU Radio, inspectrum y SigMF).
   - WAV Audio Mono analógico.
 
-- **Organización Automática de Carpetas:**
+</details>
+
+<details>
+<summary><strong>Organización Automática de Carpetas:</strong></summary>
+
   - Configuración persistente de una ruta raíz en Ajustes con creación automática de subcarpetas temáticas (`noaa_apt/`, `meteor_lrpt/`, `iss_sstv/`, `generic_sstv/`, `generic_fm/`, `generic_am/`, `generic_iq/`).
+
+</details>
 
 ---
 
-## Canales y Protocolos Disponibles
+<details>
+<summary><h2>Canales y Protocolos Disponibles</h2></summary>
 
 ### 1. Satélites Meteorológicos NOAA APT
 - **Fuente:** 1 o 2 imágenes (Canal A visible, Canal B infrarrojo) o descarga por URL.
@@ -122,9 +163,12 @@ El objetivo central de Signals SDR es proporcionar una plataforma de entrenamien
 ### 8. NOAA HRPT (Didáctico)
 - Módulo educativo en banda L (1.7 GHz) con generador de tramas BPSK Manchester Split-Phase-L a 665.4 kbps (consulte [ROADMAP.md](ROADMAP.md)).
 
+</details>
+
 ---
 
-## Guía de Conexión con Clientes SDR (RTL-TCP)
+<details>
+<summary><h2>Guía de Conexión con Clientes SDR (RTL-TCP)</h2></summary>
 
 Signals SDR permite emitir directamente hacia programas receptores SDR mediante su servidor RTL-TCP integrado:
 
@@ -146,9 +190,12 @@ Signals SDR permite emitir directamente hacia programas receptores SDR mediante 
 - Seleccione la tasa de muestreo (ej. `250KHz`, `1.024MHz`, `1.536MHz`, `2.048MHz`, etc.).
 - Presione el botón **Play**.
 
+</details>
+
 ---
 
-## Estructura del Repositorio
+<details>
+<summary><h2>Estructura del Repositorio</h2></summary>
 
 ```
 signals-sdr/
@@ -188,9 +235,12 @@ signals-sdr/
 └── tests/                   # 32 pruebas automatizadas unitarias y de integración
 ```
 
+</details>
+
 ---
 
-## Compilación y Ejecución
+<details>
+<summary><h2>Compilación y Ejecución</h2></summary>
 
 ### Requisitos Previos
 - **Rust:** Versión 1.80 o superior (Toolchain estable).
@@ -265,6 +315,8 @@ cargo clippy
 # Formato automático del código
 cargo fmt
 ```
+
+</details>
 
 ---
 
