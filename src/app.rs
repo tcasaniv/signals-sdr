@@ -257,6 +257,15 @@ impl SignalsSdrApp {
             PipelineId::NoaaHrpt => {
                 self.pipelines.hrpt.render(ui, theme, &self.config, &mut self.sdr_controller);
             }
+            PipelineId::DigitalMod => {
+                self.pipelines.digital_mod.render(ui, theme, &self.config, &mut self.sdr_controller);
+            }
+            PipelineId::MorseCw => {
+                self.pipelines.morse_cw.render(ui, theme, &self.config, &mut self.sdr_controller);
+            }
+            PipelineId::SignalGenerator => {
+                self.pipelines.signal_gen.render(ui, theme, &self.config, &mut self.sdr_controller);
+            }
         }
     }
 

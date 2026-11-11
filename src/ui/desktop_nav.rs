@@ -16,7 +16,8 @@ pub enum PipelineFilterCategory {
     Satellites,
     Sstv,
     Analog,
-    Iq,
+    Digital,
+    Tools,
 }
 
 impl PipelineFilterCategory {
@@ -26,7 +27,8 @@ impl PipelineFilterCategory {
             Self::Satellites => "Satélites",
             Self::Sstv => "SSTV",
             Self::Analog => "Analógicas",
-            Self::Iq => "I/Q DSP",
+            Self::Digital => "Digitales",
+            Self::Tools => "Instrumentos",
         }
     }
 
@@ -36,7 +38,8 @@ impl PipelineFilterCategory {
             Self::Satellites => matches!(pipe, PipelineId::NoaaApt | PipelineId::MeteorLrpt | PipelineId::NoaaHrpt),
             Self::Sstv => matches!(pipe, PipelineId::IssSstv | PipelineId::GenericSstv),
             Self::Analog => matches!(pipe, PipelineId::GenericFm | PipelineId::GenericAm),
-            Self::Iq => matches!(pipe, PipelineId::GenericIq),
+            Self::Digital => matches!(pipe, PipelineId::DigitalMod | PipelineId::MorseCw),
+            Self::Tools => matches!(pipe, PipelineId::GenericIq | PipelineId::SignalGenerator),
         }
     }
 }
@@ -356,7 +359,8 @@ pub fn render_m3_filter_chips(
                     PipelineFilterCategory::Satellites,
                     PipelineFilterCategory::Sstv,
                     PipelineFilterCategory::Analog,
-                    PipelineFilterCategory::Iq,
+                    PipelineFilterCategory::Digital,
+                    PipelineFilterCategory::Tools,
                 ];
 
                 for cat in categories {
@@ -436,6 +440,9 @@ pub fn render_pipeline_card(
                     }
                     PipelineId::IssSstv | PipelineId::GenericSstv => icons::ICON_IMAGE.codepoint,
                     PipelineId::GenericFm | PipelineId::GenericAm => icons::ICON_GRAPHIC_EQ.codepoint,
+                    PipelineId::DigitalMod => icons::ICON_TUNE.codepoint,
+                    PipelineId::MorseCw => icons::ICON_SETTINGS_INPUT_ANTENNA.codepoint,
+                    PipelineId::SignalGenerator => icons::ICON_SIGNAL_CELLULAR_ALT.codepoint,
                     PipelineId::GenericIq => icons::ICON_ANALYTICS.codepoint,
                 };
 
