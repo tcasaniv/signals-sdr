@@ -187,9 +187,9 @@ impl SignalsSdrApp {
         if self.desktop_nav.side_panel_expanded {
             Panel::left("desktop_catalog")
                 .resizable(true)
-                .default_size(240.0)
-                .min_size(180.0)
-                .max_size(360.0)
+                .default_size(self.desktop_nav.catalog_width)
+                .min_size(210.0)
+                .max_size(480.0)
                 .frame(
                     Frame::new()
                         .fill(theme.surface_container_low())
@@ -197,6 +197,7 @@ impl SignalsSdrApp {
                         .inner_margin(10.0),
                 )
                 .show(ui, |ui| {
+                    self.desktop_nav.catalog_width = ui.available_width();
                     match self.desktop_nav.active_section {
                         NavSection::Pipelines => {
                             render_desktop_pipeline_list(

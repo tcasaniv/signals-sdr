@@ -380,13 +380,13 @@ pub fn render_m3_filter_chips(
                 .fill(bg_color)
                 .stroke(stroke)
                 .corner_radius(12.0)
-                .inner_margin(Margin::symmetric(9, 4));
+                .inner_margin(Margin::symmetric(8, 4));
 
             let resp = chip_frame.show(ui, |ui| {
                 ui.add(
                     egui::Label::new(
                         RichText::new(cat.label())
-                            .size(11.0)
+                            .size(10.5)
                             .strong()
                             .color(text_color),
                     )
@@ -426,9 +426,12 @@ pub fn render_pipeline_card(
         .inner_margin(Margin::symmetric(10, 8));
 
     let frame_resp = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
         ui.vertical(|ui| {
-            // Cabecera de la tarjeta: Icono + Título + Badge de frecuencia
+            // Cabecera elástica: Icono + Título truncable + Badge de frecuencia
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
+
                 let pipe_icon = match pipe {
                     PipelineId::NoaaApt | PipelineId::MeteorLrpt | PipelineId::NoaaHrpt => {
                         icons::ICON_SATELLITE_ALT.codepoint
@@ -447,22 +450,20 @@ pub fn render_pipeline_card(
                     theme.text_secondary()
                 };
 
-                let (icon_rect, _) = ui.allocate_exact_size(Vec2::new(26.0, 26.0), Sense::hover());
+                let (icon_rect, _) = ui.allocate_exact_size(Vec2::new(24.0, 24.0), Sense::hover());
                 let icon_bg = if is_active {
                     theme.accent_blue().gamma_multiply(0.20)
                 } else {
                     theme.surface_container_high()
                 };
-                ui.painter().rect_filled(icon_rect, 6.0, icon_bg);
+                ui.painter().rect_filled(icon_rect, 5.0, icon_bg);
                 ui.painter().text(
                     icon_rect.center(),
                     egui::Align2::CENTER_CENTER,
                     pipe_icon,
-                    egui::FontId::proportional(15.0),
+                    egui::FontId::proportional(14.0),
                     icon_color,
                 );
-
-                ui.add_space(4.0);
 
                 let badge_text = pipe.frequency_badge();
                 let badge_bg = if is_active {
@@ -476,16 +477,20 @@ pub fn render_pipeline_card(
                     theme.text_secondary()
                 };
 
-                // Badge ocupa ~72px (e.g. "137.1 MHz" o "437.8 MHz")
-                let badge_w = 72.0;
-                let title_w = (ui.available_width() - badge_w - 6.0).max(30.0);
+                // Medir ancho dinámico requerido por el badge
+                let font_id = egui::FontId::monospace(9.5);
+                let badge_galley = ui.painter().layout_no_wrap(badge_text.to_string(), font_id.clone(), badge_fg);
+                let badge_inner_w = badge_galley.size().x + 10.0;
+
+                // Título elástico que se adapta al espacio restante sin empujar el contenedor
+                let title_w = (ui.available_width() - badge_inner_w - 6.0).max(10.0);
 
                 ui.add_sized(
                     [title_w, 20.0],
                     egui::Label::new(
                         RichText::new(pipe.title())
                             .strong()
-                            .size(13.0)
+                            .size(12.5)
                             .color(if is_active {
                                 theme.accent_blue()
                             } else {
@@ -495,15 +500,16 @@ pub fn render_pipeline_card(
                     .truncate(),
                 );
 
+                // Badge de frecuencia alineado a la derecha sin causar overflow
                 Frame::new()
                     .fill(badge_bg)
                     .corner_radius(4.0)
-                    .inner_margin(Margin::symmetric(6, 2))
+                    .inner_margin(Margin::symmetric(5, 2))
                     .show(ui, |ui| {
                         ui.label(
                             RichText::new(badge_text)
                                 .monospace()
-                                .size(10.0)
+                                .size(9.5)
                                 .color(badge_fg),
                         );
                     });
@@ -511,7 +517,7 @@ pub fn render_pipeline_card(
 
             ui.add_space(4.0);
 
-            // Descripción sin redundancia de nombre de categoría
+            // Descripción fluida con wrap automático respetando los límites
             ui.add(
                 egui::Label::new(
                     RichText::new(pipe.description())
