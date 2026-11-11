@@ -879,3 +879,150 @@ pub fn accordion_section<R>(
 
     result
 }
+
+/// Selector visual interactivo tipo DIP-Switch de 8 bits (Bit 7 al Bit 0)
+/// Proporciona retroalimentación gráfica, cambio interactivo de estado de cada palanca,
+/// y resumen simultáneo en Binario, Hexadecimal, Decimal y carácter ASCII.
+pub fn dip_switch_8bit(ui: &mut Ui, theme: &AppTheme, byte_val: &mut u8) {
+    ui.vertical(|ui| {
+        Frame::new()
+            .fill(theme.surface_subtle())
+            .stroke(Stroke::new(1.0_f32, theme.card_border()))
+            .corner_radius(8.0)
+            .inner_margin(12.0)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("DIP Switch de 8 Bits (Datos en Paralelo)")
+                            .strong()
+                            .size(13.0)
+                            .color(theme.accent_blue()),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(RichText::new("Invertir").size(11.0)).clicked() {
+                            *byte_val = !*byte_val;
+                        }
+                        if ui.button(RichText::new("Limpiar (0x00)").size(11.0)).clicked() {
+                            *byte_val = 0;
+                        }
+                        if ui.button(RichText::new("Todos (0xFF)").size(11.0)).clicked() {
+                            *byte_val = 0xFF;
+                        }
+                    });
+                });
+
+                ui.add_space(8.0);
+
+                // Fila con los 8 interruptores individuales (de Bit 7 a Bit 0)
+                ui.horizontal(|ui| {
+                    for bit_idx in (0..8).rev() {
+                        let is_on = ((*byte_val >> bit_idx) & 1) != 0;
+                        let switch_width = 38.0;
+                        let switch_height = 68.0;
+
+                        let (rect, resp) = ui.allocate_exact_size(
+                            Vec2::new(switch_width, switch_height),
+                            egui::Sense::click(),
+                        );
+
+                        if resp.clicked() {
+                            *byte_val ^= 1 << bit_idx;
+                        }
+
+                        // Dibujar cuerpo exterior del interruptor (estilo DIP switch rojo/azul industrial)
+                        let body_color = Color32::from_rgb(180, 40, 40);
+                        ui.painter().rect(
+                            rect,
+                            4.0,
+                            body_color,
+                            Stroke::new(1.0, theme.card_border()),
+                            egui::StrokeKind::Inside,
+                        );
+
+                        // Ranura interna donde se desplaza la palanca
+                        let slot_rect = egui::Rect::from_center_size(
+                            rect.center(),
+                            Vec2::new(switch_width - 12.0, switch_height - 24.0),
+                        );
+                        ui.painter().rect(
+                            slot_rect,
+                            2.0,
+                            Color32::from_rgb(30, 30, 30),
+                            Stroke::NONE,
+                            egui::StrokeKind::Inside,
+                        );
+
+                        // Palanca deslizante blanca/crema
+                        let toggle_height = 18.0;
+                        let toggle_y = if is_on {
+                            slot_rect.min.y + 2.0
+                        } else {
+                            slot_rect.max.y - toggle_height - 2.0
+                        };
+                        let toggle_rect = egui::Rect::from_min_size(
+                            egui::pos2(slot_rect.min.x + 2.0, toggle_y),
+                            Vec2::new(slot_rect.width() - 4.0, toggle_height),
+                        );
+                        let toggle_color = if is_on {
+                            Color32::from_rgb(255, 255, 255)
+                        } else {
+                            Color32::from_rgb(180, 180, 180)
+                        };
+                        ui.painter().rect(
+                            toggle_rect,
+                            2.0,
+                            toggle_color,
+                            Stroke::new(1.0, Color32::from_rgb(80, 80, 80)),
+                            egui::StrokeKind::Inside,
+                        );
+
+                        // Etiquetas: "ON" arriba, Número de bit abajo
+                        ui.painter().text(
+                            egui::pos2(rect.center().x, rect.min.y + 5.0),
+                            egui::Align2::CENTER_CENTER,
+                            "ON",
+                            egui::FontId::proportional(8.0),
+                            Color32::WHITE,
+                        );
+                        ui.painter().text(
+                            egui::pos2(rect.center().x, rect.max.y - 6.0),
+                            egui::Align2::CENTER_CENTER,
+                            format!("b{}", bit_idx),
+                            egui::FontId::monospace(9.0),
+                            Color32::WHITE,
+                        );
+                    }
+                });
+
+                ui.add_space(10.0);
+
+                // Tarjeta de telemetría y conversión de formato en tiempo real
+                ui.horizontal_wrapped(|ui| {
+                    let bin_str = format!("{:08b}", byte_val);
+                    let hex_str = format!("0x{:02X}", byte_val);
+                    let dec_str = format!("{}", byte_val);
+                    let ascii_char = if byte_val.is_ascii_graphic() || *byte_val == b' ' {
+                        format!("'{}'", *byte_val as char)
+                    } else {
+                        "N/A".to_string()
+                    };
+
+                    ui.label(RichText::new("Binario:").strong().size(12.0).color(theme.text_secondary()));
+                    ui.label(RichText::new(bin_str).monospace().strong().size(12.5).color(theme.accent_blue()));
+                    ui.separator();
+
+                    ui.label(RichText::new("Hex:").strong().size(12.0).color(theme.text_secondary()));
+                    ui.label(RichText::new(hex_str).monospace().strong().size(12.5).color(theme.accent_green()));
+                    ui.separator();
+
+                    ui.label(RichText::new("Decimal:").strong().size(12.0).color(theme.text_secondary()));
+                    ui.label(RichText::new(dec_str).monospace().strong().size(12.5).color(theme.text_primary()));
+                    ui.separator();
+
+                    ui.label(RichText::new("ASCII:").strong().size(12.0).color(theme.text_secondary()));
+                    ui.label(RichText::new(ascii_char).monospace().strong().size(12.5).color(theme.accent_blue()));
+                });
+            });
+    });
+}
+
