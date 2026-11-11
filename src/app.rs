@@ -188,10 +188,10 @@ impl SignalsSdrApp {
             let total_width = ui.ctx().viewport_rect().width();
             let rail_width = 72.0;
             let central_min_width = 380.0;
-            let max_catalog_width = (total_width - rail_width - central_min_width).max(240.0);
+            let max_catalog_width = (total_width - rail_width - central_min_width).max(180.0);
 
-            // Garantizar que catalog_width se encuentre en rango funcional
-            let current_target_w = self.desktop_nav.catalog_width.clamp(200.0, max_catalog_width);
+            // Garantizar que catalog_width se encuentre en rango funcional flexible
+            let current_target_w = self.desktop_nav.catalog_width.clamp(120.0, max_catalog_width);
 
             Panel::left("desktop_catalog")
                 .resizable(true)
@@ -207,13 +207,13 @@ impl SignalsSdrApp {
                 .show(ui, |ui| {
                     let observed_w = ui.available_width();
                     // Snap-to-close si el usuario arrastra hacia la izquierda por debajo del umbral mínimo
-                    if observed_w < 130.0 {
+                    if observed_w < 80.0 {
                         self.desktop_nav.side_panel_expanded = false;
-                        if self.desktop_nav.catalog_width < 220.0 {
+                        if self.desktop_nav.catalog_width < 180.0 {
                             self.desktop_nav.catalog_width = 260.0;
                         }
                     } else {
-                        self.desktop_nav.catalog_width = observed_w.clamp(200.0, max_catalog_width);
+                        self.desktop_nav.catalog_width = observed_w.clamp(120.0, max_catalog_width);
                         match self.desktop_nav.active_section {
                             NavSection::Pipelines => {
                                 render_desktop_pipeline_list(
