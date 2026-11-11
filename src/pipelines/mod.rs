@@ -36,6 +36,7 @@
 //!   con modulación digital BPSK y codificación de línea Manchester Split-Phase-L a 665.4 kbps.
 
 pub mod apt;
+pub mod digital_mod;
 pub mod generic_am;
 pub mod generic_fm;
 pub mod generic_iq;
@@ -43,8 +44,11 @@ pub mod generic_sstv;
 pub mod hrpt;
 pub mod iss_sstv;
 pub mod lrpt;
+pub mod morse_cw;
+pub mod signal_gen;
 
 pub use apt::AptPipeline;
+pub use digital_mod::DigitalModPipeline;
 pub use generic_am::GenericAmPipeline;
 pub use generic_fm::GenericFmPipeline;
 pub use generic_iq::GenericIqPipeline;
@@ -52,6 +56,8 @@ pub use generic_sstv::GenericSstvPipeline;
 pub use hrpt::HrptPipeline;
 pub use iss_sstv::IssSstvPipeline;
 pub use lrpt::LrptPipeline;
+pub use morse_cw::MorseCwPipeline;
+pub use signal_gen::SignalGenPipeline;
 
 use serde::{Deserialize, Serialize};
 
@@ -65,6 +71,9 @@ pub enum PipelineId {
     GenericAm,
     GenericIq,
     NoaaHrpt,
+    DigitalMod,
+    MorseCw,
+    SignalGenerator,
 }
 
 impl PipelineId {
@@ -78,6 +87,9 @@ impl PipelineId {
             PipelineId::GenericAm => "Generic AM",
             PipelineId::GenericIq => "Generic IQ",
             PipelineId::NoaaHrpt => "NOAA HRPT",
+            PipelineId::DigitalMod => "Modulación Digital",
+            PipelineId::MorseCw => "Código Morse (CW)",
+            PipelineId::SignalGenerator => "Generador de Señales",
         }
     }
 
@@ -88,7 +100,8 @@ impl PipelineId {
             }
             PipelineId::IssSstv | PipelineId::GenericSstv => "Imágenes SSTV",
             PipelineId::GenericFm | PipelineId::GenericAm => "Moduladores Analógicos",
-            PipelineId::GenericIq => "Herramientas de Señal",
+            PipelineId::DigitalMod | PipelineId::MorseCw => "Moduladores Digitales",
+            PipelineId::GenericIq | PipelineId::SignalGenerator => "Herramientas e Instrumentos",
         }
     }
 
@@ -102,6 +115,9 @@ impl PipelineId {
             PipelineId::GenericAm => "Modulación de audio en AM (DSB-FC comercial/aviación, DSB-SC, SSB)",
             PipelineId::GenericIq => "Carga, análisis, acondicionamiento y transmisión de archivos I/Q",
             PipelineId::NoaaHrpt => "Transmisión en banda L (1.7 GHz) de radiómetro AVHRR (BPSK 665k)",
+            PipelineId::DigitalMod => "Generación de datos binarios y modulación digital OOK, ASK, FSK, BPSK, QPSK",
+            PipelineId::MorseCw => "Transmisor telegráfico internacional Morse ITU con rampa anti-clicks",
+            PipelineId::SignalGenerator => "Instrumento de laboratorio: ondas sintéticas (seno, cuadrada, triángulo, ruido)",
         }
     }
 
@@ -115,6 +131,9 @@ impl PipelineId {
             PipelineId::GenericAm => "HF / Airband",
             PipelineId::GenericIq => "Banda Base",
             PipelineId::NoaaHrpt => "1.7 GHz",
+            PipelineId::DigitalMod => "433.9 MHz",
+            PipelineId::MorseCw => "7.030 MHz",
+            PipelineId::SignalGenerator => "VHF / RF",
         }
     }
 
@@ -126,6 +145,9 @@ impl PipelineId {
             PipelineId::GenericSstv,
             PipelineId::GenericFm,
             PipelineId::GenericAm,
+            PipelineId::DigitalMod,
+            PipelineId::MorseCw,
+            PipelineId::SignalGenerator,
             PipelineId::GenericIq,
         ]
     }
@@ -141,6 +163,9 @@ pub struct PipelinesState {
     pub generic_am: GenericAmPipeline,
     pub generic_iq: GenericIqPipeline,
     pub hrpt: HrptPipeline,
+    pub digital_mod: DigitalModPipeline,
+    pub morse_cw: MorseCwPipeline,
+    pub signal_gen: SignalGenPipeline,
 }
 
 impl PipelinesState {
@@ -170,6 +195,15 @@ impl PipelinesState {
         }
         if active != PipelineId::NoaaHrpt {
             self.hrpt.release_heavy_memory();
+        }
+        if active != PipelineId::DigitalMod {
+            self.digital_mod.release_heavy_memory();
+        }
+        if active != PipelineId::MorseCw {
+            self.morse_cw.release_heavy_memory();
+        }
+        if active != PipelineId::SignalGenerator {
+            self.signal_gen.release_heavy_memory();
         }
     }
 }
