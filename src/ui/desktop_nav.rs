@@ -170,6 +170,9 @@ pub fn render_desktop_rail(
                     state.active_section = NavSection::Pipelines;
                     state.side_panel_expanded = true;
                 }
+                if state.side_panel_expanded && state.catalog_width < 220.0 {
+                    state.catalog_width = 260.0;
+                }
             },
         );
 
@@ -189,6 +192,9 @@ pub fn render_desktop_rail(
                 } else {
                     state.active_section = NavSection::Settings;
                     state.side_panel_expanded = true;
+                }
+                if state.side_panel_expanded && state.catalog_width < 220.0 {
+                    state.catalog_width = 260.0;
                 }
             },
         );
