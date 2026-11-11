@@ -190,7 +190,7 @@ impl SignalsSdrApp {
             let central_min_width = 380.0;
             let max_catalog_width = (total_width - rail_width - central_min_width).max(180.0);
 
-            // Garantizar que catalog_width se encuentre en rango funcional flexible
+            // Sincronizar ancho funcional flexible
             let current_target_w = self.desktop_nav.catalog_width.clamp(120.0, max_catalog_width);
 
             Panel::left("desktop_catalog")

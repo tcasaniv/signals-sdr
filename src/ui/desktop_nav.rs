@@ -348,63 +348,71 @@ pub fn render_m3_search_bar(
     });
 }
 
-/// Renderiza los chips de filtrado rápido estilo Material 3 con flujo adaptable multi-línea
+/// Renderiza los chips de filtrado rápido estilo Material 3 dentro de un ScrollArea horizontal elástico
 pub fn render_m3_filter_chips(
     ui: &mut Ui,
     theme: &AppTheme,
     current_filter: &mut PipelineFilterCategory,
 ) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
-        let categories = [
-            PipelineFilterCategory::All,
-            PipelineFilterCategory::Satellites,
-            PipelineFilterCategory::Sstv,
-            PipelineFilterCategory::Analog,
-            PipelineFilterCategory::Digital,
-            PipelineFilterCategory::Tools,
-        ];
+    let avail_w = ui.available_width();
+    ui.set_max_width(avail_w);
 
-        for cat in categories {
-            let is_selected = *current_filter == cat;
-            let bg_color = if is_selected {
-                theme.active_pill()
-            } else {
-                theme.card_bg()
-            };
-            let stroke = Stroke::new(
-                1.0_f32,
-                if is_selected { theme.accent_blue() } else { theme.card_border() },
-            );
-            let text_color = if is_selected {
-                theme.accent_blue()
-            } else {
-                theme.text_secondary()
-            };
+    egui::ScrollArea::horizontal()
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
+                let categories = [
+                    PipelineFilterCategory::All,
+                    PipelineFilterCategory::Satellites,
+                    PipelineFilterCategory::Sstv,
+                    PipelineFilterCategory::Analog,
+                    PipelineFilterCategory::Digital,
+                    PipelineFilterCategory::Tools,
+                ];
 
-            let chip_frame = Frame::new()
-                .fill(bg_color)
-                .stroke(stroke)
-                .corner_radius(12.0)
-                .inner_margin(Margin::symmetric(8, 4));
+                for cat in categories {
+                    let is_selected = *current_filter == cat;
+                    let bg_color = if is_selected {
+                        theme.active_pill()
+                    } else {
+                        theme.card_bg()
+                    };
+                    let stroke = Stroke::new(
+                        1.0_f32,
+                        if is_selected { theme.accent_blue() } else { theme.card_border() },
+                    );
+                    let text_color = if is_selected {
+                        theme.accent_blue()
+                    } else {
+                        theme.text_secondary()
+                    };
 
-            let resp = chip_frame.show(ui, |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(cat.label())
-                            .size(10.5)
-                            .strong()
-                            .color(text_color),
-                    )
-                    .wrap_mode(egui::TextWrapMode::Extend),
-                );
+                    let chip_frame = Frame::new()
+                        .fill(bg_color)
+                        .stroke(stroke)
+                        .corner_radius(12.0)
+                        .inner_margin(Margin::symmetric(8, 4));
+
+                    let resp = chip_frame.show(ui, |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(cat.label())
+                                    .size(10.5)
+                                    .strong()
+                                    .color(text_color),
+                            )
+                            .wrap_mode(egui::TextWrapMode::Extend),
+                        );
+                    });
+
+                    if resp.response.interact(Sense::click()).clicked() {
+                        *current_filter = cat;
+                    }
+                }
             });
-
-            if resp.response.interact(Sense::click()).clicked() {
-                *current_filter = cat;
-            }
-        }
-    });
+        });
 }
 
 /// Tarjeta unificada de señal M3 compartida entre Desktop y Mobile
@@ -554,6 +562,9 @@ pub fn render_desktop_pipeline_list(
     state: &mut DesktopNavState,
     selected_pipeline: &mut PipelineId,
 ) {
+    let avail_w = ui.available_width();
+    ui.set_max_width(avail_w);
+
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Transmisores").strong().size(14.5).color(theme.text_primary()));
@@ -626,6 +637,9 @@ pub fn render_desktop_settings_list(
     theme: &AppTheme,
     state: &mut DesktopNavState,
 ) {
+    let avail_w = ui.available_width();
+    ui.set_max_width(avail_w);
+
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Ajustes del Sistema").strong().size(14.5).color(theme.text_primary()));
