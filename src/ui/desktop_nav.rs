@@ -342,68 +342,63 @@ pub fn render_m3_search_bar(
     });
 }
 
-/// Renderiza los chips de filtrado rápido estilo Material 3
+/// Renderiza los chips de filtrado rápido estilo Material 3 con flujo adaptable multi-línea
 pub fn render_m3_filter_chips(
     ui: &mut Ui,
     theme: &AppTheme,
     current_filter: &mut PipelineFilterCategory,
 ) {
-    egui::ScrollArea::horizontal()
-        .auto_shrink([false, true])
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(5.0, 0.0);
-                let categories = [
-                    PipelineFilterCategory::All,
-                    PipelineFilterCategory::Satellites,
-                    PipelineFilterCategory::Sstv,
-                    PipelineFilterCategory::Analog,
-                    PipelineFilterCategory::Digital,
-                    PipelineFilterCategory::Tools,
-                ];
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
+        let categories = [
+            PipelineFilterCategory::All,
+            PipelineFilterCategory::Satellites,
+            PipelineFilterCategory::Sstv,
+            PipelineFilterCategory::Analog,
+            PipelineFilterCategory::Digital,
+            PipelineFilterCategory::Tools,
+        ];
 
-                for cat in categories {
-                    let is_selected = *current_filter == cat;
-                    let bg_color = if is_selected {
-                        theme.active_pill()
-                    } else {
-                        theme.card_bg()
-                    };
-                    let stroke = Stroke::new(
-                        1.0_f32,
-                        if is_selected { theme.accent_blue() } else { theme.card_border() },
-                    );
-                    let text_color = if is_selected {
-                        theme.accent_blue()
-                    } else {
-                        theme.text_secondary()
-                    };
+        for cat in categories {
+            let is_selected = *current_filter == cat;
+            let bg_color = if is_selected {
+                theme.active_pill()
+            } else {
+                theme.card_bg()
+            };
+            let stroke = Stroke::new(
+                1.0_f32,
+                if is_selected { theme.accent_blue() } else { theme.card_border() },
+            );
+            let text_color = if is_selected {
+                theme.accent_blue()
+            } else {
+                theme.text_secondary()
+            };
 
-                    let chip_frame = Frame::new()
-                        .fill(bg_color)
-                        .stroke(stroke)
-                        .corner_radius(12.0)
-                        .inner_margin(Margin::symmetric(9, 5));
+            let chip_frame = Frame::new()
+                .fill(bg_color)
+                .stroke(stroke)
+                .corner_radius(12.0)
+                .inner_margin(Margin::symmetric(9, 4));
 
-                    let resp = chip_frame.show(ui, |ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(cat.label())
-                                    .size(11.0)
-                                    .strong()
-                                    .color(text_color),
-                            )
-                            .wrap_mode(egui::TextWrapMode::Extend),
-                        );
-                    });
-
-                    if resp.response.interact(Sense::click()).clicked() {
-                        *current_filter = cat;
-                    }
-                }
+            let resp = chip_frame.show(ui, |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(cat.label())
+                            .size(11.0)
+                            .strong()
+                            .color(text_color),
+                    )
+                    .wrap_mode(egui::TextWrapMode::Extend),
+                );
             });
-        });
+
+            if resp.response.interact(Sense::click()).clicked() {
+                *current_filter = cat;
+            }
+        }
+    });
 }
 
 /// Tarjeta unificada de señal M3 compartida entre Desktop y Mobile
@@ -567,45 +562,49 @@ pub fn render_desktop_pipeline_list(
 
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
             .show(ui, |ui| {
-            let query = state.search_query.trim().to_lowercase();
-            let pipelines = PipelineId::all();
+                ui.set_width(ui.available_width());
+                let query = state.search_query.trim().to_lowercase();
+                let pipelines = PipelineId::all();
 
-            let mut matched_count = 0;
-            for &pipe in pipelines {
-                // Filtro por categoría chip
-                if !state.filter_category.matches(pipe) {
-                    continue;
-                }
-
-                // Filtro de texto de búsqueda
-                if !query.is_empty() {
-                    let match_title = pipe.title().to_lowercase().contains(&query);
-                    let match_desc = pipe.description().to_lowercase().contains(&query);
-                    let match_cat = pipe.category().to_lowercase().contains(&query);
-                    let match_badge = pipe.frequency_badge().to_lowercase().contains(&query);
-                    if !match_title && !match_desc && !match_cat && !match_badge {
+                let mut matched_count = 0;
+                for &pipe in pipelines {
+                    // Filtro por categoría chip
+                    if !state.filter_category.matches(pipe) {
                         continue;
                     }
+
+                    // Filtro de texto de búsqueda
+                    if !query.is_empty() {
+                        let match_title = pipe.title().to_lowercase().contains(&query);
+                        let match_desc = pipe.description().to_lowercase().contains(&query);
+                        let match_cat = pipe.category().to_lowercase().contains(&query);
+                        let match_badge = pipe.frequency_badge().to_lowercase().contains(&query);
+                        if !match_title && !match_desc && !match_cat && !match_badge {
+                            continue;
+                        }
+                    }
+
+                    matched_count += 1;
+                    let is_active = *selected_pipeline == pipe;
+                    if render_pipeline_card(ui, theme, pipe, is_active).clicked() {
+                        *selected_pipeline = pipe;
+                    }
+
+                    ui.add_space(6.0);
                 }
 
-                matched_count += 1;
-                let is_active = *selected_pipeline == pipe;
-                if render_pipeline_card(ui, theme, pipe, is_active).clicked() {
-                    *selected_pipeline = pipe;
+                if matched_count == 0 {
+                    ui.add_space(16.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new("No se encontraron transmisores").size(12.0).color(theme.text_secondary()));
+                        ui.label(RichText::new("Prueba con otros términos de búsqueda").size(11.0).color(theme.text_secondary()));
+                    });
                 }
 
-                ui.add_space(6.0);
-            }
-
-            if matched_count == 0 {
                 ui.add_space(16.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("No se encontraron transmisores").size(12.0).color(theme.text_secondary()));
-                    ui.label(RichText::new("Prueba con otros términos de búsqueda").size(11.0).color(theme.text_secondary()));
-                });
-            }
-        });
+            });
     });
 }
 
