@@ -147,6 +147,7 @@ pub fn render_transmission_tab(
     sample_rate: u32,
 ) {
     state.ensure_devices_probed();
+    state.virtual_sink.pipeline_slug = pipeline_slug.to_string();
 
     // Invalida el caché si cambió la cantidad de muestras de entrada
     if state.last_input_len != samples.len() {

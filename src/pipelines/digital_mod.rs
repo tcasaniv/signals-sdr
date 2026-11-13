@@ -153,6 +153,9 @@ impl DigitalModPipeline {
                     &self.channel_effects_state.processed_iq,
                 );
 
+                let expected_sps = (self.sdr_sample_rate as f32 / self.baud_rate as f32).round() as usize;
+                self.transmission_state.virtual_sink.auto_detected_sps = Some(expected_sps.max(1));
+
                 render_transmission_tab(
                     ui,
                     theme,

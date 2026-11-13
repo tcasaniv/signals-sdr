@@ -160,6 +160,8 @@ pub struct VirtualSinkModal {
     pub constellation_norm_mode: ConstellationNormMode,
     pub show_constellation_circles: bool,
     pub show_constellation_grid: bool,
+    pub pipeline_slug: String,
+    pub auto_detected_sps: Option<usize>,
     pub export_status_message: Option<(String, bool)>,
 }
 
@@ -203,6 +205,8 @@ impl Default for VirtualSinkModal {
             constellation_norm_mode: ConstellationNormMode::UnitEnergy,
             show_constellation_circles: true,
             show_constellation_grid: true,
+            pipeline_slug: String::new(),
+            auto_detected_sps: None,
             export_status_message: None,
         }
     }
@@ -718,13 +722,25 @@ impl VirtualSinkModal {
     /// Sub-barra contextual de constelación estructurada en filas semánticas atómicas (sin quiebre vertical de letras)
     fn render_constellation_subbar(&mut self, ui: &mut Ui, theme: &AppTheme, samples: &[(f32, f32)]) {
         let avail_w = ui.available_width();
+        let is_analog = matches!(
+            self.pipeline_slug.as_str(),
+            "noaa_apt" | "generic_fm" | "generic_am" | "generic_sstv" | "iss_sstv" | "morse_cw"
+        );
 
         if avail_w < 600.0 {
             // Modo móvil / pantalla estrecha (<600px): 3 filas limpias atómicas
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
 
-                // Fila 1: Modo VSA, SPS y OQPSK
+                if is_analog {
+                    ui.label(
+                        RichText::new("ℹ Señal analógica/continua: constelación de envolvente constante (|s|=1.0).")
+                            .size(10.0)
+                            .color(theme.text_secondary()),
+                    );
+                }
+
+                // Fila 1: Modo VSA, SPS continuo/preset y OQPSK
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
                     ui.checkbox(
@@ -736,17 +752,19 @@ impl VirtualSinkModal {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
                             ui.label(RichText::new("SPS:").size(10.5).color(theme.text_secondary()));
-                            egui::ComboBox::from_id_salt("sink_const_sps_mob")
-                                .selected_text(format!("{} SPS", self.constellation_sps))
-                                .width(56.0)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut self.constellation_sps, 1, "1 SPS");
-                                    ui.selectable_value(&mut self.constellation_sps, 2, "2 SPS");
-                                    ui.selectable_value(&mut self.constellation_sps, 4, "4 SPS");
-                                    ui.selectable_value(&mut self.constellation_sps, 8, "8 SPS");
-                                    ui.selectable_value(&mut self.constellation_sps, 16, "16 SPS");
-                                });
+                            ui.add_sized([42.0, 18.0], egui::DragValue::new(&mut self.constellation_sps).range(1..=256));
                         });
+
+                        if let Some(target_sps) = self.auto_detected_sps {
+                            if self.constellation_sps != target_sps {
+                                if ui.button(RichText::new(format!("Sync {}", target_sps)).size(10.0).color(theme.accent_blue())).clicked() {
+                                    self.constellation_sps = target_sps;
+                                    let delay = if self.constellation_oqpsk_deoffset && target_sps >= 2 { target_sps / 2 } else { 0 };
+                                    let aligned_start = (self.sample_cursor / target_sps) * target_sps;
+                                    self.constellation_timing_phase = find_best_eye_phase(samples, aligned_start, target_sps, delay);
+                                }
+                            }
+                        }
 
                         ui.checkbox(
                             &mut self.constellation_oqpsk_deoffset,
@@ -843,6 +861,14 @@ impl VirtualSinkModal {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
 
+                if is_analog {
+                    ui.label(
+                        RichText::new("ℹ Nota Pedagógica: Las señales analógicas (FM, AM, SSTV, APT) poseen una envolvente continua (|s|=1.0 o modulada en amplitud), por lo que forman trayectorias o anillos en lugar de puntos discretos de decisión.")
+                            .size(10.5)
+                            .color(theme.text_secondary()),
+                    );
+                }
+
                 // Fila 1: Sincronización y Decisión de Símbolos
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
@@ -856,17 +882,32 @@ impl VirtualSinkModal {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
                             ui.label(RichText::new("SPS:").size(11.0).color(theme.text_secondary()));
-                            egui::ComboBox::from_id_salt("sink_const_sps")
-                                .selected_text(format!("{} SPS", self.constellation_sps))
-                                .width(70.0)
+                            ui.add_sized([48.0, 18.0], egui::DragValue::new(&mut self.constellation_sps).range(1..=256));
+                            egui::ComboBox::from_id_salt("sink_const_sps_preset")
+                                .selected_text("Preset")
+                                .width(56.0)
                                 .show_ui(ui, |ui| {
                                     ui.selectable_value(&mut self.constellation_sps, 1, "1 SPS");
                                     ui.selectable_value(&mut self.constellation_sps, 2, "2 SPS");
                                     ui.selectable_value(&mut self.constellation_sps, 4, "4 SPS (Meteor LRPT)");
                                     ui.selectable_value(&mut self.constellation_sps, 8, "8 SPS");
                                     ui.selectable_value(&mut self.constellation_sps, 16, "16 SPS");
+                                    ui.selectable_value(&mut self.constellation_sps, 32, "32 SPS");
+                                    ui.selectable_value(&mut self.constellation_sps, 40, "40 SPS (Digital Mod 48k/1.2k)");
+                                    ui.selectable_value(&mut self.constellation_sps, 64, "64 SPS");
                                 });
                         });
+
+                        if let Some(target_sps) = self.auto_detected_sps {
+                            if self.constellation_sps != target_sps {
+                                if ui.button(RichText::new(format!("Smart Sync ({} SPS)", target_sps)).strong().size(11.0).color(theme.accent_blue())).clicked() {
+                                    self.constellation_sps = target_sps;
+                                    let delay = if self.constellation_oqpsk_deoffset && target_sps >= 2 { target_sps / 2 } else { 0 };
+                                    let aligned_start = (self.sample_cursor / target_sps) * target_sps;
+                                    self.constellation_timing_phase = find_best_eye_phase(samples, aligned_start, target_sps, delay);
+                                }
+                            }
+                        }
 
                         ui.checkbox(
                             &mut self.constellation_oqpsk_deoffset,

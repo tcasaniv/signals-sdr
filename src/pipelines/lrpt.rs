@@ -125,6 +125,9 @@ impl LrptPipeline {
                         &self.channel_effects_state.processed_iq,
                     );
 
+                    self.transmission_state.virtual_sink.auto_detected_sps = Some(4);
+                    self.transmission_state.virtual_sink.constellation_oqpsk_deoffset = true;
+
                     render_transmission_tab(
                         ui,
                         theme,
