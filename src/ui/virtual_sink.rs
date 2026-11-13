@@ -3125,7 +3125,7 @@ pub fn find_trigger_index(
 }
 
 /// Encuentra la fase de muestreo óptima del ojo para maximizar la apertura de constelación
-fn find_best_eye_phase(samples: &[(f32, f32)], start: usize, sps: usize, oqpsk_delay: usize) -> usize {
+pub fn find_best_eye_phase(samples: &[(f32, f32)], start: usize, sps: usize, oqpsk_delay: usize) -> usize {
     if sps <= 1 || samples.is_empty() {
         return 0;
     }

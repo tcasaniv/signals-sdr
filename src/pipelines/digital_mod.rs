@@ -321,14 +321,23 @@ impl DigitalModPipeline {
         ui.painter().line_segment([egui::pos2(rect.min.x, center.y), egui::pos2(rect.max.x, center.y)], axis_stroke);
         ui.painter().line_segment([egui::pos2(center.x, rect.min.y), egui::pos2(center.x, rect.max.y)], axis_stroke);
 
-        // Dibujar muestras I/Q diezmadas
+        // Muestreo estroboscópico de símbolos en los instantes óptimos de decisión
         let dot_color = theme.accent_blue();
-        let step = (self.iq_samples.len() / 600).max(1);
-        for &(i, q) in self.iq_samples.iter().step_by(step) {
-            let px = center.x + i * scale;
-            let py = center.y - q * scale;
-            if rect.contains(egui::pos2(px, py)) {
-                ui.painter().circle_filled(egui::pos2(px, py), 1.8, dot_color);
+        let sps = ((self.sdr_sample_rate as f32 / self.baud_rate as f32).round() as usize).max(1);
+        let n_symbols = (self.iq_samples.len() / sps).min(600);
+        
+        // Fase de muestreo del ojo óptimo
+        let eye_phase = crate::ui::virtual_sink::find_best_eye_phase(&self.iq_samples, 0, sps, 0);
+
+        for sym_idx in 0..n_symbols {
+            let sample_idx = sym_idx * sps + eye_phase;
+            if sample_idx < self.iq_samples.len() {
+                let (i, q) = self.iq_samples[sample_idx];
+                let px = center.x + i * scale;
+                let py = center.y - q * scale;
+                if rect.contains(egui::pos2(px, py)) {
+                    ui.painter().circle_filled(egui::pos2(px, py), 2.2, dot_color);
+                }
             }
         }
     }
