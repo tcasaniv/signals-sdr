@@ -7,6 +7,33 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
+## [0.5.0] - 2026-11-13
+
+### Añadido (Features)
+- **Suite de Modulaciones Digitales y Transmisión por Telegrafía (Nuevos Pipelines)**:
+  - **Pipeline de Modulación Digital (ASK / FSK / PSK)**: Soporte completo de modulación digital OOK, 4-ASK, 2-FSK, 4-FSK, BPSK y QPSK. Incorpora DIP switches interactivos de 8 bits con visualización simultánea binaria/hexadecimal/ASCII, conformación de pulsos RRC (*Root-Raised Cosine*) con factor de caída $\alpha$ regulable y filtro de tramo de símbolos.
+  - **Pipeline de Código Morse CW**: Generador de telegrafía Morse internacional (ITU) con velocidad ajustable en WPM, envolvente coseno alzado anti-clicks y síntesis en portadora pura CW y modulación MCW.
+  - **Pipeline de Generador de Señales Sintéticas**: Síntesis de ondas de referencia (seno, cuadrada con duty cycle, triangular, rampa/diente de sierra) tanto en banda base I/Q como audio de calibración de laboratorio.
+- **Osciloscopio Digital con Disparo (Edge Trigger) de Laboratorio Físico**:
+  - Detección de flanco ascendente ($\nearrow$) y descendente ($\searrow$) con histeresis analógica del 3% para estabilizar y congelar formas de onda repetitivas sin deriva ni parpadeo a 60 FPS.
+  - Modos de adquisición profesionales: **Auto** (refresco continuo libre), **Normal** (actualización condicionada a la ocurrencia de eventos de disparo) y **Single** (captura única congelada re-armable).
+  - Fuentes de disparo seleccionables: En fase $I(t)$, Cuadratura $Q(t)$ y Magnitud Envolvente $|IQ|$.
+  - Base de tiempo física calibrada con retícula de 10 divisiones horizontales ($\mu\text{s}/\text{div}$, $\text{ms}/\text{div}$) y línea de umbral de trigger interactiva arrastrable con indicación en tiempo real.
+- **Smart Sync y Rigor VSA en Diagrama de Constelación I/Q**:
+  - **Smart Sync de Símbolo**: Detección y enganche automático de tasa de símbolos y muestras por símbolo (SPS) en pipelines nativos (ej. Meteor LRPT 4 SPS, Digital Mod 40 SPS).
+  - **Modo Exploración para Archivos I/Q Externos**: Selector continuo por `DragValue` (1 a 256 SPS) con presets rápidos (`[1, 2, 4, 8, 16, 32, 40, 64]`), permitiendo a investigadores analizar señales desconocidas importadas desde MATLAB, Python o receptores SDR hasta hacer colapsar los clusters de constelación.
+  - **Guía Pedagógica para Señales Analógicas**: Indicación contextual clara para pipelines continuos (FM, AM, SSTV, APT) explicando la naturaleza de su envolvente circular constante ($|s|=1.0$).
+  - **Muestreo Estroboscópico de Decisión**: Muestreo sintonizado en la fase óptima del ojo (`find_best_eye_phase`) en el paso 2 de modulación digital, eliminando trayectorias analógicas continuas sobremuestreadas y mostrando los atractores discretos reales de la constelación.
+
+### Corregido (Fixes)
+- **Restauración de Catálogo y Envoltura Fluida de Chips Material 3**:
+  - Eliminado el ciclo de rebote infinito y redibujado que ocurría al estrechar el panel izquierdo en anchos intermedios.
+  - Sustitución de `ui.horizontal_wrapped` descontrolado por diseño elástico que respeta los anchos límites sin oscilación geométrica.
+- **Corrección de Bloqueo de Fase de Constelación a 60 FPS**:
+  - Fijación del cursor muestreado a múltiplos enteros de SPS (`(cursor / sps) * sps`), impidiendo la modulación errática de fase entre cuadros.
+
+---
+
 ## [0.4.5] - 2026-11-05
 
 ### Añadido (Features)
