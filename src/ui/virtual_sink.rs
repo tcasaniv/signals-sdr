@@ -60,6 +60,61 @@ pub enum ConstellationNormMode {
     SymbolicGrid, // Grilla (±1.0): Coordenadas escaladas por √2 para alineación con marcas ±1.0 de ejes
 }
 
+/// Fuente de señal para el disparo (Trigger) del osciloscopio
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OscilloscopeTriggerSource {
+    #[default]
+    InPhase,    // Canal I(t) en fase
+    Quadrature, // Canal Q(t) en cuadratura
+    Envelope,   // Módulo envolvente |IQ(t)| = sqrt(I² + Q²)
+}
+
+impl OscilloscopeTriggerSource {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::InPhase => "I(t) Fase",
+            Self::Quadrature => "Q(t) Cuad.",
+            Self::Envelope => "|IQ| Env.",
+        }
+    }
+}
+
+/// Flanco de transición para el disparo (Trigger) del osciloscopio
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OscilloscopeTriggerEdge {
+    #[default]
+    Rising,  // Flanco ascendente ↗
+    Falling, // Flanco descendente ↘
+}
+
+impl OscilloscopeTriggerEdge {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Rising => "Flanco ↗",
+            Self::Falling => "Flanco ↘",
+        }
+    }
+}
+
+/// Modo de adquisición del disparo (Trigger) del osciloscopio
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OscilloscopeTriggerMode {
+    #[default]
+    Auto,   // Engancha con flanco; si no hay cruce, barre continuo
+    Normal, // Solo actualiza si hay cruce válido (ideal para ráfagas/pulsos)
+    Single, // Captura el primer evento y pausa la reproducción (is_playing = false)
+}
+
+impl OscilloscopeTriggerMode {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Normal => "Normal",
+            Self::Single => "Single",
+        }
+    }
+}
+
 /// Estado del instrumento virtual
 #[derive(Debug, Clone)]
 pub struct VirtualSinkModal {
@@ -82,11 +137,18 @@ pub struct VirtualSinkModal {
     pub waterfall_history: VecDeque<Vec<f32>>,
     pub max_waterfall_rows: usize,
     pub waterfall_resolution_mode: usize, // 0=64, 1=128, 2=256, 3=512, 4=Nativa
-    // Dominio del tiempo
+    // Dominio del tiempo (Osciloscopio con Trigger)
     pub show_i: bool,
     pub show_q: bool,
     pub show_envelope: bool,
     pub time_window_samples: usize,
+    pub trigger_enabled: bool,
+    pub trigger_source: OscilloscopeTriggerSource,
+    pub trigger_edge: OscilloscopeTriggerEdge,
+    pub trigger_mode: OscilloscopeTriggerMode,
+    pub trigger_level: f32,
+    pub last_triggered_cursor: Option<usize>,
+    pub trigger_armed: bool,
     // Constelación VSA
     pub constellation_points: usize,
     pub constellation_zoom: f32,
@@ -124,6 +186,13 @@ impl Default for VirtualSinkModal {
             show_q: true,
             show_envelope: true,
             time_window_samples: 512,
+            trigger_enabled: true,
+            trigger_source: OscilloscopeTriggerSource::InPhase,
+            trigger_edge: OscilloscopeTriggerEdge::Rising,
+            trigger_mode: OscilloscopeTriggerMode::Auto,
+            trigger_level: 0.0,
+            last_triggered_cursor: None,
+            trigger_armed: true,
             constellation_points: 1024,
             constellation_zoom: 1.0,
             constellation_vsa_mode: true,
@@ -2733,6 +2802,58 @@ fn draw_img_circle_filled(img: &mut image::RgbaImage, cx: i32, cy: i32, r: i32, 
     }
 }
 
+/// Busca el índice de disparo (trigger) en las muestras para estabilizar el osciloscopio
+pub fn find_trigger_index(
+    samples: &[(f32, f32)],
+    start: usize,
+    search_len: usize,
+    source: OscilloscopeTriggerSource,
+    edge: OscilloscopeTriggerEdge,
+    level: f32,
+) -> Option<usize> {
+    if samples.len() < 2 {
+        return None;
+    }
+
+    let total = samples.len();
+    let max_search = search_len.min(total.saturating_sub(1));
+    let hysteresis = 0.03f32; // Histéresis del 3% para inmunidad ante ruido térmico
+
+    let get_val = |idx: usize| -> f32 {
+        let (i, q) = samples[idx % total];
+        match source {
+            OscilloscopeTriggerSource::InPhase => i,
+            OscilloscopeTriggerSource::Quadrature => q,
+            OscilloscopeTriggerSource::Envelope => (i * i + q * q).sqrt(),
+        }
+    };
+
+    let mut prev_val = get_val(start);
+
+    for offset in 1..=max_search {
+        let curr_idx = (start + offset) % total;
+        let curr_val = get_val(curr_idx);
+
+        match edge {
+            OscilloscopeTriggerEdge::Rising => {
+                // Cruce de abajo hacia arriba superando el nivel y la histéresis
+                if prev_val <= (level - hysteresis) && curr_val >= level {
+                    return Some((start + offset) % total);
+                }
+            }
+            OscilloscopeTriggerEdge::Falling => {
+                // Cruce de arriba hacia abajo cruzando el nivel y la histéresis
+                if prev_val >= (level + hysteresis) && curr_val <= level {
+                    return Some((start + offset) % total);
+                }
+            }
+        }
+        prev_val = curr_val;
+    }
+
+    None
+}
+
 /// Encuentra la fase de muestreo óptima del ojo para maximizar la apertura de constelación
 fn find_best_eye_phase(samples: &[(f32, f32)], start: usize, sps: usize, oqpsk_delay: usize) -> usize {
     if sps <= 1 || samples.is_empty() {
@@ -2843,6 +2964,65 @@ mod tests {
 
         let best = find_best_eye_phase(&samples, 0, sps, sps / 2);
         assert_eq!(best, 1, "find_best_eye_phase debe identificar la fase 1 como centro del ojo");
+    }
+
+    #[test]
+    fn test_oscilloscope_trigger_rising_and_falling() {
+        // Onda senoidal sintética con cruce por cero y amplitud 1.0
+        let n = 200;
+        let mut samples = Vec::with_capacity(n);
+        for i in 0..n {
+            let t = i as f32 / 20.0; // 10 muestras por ciclo
+            let val = (t * std::f32::consts::TAU).sin();
+            samples.push((val, 0.0f32));
+        }
+
+        // Test Trigger Rising en I(t) cruzando 0.0
+        let trig_rise = find_trigger_index(
+            &samples,
+            0,
+            100,
+            OscilloscopeTriggerSource::InPhase,
+            OscilloscopeTriggerEdge::Rising,
+            0.0,
+        );
+        assert!(trig_rise.is_some());
+        let idx_rise = trig_rise.unwrap();
+        // El valor previo debe ser <= 0 y el actual >= 0
+        assert!(samples[idx_rise].0 >= 0.0);
+
+        // Test Trigger Falling en I(t) cruzando 0.0
+        let trig_fall = find_trigger_index(
+            &samples,
+            0,
+            100,
+            OscilloscopeTriggerSource::InPhase,
+            OscilloscopeTriggerEdge::Falling,
+            0.0,
+        );
+        assert!(trig_fall.is_some());
+        let idx_fall = trig_fall.unwrap();
+        assert!(samples[idx_fall].0 <= 0.0);
+    }
+
+    #[test]
+    fn test_oscilloscope_trigger_envelope() {
+        // Pulso rectangular modulado: silencio de 20 muestras, pulso de 20 muestras con envolvente 1.0
+        let mut samples = vec![(0.0f32, 0.0f32); 40];
+        for i in 20..40 {
+            samples[i] = (0.707, 0.707); // |IQ| = 1.0
+        }
+
+        let trig_env = find_trigger_index(
+            &samples,
+            0,
+            35,
+            OscilloscopeTriggerSource::Envelope,
+            OscilloscopeTriggerEdge::Rising,
+            0.5,
+        );
+        assert!(trig_env.is_some());
+        assert_eq!(trig_env.unwrap(), 20, "El trigger de envolvente debe detectar el inicio del pulso en idx=20");
     }
 
     #[test]
