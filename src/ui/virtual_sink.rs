@@ -789,160 +789,148 @@ impl VirtualSinkModal {
         });
     }
 
-    /// Sub-barra contextual del osciloscopio con controles profesionales de Trigger y escala
+    /// Sub-barra contextual del osciloscopio con controles profesionales de Trigger, Cursores y escala
     fn render_oscilloscope_subbar(&mut self, ui: &mut Ui, theme: &AppTheme) {
-        let avail_w = ui.available_width();
+        let _avail_w = ui.available_width();
 
-        if avail_w < 680.0 {
-            // Pantalla compacta / móvil: 2 filas semánticas atómicas
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
 
-                // Fila 1: Canales visibles y tamaño de ventana
+            // Fila 1: Canales visibles, Escala Vertical (Ganancia) y Tamaño de Ventana
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 3.0);
+                ui.checkbox(&mut self.show_i, RichText::new("I(t) Fase").size(11.0).color(Color32::from_rgb(59, 130, 246)));
+                ui.checkbox(&mut self.show_q, RichText::new("Q(t) Cuad.").size(11.0).color(Color32::from_rgb(16, 185, 129)));
+                ui.checkbox(&mut self.show_envelope, RichText::new("|IQ| Env.").size(11.0).color(Color32::from_rgb(245, 158, 11)));
+
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
-                    ui.checkbox(&mut self.show_i, RichText::new("I(t) Fase").size(11.0).color(Color32::from_rgb(59, 130, 246)));
-                    ui.checkbox(&mut self.show_q, RichText::new("Q(t) Cuad.").size(11.0).color(Color32::from_rgb(16, 185, 129)));
-                    ui.checkbox(&mut self.show_envelope, RichText::new("|IQ| Env.").size(11.0).color(Color32::from_rgb(245, 158, 11)));
-
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                        ui.label(RichText::new("Ventana:").size(10.5).color(theme.text_secondary()));
-                        ui.add_sized([65.0, 18.0], egui::Slider::new(&mut self.time_window_samples, 64..=2048).suffix(" pts"));
-                    });
+                    ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
+                    ui.label(RichText::new("Sensibilidad Y:").size(10.5).color(theme.text_secondary()));
+                    egui::ComboBox::from_id_salt("sink_scope_scale_v")
+                        .selected_text(format!("{:.1}x", self.scope_scale_v))
+                        .width(55.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.scope_scale_v, 0.5, "0.5x");
+                            ui.selectable_value(&mut self.scope_scale_v, 1.0, "1.0x (Normal)");
+                            ui.selectable_value(&mut self.scope_scale_v, 2.0, "2.0x");
+                            ui.selectable_value(&mut self.scope_scale_v, 5.0, "5.0x");
+                            ui.selectable_value(&mut self.scope_scale_v, 10.0, "10.0x");
+                        });
                 });
 
-                // Fila 2: Trigger (Activar, Fuente, Flanco, Modo, Nivel)
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
-                    ui.checkbox(&mut self.trigger_enabled, RichText::new("Trigger").size(11.0).strong().color(theme.accent_blue()))
-                        .on_hover_text("Activa el disparo para estabilizar y sincronizar la forma de onda en pantalla");
+                    ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
+                    ui.label(RichText::new("Ventana:").size(10.5).color(theme.text_secondary()));
+                    ui.add_sized([75.0, 18.0], egui::Slider::new(&mut self.time_window_samples, 64..=4096).suffix(" pts"));
+                });
+            });
 
-                    if self.trigger_enabled {
-                        egui::ComboBox::from_id_salt("sink_trig_src_mob")
+            // Fila 2: Panel completo de Trigger profesional
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 3.0);
+                ui.checkbox(&mut self.trigger_enabled, RichText::new("Trigger (Disparo)").size(11.0).strong().color(theme.accent_blue()))
+                    .on_hover_text("Activa el circuito de disparo para sincronizar y congelar la forma de onda en pantalla");
+
+                if self.trigger_enabled {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
+                        ui.label(RichText::new("Fuente:").size(10.5).color(theme.text_secondary()));
+                        egui::ComboBox::from_id_salt("sink_trig_src")
                             .selected_text(self.trigger_source.name())
-                            .width(68.0)
+                            .width(76.0)
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(&mut self.trigger_source, OscilloscopeTriggerSource::InPhase, "I(t) Fase");
                                 ui.selectable_value(&mut self.trigger_source, OscilloscopeTriggerSource::Quadrature, "Q(t) Cuadratura");
                                 ui.selectable_value(&mut self.trigger_source, OscilloscopeTriggerSource::Envelope, "|IQ| Envolvente");
                             });
+                    });
 
-                        egui::ComboBox::from_id_salt("sink_trig_edge_mob")
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
+                        ui.label(RichText::new("Flanco:").size(10.5).color(theme.text_secondary()));
+                        egui::ComboBox::from_id_salt("sink_trig_edge")
                             .selected_text(self.trigger_edge.name())
-                            .width(62.0)
+                            .width(72.0)
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(&mut self.trigger_edge, OscilloscopeTriggerEdge::Rising, "Flanco ↗");
                                 ui.selectable_value(&mut self.trigger_edge, OscilloscopeTriggerEdge::Falling, "Flanco ↘");
                             });
+                    });
 
-                        egui::ComboBox::from_id_salt("sink_trig_mode_mob")
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
+                        ui.label(RichText::new("Modo:").size(10.5).color(theme.text_secondary()));
+                        egui::ComboBox::from_id_salt("sink_trig_mode")
                             .selected_text(self.trigger_mode.name())
-                            .width(58.0)
+                            .width(68.0)
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(&mut self.trigger_mode, OscilloscopeTriggerMode::Auto, "Auto");
                                 ui.selectable_value(&mut self.trigger_mode, OscilloscopeTriggerMode::Normal, "Normal");
                                 ui.selectable_value(&mut self.trigger_mode, OscilloscopeTriggerMode::Single, "Single");
                             });
-
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
-                            ui.label(RichText::new("Nivel:").size(10.5).color(theme.text_secondary()));
-                            let range = if self.trigger_source == OscilloscopeTriggerSource::Envelope {
-                                0.0..=1.5
-                            } else {
-                                -1.0..=1.0
-                            };
-                            ui.add_sized([50.0, 18.0], egui::Slider::new(&mut self.trigger_level, range));
-                        });
-                    }
-                });
-            });
-        } else {
-            // Pantalla estándar / escritorio: 2 filas semánticas amplias
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-
-                // Fila 1: Canales y escala temporal
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(12.0, 0.0);
-                    ui.checkbox(&mut self.show_i, RichText::new("I(t) Fase").size(11.5).strong().color(Color32::from_rgb(59, 130, 246)));
-                    ui.checkbox(&mut self.show_q, RichText::new("Q(t) Cuadratura").size(11.5).strong().color(Color32::from_rgb(16, 185, 129)));
-                    ui.checkbox(&mut self.show_envelope, RichText::new("|IQ| Envolvente").size(11.5).strong().color(Color32::from_rgb(245, 158, 11)));
+                    });
 
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 0.0);
-                        ui.label(RichText::new("Ventana:").size(11.0).color(theme.text_secondary()));
-                        ui.add_sized([90.0, 18.0], egui::Slider::new(&mut self.time_window_samples, 64..=2048).suffix(" pts"));
+                        ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
+                        ui.label(RichText::new("Nivel:").size(10.5).color(theme.text_secondary()));
+                        let range = if self.trigger_source == OscilloscopeTriggerSource::Envelope {
+                            0.0..=1.5
+                        } else {
+                            -1.0..=1.0
+                        };
+                        ui.add_sized([55.0, 18.0], egui::Slider::new(&mut self.trigger_level, range));
                     });
-                });
 
-                // Fila 2: Panel completo de Trigger profesional
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
-                    ui.checkbox(&mut self.trigger_enabled, RichText::new("Trigger (Disparo)").size(11.5).strong().color(theme.accent_blue()))
-                        .on_hover_text("Activa el circuito de disparo para sincronizar y congelar la forma de onda repetitiva en pantalla");
-
-                    if self.trigger_enabled {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                            ui.label(RichText::new("Fuente:").size(11.0).color(theme.text_secondary()));
-                            egui::ComboBox::from_id_salt("sink_trig_src")
-                                .selected_text(self.trigger_source.name())
-                                .width(85.0)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut self.trigger_source, OscilloscopeTriggerSource::InPhase, "I(t) Fase");
-                                    ui.selectable_value(&mut self.trigger_source, OscilloscopeTriggerSource::Quadrature, "Q(t) Cuadratura");
-                                    ui.selectable_value(&mut self.trigger_source, OscilloscopeTriggerSource::Envelope, "|IQ| Envolvente");
-                                });
-                        });
-
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                            ui.label(RichText::new("Flanco:").size(11.0).color(theme.text_secondary()));
-                            egui::ComboBox::from_id_salt("sink_trig_edge")
-                                .selected_text(self.trigger_edge.name())
-                                .width(78.0)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut self.trigger_edge, OscilloscopeTriggerEdge::Rising, "Ascendente ↗");
-                                    ui.selectable_value(&mut self.trigger_edge, OscilloscopeTriggerEdge::Falling, "Descendente ↘");
-                                });
-                        });
-
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                            ui.label(RichText::new("Modo:").size(11.0).color(theme.text_secondary()));
-                            egui::ComboBox::from_id_salt("sink_trig_mode")
-                                .selected_text(self.trigger_mode.name())
-                                .width(72.0)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut self.trigger_mode, OscilloscopeTriggerMode::Auto, "Auto (Continuo)");
-                                    ui.selectable_value(&mut self.trigger_mode, OscilloscopeTriggerMode::Normal, "Normal (Por Evento)");
-                                    ui.selectable_value(&mut self.trigger_mode, OscilloscopeTriggerMode::Single, "Single (Captura Única)");
-                                });
-                        });
-
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                            ui.label(RichText::new("Nivel:").size(11.0).color(theme.text_secondary()));
-                            let range = if self.trigger_source == OscilloscopeTriggerSource::Envelope {
-                                0.0..=1.5
-                            } else {
-                                -1.0..=1.0
-                            };
-                            ui.add_sized([65.0, 18.0], egui::Slider::new(&mut self.trigger_level, range));
-                        });
-
-                        if self.trigger_mode == OscilloscopeTriggerMode::Single && !self.trigger_armed {
-                            if ui.button(RichText::new("Re-armar Single").size(11.0).color(theme.accent_blue())).clicked() {
-                                self.trigger_armed = true;
-                                self.is_playing = true;
-                            }
+                    if self.trigger_mode == OscilloscopeTriggerMode::Single && !self.trigger_armed {
+                        if ui.button(RichText::new("Re-armar Single").size(10.5).color(theme.accent_blue())).clicked() {
+                            self.trigger_armed = true;
+                            self.is_playing = true;
                         }
                     }
-                });
+                }
             });
-        }
+
+            // Fila 3: Menú de Cursores de Laboratorio (Apagado / X Tiempo / Y Nivel / Ambos)
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 3.0);
+                ui.label(RichText::new("Cursores:").size(11.0).strong().color(Color32::from_rgb(234, 179, 8)));
+
+                egui::ComboBox::from_id_salt("sink_scope_cursors_mode")
+                    .selected_text(match self.cursor_mode {
+                        ScopeCursorMode::Off => "Apagados",
+                        ScopeCursorMode::TimeX => "X (Tiempo / Frecuencia)",
+                        ScopeCursorMode::VoltageY => "Y (Tensión / Amplitud)",
+                        ScopeCursorMode::BothXY => "XY (Ambos)",
+                    })
+                    .width(135.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.cursor_mode, ScopeCursorMode::Off, "Apagados");
+                        ui.selectable_value(&mut self.cursor_mode, ScopeCursorMode::TimeX, "X (Tiempo / Frecuencia)");
+                        ui.selectable_value(&mut self.cursor_mode, ScopeCursorMode::VoltageY, "Y (Tensión / Amplitud)");
+                        ui.selectable_value(&mut self.cursor_mode, ScopeCursorMode::BothXY, "XY (Ambos)");
+                    });
+
+                if self.cursor_mode == ScopeCursorMode::TimeX || self.cursor_mode == ScopeCursorMode::BothXY {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
+                        ui.label(RichText::new("X1:").size(10.5).color(theme.text_secondary()));
+                        ui.add_sized([48.0, 18.0], egui::Slider::new(&mut self.cursor_x1, 0.0..=1.0).show_value(false));
+                        ui.label(RichText::new("X2:").size(10.5).color(theme.text_secondary()));
+                        ui.add_sized([48.0, 18.0], egui::Slider::new(&mut self.cursor_x2, 0.0..=1.0).show_value(false));
+                    });
+                }
+
+                if self.cursor_mode == ScopeCursorMode::VoltageY || self.cursor_mode == ScopeCursorMode::BothXY {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
+                        ui.label(RichText::new("Y1:").size(10.5).color(theme.text_secondary()));
+                        ui.add_sized([48.0, 18.0], egui::Slider::new(&mut self.cursor_y1, -1.2..=1.2).show_value(false));
+                        ui.label(RichText::new("Y2:").size(10.5).color(theme.text_secondary()));
+                        ui.add_sized([48.0, 18.0], egui::Slider::new(&mut self.cursor_y2, -1.2..=1.2).show_value(false));
+                    });
+                }
+            });
+        });
     }
 
     /// Sub-barra contextual de constelación estructurada en filas semánticas atómicas (sin quiebre vertical de letras)
@@ -1993,9 +1981,9 @@ impl VirtualSinkModal {
             let tx = i as f32 / (n - 1) as f32;
             let x = plot_rect.min.x + tx * plot_rect.width();
 
-            let ty_i = ((re + 1.2) / 2.4).clamp(0.0, 1.0);
-            let ty_q = ((im + 1.2) / 2.4).clamp(0.0, 1.0);
-            let ty_env = ((env + 1.2) / 2.4).clamp(0.0, 1.0);
+            let ty_i = (((re * self.scope_scale_v) + 1.2) / 2.4).clamp(0.0, 1.0);
+            let ty_q = (((im * self.scope_scale_v) + 1.2) / 2.4).clamp(0.0, 1.0);
+            let ty_env = (((env * self.scope_scale_v) + 1.2) / 2.4).clamp(0.0, 1.0);
 
             pts_i.push(Pos2::new(x, plot_rect.max.y - ty_i * plot_rect.height()));
             pts_q.push(Pos2::new(x, plot_rect.max.y - ty_q * plot_rect.height()));
@@ -2019,6 +2007,60 @@ impl VirtualSinkModal {
             for w in pts_env.windows(2) {
                 painter.line_segment([w[0], w[1]], Stroke::new(1.2, Color32::from_rgb(245, 158, 11).gamma_multiply(0.8)));
             }
+        }
+
+        // Trazado de Cursores de Medición de Laboratorio (X1, X2 / Y1, Y2)
+        if self.cursor_mode == ScopeCursorMode::TimeX || self.cursor_mode == ScopeCursorMode::BothXY {
+            let cx1 = plot_rect.min.x + self.cursor_x1.clamp(0.0, 1.0) * plot_rect.width();
+            let cx2 = plot_rect.min.x + self.cursor_x2.clamp(0.0, 1.0) * plot_rect.width();
+            let cursor_col_x = Color32::from_rgb(234, 179, 8); // Amarillo oro
+
+            painter.line_segment([Pos2::new(cx1, plot_rect.min.y), Pos2::new(cx1, plot_rect.max.y)], Stroke::new(1.2, cursor_col_x));
+            painter.line_segment([Pos2::new(cx2, plot_rect.min.y), Pos2::new(cx2, plot_rect.max.y)], Stroke::new(1.2, cursor_col_x));
+
+            let t1_secs = self.cursor_x1 * total_window_secs;
+            let t2_secs = self.cursor_x2 * total_window_secs;
+            let dt_secs = (t2_secs - t1_secs).abs();
+            let freq_eq = if dt_secs > 1e-9 { 1.0 / dt_secs } else { 0.0 };
+
+            let dt_str = if dt_secs >= 1.0 {
+                format!("{:.2} s", dt_secs)
+            } else if dt_secs >= 1e-3 {
+                format!("{:.2} ms", dt_secs * 1e3)
+            } else {
+                format!("{:.2} µs", dt_secs * 1e6)
+            };
+
+            let f_str = if freq_eq >= 1e6 {
+                format!("{:.3} MHz", freq_eq / 1e6)
+            } else if freq_eq >= 1e3 {
+                format!("{:.2} kHz", freq_eq / 1e3)
+            } else {
+                format!("{:.1} Hz", freq_eq)
+            };
+
+            // Badge de lectura en esquina superior izquierda
+            let badge_cur_text = format!("X1: {:.2}ms | X2: {:.2}ms | Δt: {} | 1/Δt: {}", t1_secs * 1e3, t2_secs * 1e3, dt_str, f_str);
+            let b_pos = Pos2::new(plot_rect.min.x + 8.0, plot_rect.min.y + 10.0);
+            painter.rect_filled(Rect::from_min_size(b_pos, Vec2::new(badge_cur_text.len() as f32 * 6.5 + 12.0, 18.0)), 3.0, Color32::from_black_alpha(200));
+            painter.text(b_pos + Vec2::new(6.0, 9.0), egui::Align2::LEFT_CENTER, badge_cur_text, egui::FontId::monospace(10.0), cursor_col_x);
+        }
+
+        if self.cursor_mode == ScopeCursorMode::VoltageY || self.cursor_mode == ScopeCursorMode::BothXY {
+            let ty1 = ((self.cursor_y1 + 1.2) / 2.4).clamp(0.0, 1.0);
+            let ty2 = ((self.cursor_y2 + 1.2) / 2.4).clamp(0.0, 1.0);
+            let cy1 = plot_rect.max.y - ty1 * plot_rect.height();
+            let cy2 = plot_rect.max.y - ty2 * plot_rect.height();
+            let cursor_col_y = Color32::from_rgb(168, 85, 247); // Violeta
+
+            painter.line_segment([Pos2::new(plot_rect.min.x, cy1), Pos2::new(plot_rect.max.x, cy1)], Stroke::new(1.2, cursor_col_y));
+            painter.line_segment([Pos2::new(plot_rect.min.x, cy2), Pos2::new(plot_rect.max.x, cy2)], Stroke::new(1.2, cursor_col_y));
+
+            let dv = (self.cursor_y2 - self.cursor_y1).abs() / self.scope_scale_v;
+            let badge_y_text = format!("Y1: {:+.2} | Y2: {:+.2} | ΔV: {:.2} Vpp", self.cursor_y1 / self.scope_scale_v, self.cursor_y2 / self.scope_scale_v, dv);
+            let y_badge_pos = Pos2::new(plot_rect.min.x + 8.0, plot_rect.min.y + 32.0);
+            painter.rect_filled(Rect::from_min_size(y_badge_pos, Vec2::new(badge_y_text.len() as f32 * 6.5 + 12.0, 18.0)), 3.0, Color32::from_black_alpha(200));
+            painter.text(y_badge_pos + Vec2::new(6.0, 9.0), egui::Align2::LEFT_CENTER, badge_y_text, egui::FontId::monospace(10.0), cursor_col_y);
         }
 
         // Línea horizontal indicadora del nivel de Trigger (amarillo punteado)
