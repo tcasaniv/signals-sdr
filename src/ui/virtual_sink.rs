@@ -222,6 +222,26 @@ impl VirtualSinkModal {
         self.min_peak_buffer.clear();
     }
 
+    /// Ajusta automáticamente los límites dB Mín y dB Máx según los picos y el piso de ruido medidos
+    pub fn auto_range_spectrum(&mut self, samples: &[(f32, f32)]) {
+        if samples.is_empty() {
+            return;
+        }
+        let db_vals = self.compute_current_fft(samples);
+        if db_vals.is_empty() {
+            return;
+        }
+        let mut max_val = -150.0f32;
+        let mut min_val = 50.0f32;
+        for &v in &db_vals {
+            if v > max_val { max_val = v; }
+            if v < min_val { min_val = v; }
+        }
+        // Margen superior de +6 dB para evitar que el pico toque el techo, y margen inferior de -10 dB
+        self.db_max = ((max_val + 6.0).ceil()).clamp(-30.0, 30.0);
+        self.db_min = ((min_val - 10.0).floor()).clamp(-140.0, self.db_max - 20.0);
+    }
+
     pub fn open_modal(&mut self) {
         self.open = true;
         self.is_playing = true;
@@ -387,6 +407,9 @@ impl VirtualSinkModal {
                                 if ui.button(RichText::new(format!("{} Limpiar", icons::ICON_CLEAR_ALL.codepoint)).size(11.0)).on_hover_text("Reinicia las trazas de retención de picos").clicked() {
                                     self.reset_peaks();
                                 }
+                                if ui.button(RichText::new("Auto-Escala").size(11.0).color(theme.accent_blue())).on_hover_text("Ajusta automáticamente los límites dB para encuadrar la señal").clicked() {
+                                    self.auto_range_spectrum(samples);
+                                }
                             });
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = Vec2::new(10.0, 0.0);
@@ -398,7 +421,7 @@ impl VirtualSinkModal {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
                                     ui.label(RichText::new("dB Máx:").size(11.0).color(theme.text_secondary()));
-                                    ui.add_sized([60.0, 18.0], egui::Slider::new(&mut self.db_max, -20.0..=10.0).suffix(" dB"));
+                                    ui.add_sized([60.0, 18.0], egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB"));
                                 });
                             });
                         });
@@ -410,6 +433,9 @@ impl VirtualSinkModal {
                             if ui.button(RichText::new(format!("{} Limpiar Picos", icons::ICON_CLEAR_ALL.codepoint)).size(11.0)).clicked() {
                                 self.reset_peaks();
                             }
+                            if ui.button(RichText::new("Auto-Escala dB").strong().size(11.0).color(theme.accent_blue())).on_hover_text("Ajusta automáticamente los límites dB Mín y Máx para que la señal no se recorte").clicked() {
+                                self.auto_range_spectrum(samples);
+                            }
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
                                 ui.label(RichText::new("dB Mín:").size(11.0).color(theme.text_secondary()));
@@ -418,7 +444,7 @@ impl VirtualSinkModal {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
                                 ui.label(RichText::new("dB Máx:").size(11.0).color(theme.text_secondary()));
-                                ui.add_sized([70.0, 18.0], egui::Slider::new(&mut self.db_max, -20.0..=10.0).suffix(" dB").show_value(true));
+                                ui.add_sized([70.0, 18.0], egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB").show_value(true));
                             });
                         });
                     }
@@ -1352,7 +1378,7 @@ impl VirtualSinkModal {
         for i in 0..n {
             let raw_idx = (i + n / 2) % n;
             let pwr = buffer[raw_idx].norm_sqr() / (n as f32);
-            let db = (10.0 * (pwr + 1e-12).log10()).clamp(-120.0, 10.0);
+            let db = (10.0 * (pwr + 1e-12).log10()).clamp(-140.0, 30.0);
             db_vals[i] = db;
         }
 
