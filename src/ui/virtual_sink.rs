@@ -115,6 +115,42 @@ impl OscilloscopeTriggerMode {
     }
 }
 
+/// Modo de marcador en analizador de espectro
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SpectrumMarkerMode {
+    #[default]
+    Normal, // Lectura absoluta de frecuencia y potencia
+    Delta,  // Medición diferencial relativa a marcador de referencia (M1)
+}
+
+/// Estado de un marcador de espectro
+#[derive(Debug, Clone, Copy)]
+pub struct SpectrumMarker {
+    pub enabled: bool,
+    pub mode: SpectrumMarkerMode,
+    pub freq_hz: f64, // Frecuencia sintonizada del marcador
+}
+
+impl Default for SpectrumMarker {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mode: SpectrumMarkerMode::Normal,
+            freq_hz: 0.0,
+        }
+    }
+}
+
+/// Modo de visualización de cursores en osciloscopio
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScopeCursorMode {
+    #[default]
+    Off,
+    TimeX,    // Cursores X1, X2 (Tiempo y Frecuencia)
+    VoltageY, // Cursores Y1, Y2 (Tensión / Amplitud)
+    BothXY,   // Ambos simultáneos
+}
+
 /// Estado del instrumento virtual
 #[derive(Debug, Clone)]
 pub struct VirtualSinkModal {
@@ -133,6 +169,9 @@ pub struct VirtualSinkModal {
     pub min_peak_buffer: Vec<f32>,
     pub db_min: f32,
     pub db_max: f32,
+    pub spectrum_markers: [SpectrumMarker; 6],
+    pub active_marker_idx: usize,
+    pub show_marker_table: bool,
     // Cascada Waterfall
     pub waterfall_history: VecDeque<Vec<f32>>,
     pub max_waterfall_rows: usize,
@@ -142,6 +181,12 @@ pub struct VirtualSinkModal {
     pub show_q: bool,
     pub show_envelope: bool,
     pub time_window_samples: usize,
+    pub scope_scale_v: f32, // Sensibilidad vertical (1.0, 2.0, 5.0)
+    pub cursor_mode: ScopeCursorMode,
+    pub cursor_x1: f32, // 0.0..1.0 posición normalizada en ventana
+    pub cursor_x2: f32,
+    pub cursor_y1: f32, // -1.5..1.5 nivel normalizado
+    pub cursor_y2: f32,
     pub trigger_enabled: bool,
     pub trigger_source: OscilloscopeTriggerSource,
     pub trigger_edge: OscilloscopeTriggerEdge,
@@ -181,6 +226,9 @@ impl Default for VirtualSinkModal {
             min_peak_buffer: Vec::new(),
             db_min: -80.0,
             db_max: 0.0,
+            spectrum_markers: [SpectrumMarker::default(); 6],
+            active_marker_idx: 0,
+            show_marker_table: false,
             waterfall_history: VecDeque::new(),
             max_waterfall_rows: 80,
             waterfall_resolution_mode: 2, // 256 columnas (Alta)
@@ -188,6 +236,12 @@ impl Default for VirtualSinkModal {
             show_q: true,
             show_envelope: true,
             time_window_samples: 512,
+            scope_scale_v: 1.0,
+            cursor_mode: ScopeCursorMode::Off,
+            cursor_x1: 0.25,
+            cursor_x2: 0.75,
+            cursor_y1: 0.5,
+            cursor_y2: -0.5,
             trigger_enabled: true,
             trigger_source: OscilloscopeTriggerSource::InPhase,
             trigger_edge: OscilloscopeTriggerEdge::Rising,
@@ -220,6 +274,34 @@ impl VirtualSinkModal {
     pub fn reset_peaks(&mut self) {
         self.max_peak_buffer.clear();
         self.min_peak_buffer.clear();
+    }
+
+    pub fn peak_search(&mut self, samples: &[(f32, f32)], sample_rate: u32, center_freq_hz: f64) {
+        if samples.is_empty() {
+            return;
+        }
+        let db_vals = self.compute_current_fft(samples);
+        if db_vals.is_empty() {
+            return;
+        }
+        let mut max_idx = 0;
+        let mut max_pwr = -150.0f32;
+        for (i, &pwr) in db_vals.iter().enumerate() {
+            if pwr > max_pwr {
+                max_pwr = pwr;
+                max_idx = i;
+            }
+        }
+        let n = db_vals.len();
+        let t = max_idx as f64 / (n - 1) as f64;
+        let span_hz = sample_rate as f64;
+        let start_freq_hz = if center_freq_hz > 0.0 { center_freq_hz - span_hz / 2.0 } else { -span_hz / 2.0 };
+        let peak_freq = start_freq_hz + t * span_hz;
+
+        // Asignar al marcador activo o a M1
+        let idx = self.active_marker_idx.min(5);
+        self.spectrum_markers[idx].enabled = true;
+        self.spectrum_markers[idx].freq_hz = peak_freq;
     }
 
     /// Ajusta automáticamente los límites dB Mín y dB Máx según los picos y el piso de ruido medidos
@@ -397,57 +479,7 @@ impl VirtualSinkModal {
             let avail_w = ui.available_width();
             match self.active_tab {
                 VirtualSinkTab::Spectrum => {
-                    if avail_w < 620.0 {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
-                                ui.checkbox(&mut self.show_max_peak, RichText::new("Max Peak").size(11.0).color(Color32::from_rgb(234, 179, 8)));
-                                ui.checkbox(&mut self.show_min_peak, RichText::new("Min Peak").size(11.0).color(Color32::from_rgb(236, 72, 153)));
-                                if ui.button(RichText::new(format!("{} Limpiar", icons::ICON_CLEAR_ALL.codepoint)).size(11.0)).on_hover_text("Reinicia las trazas de retención de picos").clicked() {
-                                    self.reset_peaks();
-                                }
-                                if ui.button(RichText::new("Auto-Escala").size(11.0).color(theme.accent_blue())).on_hover_text("Ajusta automáticamente los límites dB para encuadrar la señal").clicked() {
-                                    self.auto_range_spectrum(samples);
-                                }
-                            });
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(10.0, 0.0);
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                                    ui.label(RichText::new("dB Mín:").size(11.0).color(theme.text_secondary()));
-                                    ui.add_sized([60.0, 18.0], egui::Slider::new(&mut self.db_min, -140.0..=-30.0).suffix(" dB"));
-                                });
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                                    ui.label(RichText::new("dB Máx:").size(11.0).color(theme.text_secondary()));
-                                    ui.add_sized([60.0, 18.0], egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB"));
-                                });
-                            });
-                        });
-                    } else {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(10.0, 4.0);
-                            ui.checkbox(&mut self.show_max_peak, RichText::new("Max Peak (Amarillo)").size(11.5).color(Color32::from_rgb(234, 179, 8)));
-                            ui.checkbox(&mut self.show_min_peak, RichText::new("Min Peak (Magenta)").size(11.5).color(Color32::from_rgb(236, 72, 153)));
-                            if ui.button(RichText::new(format!("{} Limpiar Picos", icons::ICON_CLEAR_ALL.codepoint)).size(11.0)).clicked() {
-                                self.reset_peaks();
-                            }
-                            if ui.button(RichText::new("Auto-Escala dB").strong().size(11.0).color(theme.accent_blue())).on_hover_text("Ajusta automáticamente los límites dB Mín y Máx para que la señal no se recorte").clicked() {
-                                self.auto_range_spectrum(samples);
-                            }
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                                ui.label(RichText::new("dB Mín:").size(11.0).color(theme.text_secondary()));
-                                ui.add_sized([70.0, 18.0], egui::Slider::new(&mut self.db_min, -140.0..=-30.0).suffix(" dB").show_value(true));
-                            });
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                                ui.label(RichText::new("dB Máx:").size(11.0).color(theme.text_secondary()));
-                                ui.add_sized([70.0, 18.0], egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB").show_value(true));
-                            });
-                        });
-                    }
+                    self.render_spectrum_subbar(ui, theme, samples, sample_rate, center_freq_hz);
                 }
                 VirtualSinkTab::Waterfall => {
                     if avail_w < 620.0 {
@@ -586,6 +618,174 @@ impl VirtualSinkModal {
 
             // 3. Barra inferior de control de reproducción y simulación en tiempo real
             self.render_playback_controls(ui, theme, samples, sample_rate, center_freq_hz);
+        });
+    }
+
+    /// Sub-barra contextual del analizador de espectro con banco de marcadores múltiples y auto-escala
+    fn render_spectrum_subbar(
+        &mut self,
+        ui: &mut Ui,
+        theme: &AppTheme,
+        samples: &[(f32, f32)],
+        sample_rate: u32,
+        center_freq_hz: f64,
+    ) {
+        let _avail_w = ui.available_width();
+
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
+
+            // Fila 1: Traza Max/Min Peak, Limpiar, Auto-Escala, FFT Size y límites dB
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 3.0);
+                ui.checkbox(&mut self.show_max_peak, RichText::new("Max Peak").size(11.0).color(Color32::from_rgb(234, 179, 8)));
+                ui.checkbox(&mut self.show_min_peak, RichText::new("Min Peak").size(11.0).color(Color32::from_rgb(236, 72, 153)));
+
+                if ui.button(RichText::new(format!("{} Limpiar", icons::ICON_CLEAR_ALL.codepoint)).size(11.0)).clicked() {
+                    self.reset_peaks();
+                }
+
+                if ui.button(RichText::new("Auto-Escala dB").strong().size(11.0).color(theme.accent_blue())).on_hover_text("Ajusta automáticamente los límites dB para encuadrar la señal sin recorte").clicked() {
+                    self.auto_range_spectrum(samples);
+                }
+
+                // Selector de FFT exclusivo de espectro
+                egui::ComboBox::from_id_salt("sink_spectrum_fft_size")
+                    .selected_text(format!("FFT: {}", self.fft_size))
+                    .width(76.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.fft_size, 512, "512 bins");
+                        ui.selectable_value(&mut self.fft_size, 1024, "1024 bins");
+                        ui.selectable_value(&mut self.fft_size, 2048, "2048 bins");
+                        ui.selectable_value(&mut self.fft_size, 4096, "4096 bins");
+                        ui.selectable_value(&mut self.fft_size, 8192, "8192 bins");
+                        ui.selectable_value(&mut self.fft_size, 16384, "16384 bins");
+                    });
+
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
+                    ui.label(RichText::new("dB Mín:").size(10.5).color(theme.text_secondary()));
+                    ui.add_sized([62.0, 18.0], egui::Slider::new(&mut self.db_min, -140.0..=-30.0).suffix(" dB"));
+                });
+
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
+                    ui.label(RichText::new("dB Máx:").size(10.5).color(theme.text_secondary()));
+                    ui.add_sized([62.0, 18.0], egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB"));
+                });
+            });
+
+            // Fila 2: Banco de Marcadores de Laboratorio (M1..M6 / Ninguno / Peak Search)
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 3.0);
+                ui.label(RichText::new("Marcadores:").size(11.0).strong().color(theme.accent_blue()));
+
+                let marker_labels = ["M1", "M2", "M3", "M4", "M5", "M6"];
+                let marker_colors = [
+                    Color32::from_rgb(239, 68, 68),
+                    Color32::from_rgb(59, 130, 246),
+                    Color32::from_rgb(16, 185, 129),
+                    Color32::from_rgb(245, 158, 11),
+                    Color32::from_rgb(168, 85, 247),
+                    Color32::from_rgb(236, 72, 153),
+                ];
+
+                for i in 0..6 {
+                    let is_active = self.spectrum_markers[i].enabled;
+                    let is_selected = self.active_marker_idx == i;
+                    let col = marker_colors[i];
+
+                    let mut btn_text = RichText::new(marker_labels[i]).size(10.5);
+                    if is_active {
+                        btn_text = btn_text.strong().color(Color32::WHITE);
+                    } else {
+                        btn_text = btn_text.color(theme.text_secondary());
+                    }
+
+                    let btn = egui::Button::new(btn_text)
+                        .fill(if is_active { col } else { theme.card_bg() })
+                        .stroke(Stroke::new(1.0, if is_selected { theme.accent_blue() } else { theme.card_border() }))
+                        .corner_radius(4.0);
+
+                    if ui.add(btn).clicked() {
+                        self.active_marker_idx = i;
+                        self.spectrum_markers[i].enabled = !self.spectrum_markers[i].enabled;
+                        if self.spectrum_markers[i].enabled && self.spectrum_markers[i].freq_hz == 0.0 {
+                            self.peak_search(samples, sample_rate, center_freq_hz);
+                        }
+                    }
+                }
+
+                if ui.button(RichText::new("Peak -> M").strong().size(10.5).color(theme.accent_blue())).on_hover_text("Coloca el marcador activo en el pico absoluto de la señal").clicked() {
+                    self.peak_search(samples, sample_rate, center_freq_hz);
+                }
+
+                if ui.button(RichText::new("Apagar Todos").size(10.5)).on_hover_text("Desactiva todos los marcadores para dejar la pantalla limpia").clicked() {
+                    for m in &mut self.spectrum_markers {
+                        m.enabled = false;
+                    }
+                }
+
+                ui.checkbox(&mut self.show_marker_table, RichText::new("Tabla de Marcadores").size(10.5))
+                    .on_hover_text("Muestra u oculta la tabla de mediciones de todos los marcadores activos");
+            });
+
+            // Tabla de lectura de marcadores activos (Marker Table)
+            let active_count = self.spectrum_markers.iter().filter(|m| m.enabled).count();
+            if self.show_marker_table && active_count > 0 {
+                let db_vals = self.compute_current_fft(samples);
+                let n = db_vals.len();
+                let span_hz = sample_rate as f64;
+                let start_freq_hz = if center_freq_hz > 0.0 { center_freq_hz - span_hz / 2.0 } else { -span_hz / 2.0 };
+
+                let ref_freq = self.spectrum_markers[0].freq_hz;
+                let ref_pwr = if n > 1 && self.spectrum_markers[0].enabled {
+                    let t = ((ref_freq - start_freq_hz) / span_hz).clamp(0.0, 1.0);
+                    let b = ((t * (n - 1) as f64).round() as usize).min(n - 1);
+                    db_vals[b]
+                } else {
+                    0.0
+                };
+
+                let marker_colors = [
+                    Color32::from_rgb(239, 68, 68),
+                    Color32::from_rgb(59, 130, 246),
+                    Color32::from_rgb(16, 185, 129),
+                    Color32::from_rgb(245, 158, 11),
+                    Color32::from_rgb(168, 85, 247),
+                    Color32::from_rgb(236, 72, 153),
+                ];
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(12.0, 2.0);
+                    for (i, m) in self.spectrum_markers.iter().enumerate() {
+                        if !m.enabled { continue; }
+                        let t = ((m.freq_hz - start_freq_hz) / span_hz).clamp(0.0, 1.0);
+                        let b = if n > 1 { ((t * (n - 1) as f64).round() as usize).min(n - 1) } else { 0 };
+                        let pwr = if n > 1 { db_vals[b] } else { -100.0 };
+
+                        let freq_str = if center_freq_hz > 0.0 {
+                            format!("{:.4} MHz", m.freq_hz / 1e6)
+                        } else {
+                            format!("{:+.1} kHz", m.freq_hz / 1e3)
+                        };
+
+                        let delta_str = if i > 0 && self.spectrum_markers[0].enabled {
+                            format!(" | ΔM1: {:+.1} kHz, {:+.1} dB", (m.freq_hz - ref_freq) / 1e3, pwr - ref_pwr)
+                        } else {
+                            String::new()
+                        };
+
+                        let col = marker_colors[i];
+                        ui.label(
+                            RichText::new(format!("M{}: {} ({:+.1} dBFS){}", i + 1, freq_str, pwr, delta_str))
+                                .monospace()
+                                .size(10.5)
+                                .color(col),
+                        );
+                    }
+                });
+            }
         });
     }
 
@@ -1507,18 +1707,55 @@ impl VirtualSinkModal {
             }
         }
 
-        // Leyenda
-        let legend_pos = Pos2::new(plot_rect.max.x - 130.0, plot_rect.min.y + 10.0);
-        painter.rect_filled(Rect::from_min_size(legend_pos, Vec2::new(120.0, 48.0)), 4.0, Color32::from_black_alpha(160));
-        painter.circle_filled(legend_pos + Vec2::new(10.0, 10.0), 3.5, Color32::from_rgb(56, 189, 248));
-        painter.text(legend_pos + Vec2::new(20.0, 10.0), egui::Align2::LEFT_CENTER, "Espectro I/Q", egui::FontId::proportional(10.5), Color32::WHITE);
-        if self.show_max_peak {
-            painter.circle_filled(legend_pos + Vec2::new(10.0, 22.0), 3.5, Color32::from_rgb(234, 179, 8));
-            painter.text(legend_pos + Vec2::new(20.0, 22.0), egui::Align2::LEFT_CENTER, "Max Peak", egui::FontId::proportional(10.5), Color32::WHITE);
-        }
-        if self.show_min_peak {
-            painter.circle_filled(legend_pos + Vec2::new(10.0, 34.0), 3.5, Color32::from_rgb(236, 72, 153));
-            painter.text(legend_pos + Vec2::new(20.0, 34.0), egui::Align2::LEFT_CENTER, "Min Peak", egui::FontId::proportional(10.5), Color32::WHITE);
+        // Dibujar Marcadores de Laboratorio (M1..M6)
+        let marker_colors = [
+            Color32::from_rgb(239, 68, 68),   // M1 Rojo
+            Color32::from_rgb(59, 130, 246),  // M2 Azul
+            Color32::from_rgb(16, 185, 129),  // M3 Verde
+            Color32::from_rgb(245, 158, 11),  // M4 Amarillo
+            Color32::from_rgb(168, 85, 247),  // M5 Violeta
+            Color32::from_rgb(236, 72, 153),  // M6 Rosa
+        ];
+
+        let span_hz = sample_rate as f64;
+        let start_freq_hz = if center_freq_hz > 0.0 { center_freq_hz - span_hz / 2.0 } else { -span_hz / 2.0 };
+
+        for (m_idx, marker) in self.spectrum_markers.iter().enumerate() {
+            if !marker.enabled {
+                continue;
+            }
+            let col = marker_colors[m_idx % marker_colors.len()];
+            let t_pos = ((marker.freq_hz - start_freq_hz) / span_hz).clamp(0.0, 1.0) as f32;
+            let mx = plot_rect.min.x + t_pos * plot_rect.width();
+
+            // Interpolación de potencia en el bin correspondiente
+            let bin_idx = ((t_pos * (n - 1) as f32).round() as usize).min(n - 1);
+            let my_db = db_vals[bin_idx];
+            let ty = ((my_db - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
+            let my = plot_rect.max.y - ty * plot_rect.height();
+
+            // Línea discontinua vertical tenue
+            painter.line_segment(
+                [Pos2::new(mx, plot_rect.min.y), Pos2::new(mx, plot_rect.max.y)],
+                Stroke::new(1.0, col.gamma_multiply(0.5)),
+            );
+
+            // Puntero triangular invertido sobre el pico
+            let tri_size = 6.0;
+            let p1 = Pos2::new(mx, my);
+            let p2 = Pos2::new(mx - tri_size, my - tri_size * 1.5);
+            let p3 = Pos2::new(mx + tri_size, my - tri_size * 1.5);
+            painter.add(egui::Shape::convex_polygon(vec![p1, p2, p3], col, Stroke::new(1.0, Color32::WHITE)));
+
+            // Distintivo numérico del marcador
+            let tag_label = format!("M{}", m_idx + 1);
+            painter.text(
+                Pos2::new(mx, my - tri_size * 1.5 - 4.0),
+                egui::Align2::CENTER_BOTTOM,
+                tag_label,
+                egui::FontId::monospace(10.0),
+                col,
+            );
         }
 
         // Inspección interactiva al pasar el mouse (Crosshair y Valores de Frecuencia/Potencia)
