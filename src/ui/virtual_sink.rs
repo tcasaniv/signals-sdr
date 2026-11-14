@@ -328,6 +328,25 @@ impl VirtualSinkModal {
         self.open = true;
         self.is_playing = true;
         self.last_tick = Some(Instant::now());
+
+        // Smart Defaults contextuales según el pipeline activo
+        let is_analog = matches!(
+            self.pipeline_slug.as_str(),
+            "noaa_apt" | "generic_fm" | "generic_am" | "generic_sstv" | "iss_sstv" | "morse_cw"
+        );
+        let is_external = self.pipeline_slug == "generic_iq";
+
+        if is_analog {
+            // Modulaciones analógicas: constelación continua de envolvente
+            self.constellation_vsa_mode = false;
+        } else if is_external {
+            // Archivos externos desconocidos (MATLAB / Python / grabaciones SDR): exploración continua
+            self.constellation_vsa_mode = false;
+        } else if let Some(sps) = self.auto_detected_sps {
+            // Modulaciones digitales nativas (Meteor LRPT, Digital Mod): VSA y símbolo sintonizado
+            self.constellation_vsa_mode = true;
+            self.constellation_sps = sps;
+        }
     }
 
     pub fn close(&mut self) {
@@ -504,6 +523,16 @@ impl VirtualSinkModal {
                                         ui.selectable_value(&mut self.waterfall_resolution_mode, 3, "Ultra (512 columnas)");
                                         ui.selectable_value(&mut self.waterfall_resolution_mode, 4, "Nativa (FFT completa)");
                                     });
+
+                                egui::ComboBox::from_id_salt("sink_waterfall_fft_size")
+                                    .selected_text(format!("FFT: {}", self.fft_size))
+                                    .width(76.0)
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(&mut self.fft_size, 512, "512 bins");
+                                        ui.selectable_value(&mut self.fft_size, 1024, "1024 bins");
+                                        ui.selectable_value(&mut self.fft_size, 2048, "2048 bins");
+                                        ui.selectable_value(&mut self.fft_size, 4096, "4096 bins");
+                                    });
                             });
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = Vec2::new(10.0, 0.0);
@@ -515,29 +544,41 @@ impl VirtualSinkModal {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
                                     ui.label(RichText::new("dB Máx:").size(11.0).color(theme.text_secondary()));
-                                    ui.add_sized([60.0, 18.0], egui::Slider::new(&mut self.db_max, -20.0..=10.0).suffix(" dB"));
+                                    ui.add_sized([60.0, 18.0], egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB"));
                                 });
                             });
                         });
                     } else {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
-                            ui.label(RichText::new("Resolución de Cascada:").size(11.5).color(theme.text_secondary()));
+                            ui.label(RichText::new("Resolución:").size(11.5).color(theme.text_secondary()));
                             egui::ComboBox::from_id_salt("sink_waterfall_res")
                                 .selected_text(match self.waterfall_resolution_mode {
                                     0 => "Baja (64 columnas)",
                                     1 => "Media (128 columnas)",
                                     2 => "Alta (256 columnas)",
                                     3 => "Ultra (512 columnas)",
-                                    _ => "Nativa (Resolución FFT completa)",
+                                    _ => "Nativa (FFT completa)",
                                 })
                                 .show_ui(ui, |ui| {
                                     ui.selectable_value(&mut self.waterfall_resolution_mode, 0, "Baja (64 columnas)");
                                     ui.selectable_value(&mut self.waterfall_resolution_mode, 1, "Media (128 columnas)");
                                     ui.selectable_value(&mut self.waterfall_resolution_mode, 2, "Alta (256 columnas)");
                                     ui.selectable_value(&mut self.waterfall_resolution_mode, 3, "Ultra (512 columnas)");
-                                    ui.selectable_value(&mut self.waterfall_resolution_mode, 4, "Nativa (Resolución FFT completa)");
+                                    ui.selectable_value(&mut self.waterfall_resolution_mode, 4, "Nativa (FFT completa)");
                                 });
+
+                            egui::ComboBox::from_id_salt("sink_waterfall_fft_size")
+                                .selected_text(format!("FFT: {}", self.fft_size))
+                                .width(82.0)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.fft_size, 512, "512 bins");
+                                    ui.selectable_value(&mut self.fft_size, 1024, "1024 bins");
+                                    ui.selectable_value(&mut self.fft_size, 2048, "2048 bins");
+                                    ui.selectable_value(&mut self.fft_size, 4096, "4096 bins");
+                                    ui.selectable_value(&mut self.fft_size, 8192, "8192 bins");
+                                });
+
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
                                 ui.label(RichText::new("dB Mín:").size(11.0).color(theme.text_secondary()));
@@ -546,7 +587,7 @@ impl VirtualSinkModal {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
                                 ui.label(RichText::new("dB Máx:").size(11.0).color(theme.text_secondary()));
-                                ui.add_sized([70.0, 18.0], egui::Slider::new(&mut self.db_max, -20.0..=10.0).suffix(" dB"));
+                                ui.add_sized([70.0, 18.0], egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB"));
                             });
                         });
                     }
@@ -1300,7 +1341,7 @@ impl VirtualSinkModal {
                     }
                 }
 
-                // Fila 3: Velocidad, FFT y Guardar PNG
+                // Fila 3: Velocidad y Guardar PNG
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
 
@@ -1313,18 +1354,6 @@ impl VirtualSinkModal {
                             ui.selectable_value(&mut self.playback_speed, 1.0, "1.0x");
                             ui.selectable_value(&mut self.playback_speed, 2.0, "2.0x");
                             ui.selectable_value(&mut self.playback_speed, 5.0, "5.0x");
-                        });
-
-                    egui::ComboBox::from_id_salt("sink_fft_size")
-                        .selected_text(format!("FFT: {}", self.fft_size))
-                        .width(76.0)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.fft_size, 512, "512");
-                            ui.selectable_value(&mut self.fft_size, 1024, "1024");
-                            ui.selectable_value(&mut self.fft_size, 2048, "2048");
-                            ui.selectable_value(&mut self.fft_size, 4096, "4096");
-                            ui.selectable_value(&mut self.fft_size, 8192, "8192");
-                            ui.selectable_value(&mut self.fft_size, 16384, "16384");
                         });
 
                     let save_btn = egui::Button::new(
@@ -1395,7 +1424,7 @@ impl VirtualSinkModal {
                     }
                 });
 
-                // Segunda fila de controles secundarios (Velocidad, FFT, Guardar PNG)
+                // Segunda fila de controles secundarios (Velocidad, Guardar PNG)
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
 
@@ -1409,19 +1438,6 @@ impl VirtualSinkModal {
                             ui.selectable_value(&mut self.playback_speed, 1.0, "1.0x (Real)");
                             ui.selectable_value(&mut self.playback_speed, 2.0, "2.0x");
                             ui.selectable_value(&mut self.playback_speed, 5.0, "5.0x");
-                        });
-
-                    // Selector de FFT
-                    egui::ComboBox::from_id_salt("sink_fft_size")
-                        .selected_text(format!("FFT: {}", self.fft_size))
-                        .width(82.0)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.fft_size, 512, "512 bins");
-                            ui.selectable_value(&mut self.fft_size, 1024, "1024 bins");
-                            ui.selectable_value(&mut self.fft_size, 2048, "2048 bins");
-                            ui.selectable_value(&mut self.fft_size, 4096, "4096 bins");
-                            ui.selectable_value(&mut self.fft_size, 8192, "8192 bins");
-                            ui.selectable_value(&mut self.fft_size, 16384, "16384 bins");
                         });
 
                     // Botón Guardar Captura PNG
@@ -1505,19 +1521,6 @@ impl VirtualSinkModal {
                         ui.selectable_value(&mut self.playback_speed, 1.0, "1.0x (Real)");
                         ui.selectable_value(&mut self.playback_speed, 2.0, "2.0x");
                         ui.selectable_value(&mut self.playback_speed, 5.0, "5.0x");
-                    });
-
-                // Selector de FFT
-                egui::ComboBox::from_id_salt("sink_fft_size")
-                    .selected_text(format!("FFT: {}", self.fft_size))
-                    .width(82.0)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.fft_size, 512, "512 bins");
-                        ui.selectable_value(&mut self.fft_size, 1024, "1024 bins");
-                        ui.selectable_value(&mut self.fft_size, 2048, "2048 bins");
-                        ui.selectable_value(&mut self.fft_size, 4096, "4096 bins");
-                        ui.selectable_value(&mut self.fft_size, 8192, "8192 bins");
-                        ui.selectable_value(&mut self.fft_size, 16384, "16384 bins");
                     });
 
                 // Botón Guardar Captura PNG
