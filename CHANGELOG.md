@@ -11,22 +11,25 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ### Añadido (Features)
 - **Suite de Instrumentación de Laboratorio y Panel Flexible de Control**:
-  - **Panel Lateral Flexible Derecho con Navegación Vertical Jerárquica**:
-    - Inspirado en las arquitecturas modernas de interfaces de laboratorio (Keysight, Rohde & Schwarz, Tektronix). Elimina la dispersión y amontonamiento de controles horizontales sobre el lienzo.
-    - Menú vertical mobile-first con submenús contextuales: *Escala y Amplitud dB*, *Frecuencia y FFT*, *Marcadores de Espectro*, *Base de Tiempo & Canales*, *Disparo / Trigger*, *Cursores de Medición*, *Ajustes de Constelación*, *Ajustes de Cascada* y *Ficha Técnica & Telemetría*.
-    - Botón de retroceso vectorial (`draw_back_arrow`) y botón de cierre/ocultamiento rápido del panel lateral conmutador.
-  - **Marcadores de Espectro Interactivos Arrastrables y Tabla Estructurada**:
-    - Arrastre interactivo de marcadores ($M_1 \dots M_6$) directamente sobre el lienzo del espectro mediante el puntero del ratón (`Sense::click_and_drag()`).
-    - Tabla estructurada de mediciones de marcadores en cuadrícula (`egui::Grid`) indicando Marcador, Tipo (Normal/Delta), Frecuencia, Potencia dBFS, $\Delta f$ y $\Delta\text{dB}$ respecto a $M_1$.
-  - **Osciloscopio con Autoset Inteligente y Cursores Fuera del Lienzo**:
-    - Botón **Autoset** que calcula instantáneamente el voltaje pico a pico ($V_{pp}$), ajusta la sensibilidad vertical ($V/\text{div}$) para ocupar el ~75% de la escala sin recorte, detecta el periodo de la señal para configurar la ventana temporal a 3–5 ciclos y centra el umbral de disparo en el promedio DC.
-    - Las mediciones numéricas de los cursores ($X_1, X_2, \Delta t, 1/\Delta t = f$, $Y_1, Y_2, \Delta V$) se despliegan en un panel de lectura estructurado fuera del lienzo para mantener el área de traza completamente despejada.
+  - **Lienzo al 100% y Purificación de Instrumentos Visuales**:
+    - Eliminadas las barras de opciones horizontales amontonadas sobre las gráficas. El lienzo de la traza ocupa el 100% del ancho y aprovecha de forma óptima el espacio vertical.
+    - Cuatro instrumentos visuales puros: *Espectro RF (FFT)*, *Cascada (Waterfall)*, *Dominio del Tiempo* y *Constelación I/Q*. La ficha técnica y telemetría de señal fue reubicada dentro del panel lateral de ajustes.
+  - **Panel Lateral Flexible Derecho con Comportamiento Dual (Desktop / Mobile Overlay Drawer)**:
+    - En pantallas amplias ($\ge 820\text{px}$), opera como panel flexible lateral derecho con navegación vertical jerárquica inspirada en equipos profesionales de laboratorio (Keysight, Rohde & Schwarz, Tektronix).
+    - En pantallas compactas o dispositivos móviles (< $820\text{px}$), se despliega como un **Drawer Overlay** superpuesto sobre el instrumento con botón de retroceso (`[← Atrás]`) y botón de cierre (`[✕]`), eliminando desbordamientos verticales debajo de la gráfica.
+  - **Barra de Mediciones en Vivo y Lecturas Numéricas Externas**:
+    - **Live Measurement Bar** compacta y no invasiva directamente bajo el lienzo gráfico, con lecturas en tiempo real de $F_c$, $F_s$, Potencia Pico dBFS, Potencia RMS dBFS, PAPR dB y frecuencia del marcador principal $M_1$.
+    - **Tabla de Marcadores de Espectro** estructurada en cuadrícula (`egui::Grid`) ubicada fuera del lienzo con indicación de $M_1 \dots M_6$, frecuencia, potencia absoluta dBFS, $\Delta f$ y $\Delta\text{dB}$.
+    - **Lecturas de Cursores de Osciloscopio** numéricas fuera del lienzo para tiempo ($X_1, X_2, \Delta t, 1/\Delta t$) y voltaje ($Y_1, Y_2, \Delta V$).
+  - **Exportación PNG de Laboratorio Estandarizada**:
+    - Títulos y encabezados limpios sin redundancias ni etiquetas obsoletas (*"SIGNALS SDR - ESPECTRO DE FRECUENCIA RF"*, *"SIGNALS SDR - SEÑAL EN DOMINIO DEL TIEMPO (I/Q)"*, *"SIGNALS SDR - PLANO DE FASE Y CUADRATURA (I/Q)"*, *"SIGNALS SDR - ESPECTROGRAMA EN CASCADA (WATERFALL)"*).
+  - **Osciloscopio con Autoset Inteligente**:
+    - Cálculo automático de $V_{pp}$, ajuste de escala vertical al ~75% del margen dinámico, centrado de umbral de trigger en el nivel DC y calibración de base de tiempo a 3–5 periodos de la señal.
   - **Telemetría y Métricas Coherentes con Tooltips Didácticos Exhaustivos**:
-    - Cada tarjeta y parámetro de RF (Potencia Pico y RMS, PAPR / Factor de Cresta, Calidad VSA con EVM RMS y MER, Relación Señal a Ruido SNR, Ancho de Banda Ocupado OBW, Margen Dinámico SFDR, Desbalance de Amplitud/Fase I/Q y Offset DC) incorpora tooltips interactivos (`.on_hover_text`) detallando su significado físico, utilidad en radiocomunicaciones, fórmulas y valores de referencia ideales.
+    - Explicaciones pedagógicas en tooltips sobre potencia pico/RMS, PAPR, EVM, MER, SNR, OBW, SFDR, desbalance I/Q y offset DC.
   - **Escala de Espectro Extendida hasta +40 dBFS y sin Recortes Hardcodeados**:
-    - Techo dinámico ampliado hasta $+40\text{ dBFS}$ y piso hasta $-160\text{ dBFS}$ con cálculo de auto-escala que reserva automáticamente $+6\text{ dB}$ sobre el pico máximo y $-10\text{ dB}$ bajo el piso de ruido.
-  - Eliminado el selector de tamaño FFT de la barra de reproducción global para evitar contaminación conceptual en el osciloscopio y la constelación. El control de FFT ahora reside exclusivamente en las sub-barras de Espectro y Cascada.
-  - **Smart Defaults Contextuales**: Al abrir el instrumento, se configuran automáticamente los parámetros idóneos según la naturaleza de la señal: en modulaciones digitales activa VSA y Smart Sync con el SPS nativo; en analógicas inicia en envolvente continua; en archivos I/Q externos inicia en modo continuo con control de exploración libre.
+    - Margen dinámico ampliado desde $-160\text{ dBFS}$ hasta $+40\text{ dBFS}$ con cálculo dinámico según el perfil de la señal transmitida.
+  - **Smart Defaults Contextuales**: Al abrir el instrumento, se configuran automáticamente los parámetros idóneos según la naturaleza de la señal.
 - **Suite de Modulaciones Digitales y Transmisión por Telegrafía (Nuevos Pipelines)**:
   - **Pipeline de Modulación Digital (ASK / FSK / PSK)**: Soporte completo de modulación digital OOK, 4-ASK, 2-FSK, 4-FSK, BPSK y QPSK. Incorpora DIP switches interactivos de 8 bits con visualización simultánea binaria/hexadecimal/ASCII, conformación de pulsos RRC (*Root-Raised Cosine*) con factor de caída $\alpha$ regulable y filtro de tramo de símbolos.
   - **Pipeline de Código Morse CW**: Generador de telegrafía Morse internacional (ITU) con velocidad ajustable en WPM, envolvente coseno alzado anti-clicks y síntesis en portadora pura CW y modulación MCW.
