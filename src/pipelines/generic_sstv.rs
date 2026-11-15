@@ -25,6 +25,8 @@ pub struct GenericSstvPipeline {
     #[cfg(target_arch = "wasm32")]
     pub active_audio_blob_url: Option<String>,
     pub iq_samples: Vec<(f32, f32)>,
+    pub is_processing_pipeline: bool,
+    pub pipeline_thread_result: Option<std::sync::Arc<std::sync::Mutex<Option<(Vec<i16>, Vec<u8>, Option<std::path::PathBuf>, Vec<(f32, f32)>)>>>>,
     pub status_message: String,
     pub spectrogram_state: crate::ui::spectrogram::SpectrogramState,
     pub channel_effects_state: ChannelEffectsState,
@@ -49,6 +51,8 @@ impl Default for GenericSstvPipeline {
             #[cfg(target_arch = "wasm32")]
             active_audio_blob_url: None,
             iq_samples: Vec::new(),
+            is_processing_pipeline: false,
+            pipeline_thread_result: None,
             status_message: "Listo para seleccionar imagen para modulación SSTV multiprotocolo.".to_string(),
             spectrogram_state: crate::ui::spectrogram::SpectrogramState::default(),
             channel_effects_state: ChannelEffectsState::new_for_pipeline("generic_sstv", 14.23),
@@ -85,6 +89,40 @@ impl GenericSstvPipeline {
         config: &AppConfig,
         sdr_controller: &mut SdrTransmissionController,
     ) {
+        // Verificar si la ejecución asíncrona en segundo plano del pipeline Generic SSTV finalizó
+        if self.is_processing_pipeline {
+            let mut finished = false;
+            if let Some(ref res_arc) = self.pipeline_thread_result {
+                if let Ok(mut guard) = res_arc.try_lock() {
+                    if let Some((samples_i16, bytes, path, iq)) = guard.take() {
+                        self.audio_samples = Some(samples_i16);
+                        self.bytes_wav = Some(bytes.clone());
+                        self.audio_wav_path = path;
+                        self.audio_player.load_bytes("audio_generic_sstv.wav", bytes.clone());
+                        self.output_files_modal.push_file(crate::ui::output_files_modal::OutputFile::audio(
+                            "audio_generic_sstv.wav",
+                            bytes,
+                            format!("Audio SSTV ({:?}, 48 kHz)", self.selected_mode),
+                        ));
+                        self.iq_samples = iq;
+                        self.channel_effects_state.is_dirty = true;
+                        self.channel_effects_state.processed_iq.clear();
+                        self.current_step = 3;
+                        self.status_message = format!(
+                            "Pipeline completo SSTV generado con éxito ({} muestras I/Q a {} kHz). ¡Listo para transmitir!",
+                            self.iq_samples.len(),
+                            self.sdr_sample_rate / 1000
+                        );
+                        finished = true;
+                    }
+                }
+            }
+            if finished {
+                self.is_processing_pipeline = false;
+                self.pipeline_thread_result = None;
+            }
+        }
+
         ui.vertical(|ui| {
             info_card(
                 ui,
@@ -258,21 +296,12 @@ impl GenericSstvPipeline {
                         ui.vertical(|ui| {
                             ui.label(RichText::new("Flujo Didáctico Paso a Paso Generic SSTV").strong().size(14.5).color(theme.accent_blue()));
                             ui.add_space(4.0);
-                            let auto_btn = egui::Button::new(
-                                RichText::new("Ejecutar Todo el Pipeline en un Clic").strong().color(Color32::WHITE),
-                            )
-                            .fill(theme.accent_blue())
-                            .corner_radius(8.0)
-                            .min_size(Vec2::new(0.0, 32.0));
-
-                            if ui.add(auto_btn).clicked() {
-                                self.execute_pipeline(config);
-                            }
-                        });
-                    } else {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("Flujo Didáctico Paso a Paso Generic SSTV").strong().size(15.0).color(theme.accent_blue()));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if self.is_processing_pipeline {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.label(RichText::new("Procesando pipeline SSTV en segundo plano...").color(theme.accent_blue()).strong().size(13.0));
+                                });
+                            } else {
                                 let auto_btn = egui::Button::new(
                                     RichText::new("Ejecutar Todo el Pipeline en un Clic").strong().color(Color32::WHITE),
                                 )
@@ -282,6 +311,29 @@ impl GenericSstvPipeline {
 
                                 if ui.add(auto_btn).clicked() {
                                     self.execute_pipeline(config);
+                                }
+                            }
+                        });
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Flujo Didáctico Paso a Paso Generic SSTV").strong().size(15.0).color(theme.accent_blue()));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if self.is_processing_pipeline {
+                                    ui.horizontal(|ui| {
+                                        ui.spinner();
+                                        ui.label(RichText::new("Procesando en segundo plano...").color(theme.accent_blue()).strong().size(13.0));
+                                    });
+                                } else {
+                                    let auto_btn = egui::Button::new(
+                                        RichText::new("Ejecutar Todo el Pipeline en un Clic").strong().color(Color32::WHITE),
+                                    )
+                                    .fill(theme.accent_blue())
+                                    .corner_radius(8.0)
+                                    .min_size(Vec2::new(0.0, 32.0));
+
+                                    if ui.add(auto_btn).clicked() {
+                                        self.execute_pipeline(config);
+                                    }
                                 }
                             });
                         });
@@ -708,8 +760,51 @@ impl GenericSstvPipeline {
     }
 
     pub fn execute_pipeline(&mut self, config: &AppConfig) {
-        self.step_encode_audio(config);
-        self.step_modulate_fm(config);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if self.is_processing_pipeline {
+                return;
+            }
+            self.is_processing_pipeline = true;
+            self.status_message = "Procesando pipeline Generic SSTV en segundo plano... Por favor espere.".to_string();
+
+            let img = self.img.get_image().cloned()
+                .unwrap_or_else(|| DynamicImage::ImageRgb8(RgbImage::new(320, 240)));
+            let mode = self.selected_mode;
+            let dev = self.fm_deviation_hz;
+            let sdr_rate = self.sdr_sample_rate;
+            let out_dir = config.get_pipeline_dir("generic_sstv");
+
+            let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
+            self.pipeline_thread_result = Some(res_arc.clone());
+
+            std::thread::spawn(move || {
+                match encode_sstv(&img, mode, 48_000) {
+                    Ok(samples_i16) => {
+                        let wav_path = out_dir.join("audio_generic_sstv.wav");
+                        let _ = save_wav_file(&wav_path, &samples_i16, 48_000);
+                        let bytes_wav = encode_wav_to_bytes(&samples_i16, 48_000).unwrap_or_default();
+
+                        let audio_f32: Vec<f32> = samples_i16.iter().map(|&s| s as f32 / 32768.0).collect();
+                        let iq_samples = fm_modulate(&audio_f32, 48_000, sdr_rate, dev, 0.0);
+
+                        if let Ok(mut g) = res_arc.lock() {
+                            *g = Some((samples_i16, bytes_wav, Some(wav_path), iq_samples));
+                        }
+                    }
+                    Err(_) => {
+                        if let Ok(mut g) = res_arc.lock() {
+                            *g = Some((Vec::new(), Vec::new(), None, Vec::new()));
+                        }
+                    }
+                }
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.step_encode_audio(config);
+            self.step_modulate_fm(config);
+        }
     }
 }
 

@@ -24,6 +24,8 @@ pub struct LrptPipeline {
     pub vcdu_count: usize,
     pub encoded_cadus: Vec<Vec<u8>>,
     pub iq_samples: Vec<(f32, f32)>,
+    pub is_processing_pipeline: bool,
+    pub pipeline_thread_result: Option<std::sync::Arc<std::sync::Mutex<Option<Vec<(f32, f32)>>>>>,
     pub status_message: String,
     pub spectrogram_state: crate::ui::spectrogram::SpectrogramState,
     pub channel_effects_state: ChannelEffectsState,
@@ -49,6 +51,8 @@ impl Default for LrptPipeline {
             vcdu_count: 0,
             encoded_cadus: Vec::new(),
             iq_samples: Vec::new(),
+            is_processing_pipeline: false,
+            pipeline_thread_result: None,
             status_message: "Listo para seleccionar imágenes de canales meteorológicos.".to_string(),
             spectrogram_state: crate::ui::spectrogram::SpectrogramState::default(),
             channel_effects_state: ChannelEffectsState::new_for_pipeline("meteor_lrpt", 137.9),
@@ -84,6 +88,32 @@ impl LrptPipeline {
         config: &AppConfig,
         sdr_controller: &mut SdrTransmissionController,
     ) {
+        // Verificar si la ejecución en background del pipeline completo ya terminó
+        if self.is_processing_pipeline {
+            let mut finished = false;
+            if let Some(ref res_arc) = self.pipeline_thread_result {
+                if let Ok(mut guard) = res_arc.try_lock() {
+                    if let Some(samples) = guard.take() {
+                        self.iq_samples = samples;
+                        self.phase1_ready = true;
+                        self.phase2_ready = true;
+                        self.channel_effects_state.is_dirty = true;
+                        self.channel_effects_state.processed_iq.clear();
+                        self.current_step = 3;
+                        self.status_message = format!(
+                            "Pipeline completo generado con éxito ({} muestras I/Q). ¡Transmisión lista!",
+                            self.iq_samples.len()
+                        );
+                        finished = true;
+                    }
+                }
+            }
+            if finished {
+                self.is_processing_pipeline = false;
+                self.pipeline_thread_result = None;
+            }
+        }
+
         ui.vertical(|ui| {
             info_card(
                 ui,
@@ -299,21 +329,12 @@ impl LrptPipeline {
                         ui.vertical(|ui| {
                             ui.label(RichText::new("Flujo Didáctico Paso a Paso Meteor LRPT").strong().size(14.5).color(theme.accent_blue()));
                             ui.add_space(4.0);
-                            let auto_btn = egui::Button::new(
-                                RichText::new("Ejecutar Todo el Pipeline en un Clic").strong().color(Color32::WHITE),
-                            )
-                            .fill(theme.accent_blue())
-                            .corner_radius(8.0)
-                            .min_size(Vec2::new(0.0, 32.0));
-
-                            if ui.add(auto_btn).clicked() {
-                                self.execute_pipeline();
-                            }
-                        });
-                    } else {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("Flujo Didáctico Paso a Paso Meteor LRPT").strong().size(15.0).color(theme.accent_blue()));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if self.is_processing_pipeline {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.label(RichText::new("Procesando pipeline Meteor LRPT...").strong().color(theme.accent_blue()));
+                                });
+                            } else {
                                 let auto_btn = egui::Button::new(
                                     RichText::new("Ejecutar Todo el Pipeline en un Clic").strong().color(Color32::WHITE),
                                 )
@@ -323,6 +344,29 @@ impl LrptPipeline {
 
                                 if ui.add(auto_btn).clicked() {
                                     self.execute_pipeline();
+                                }
+                            }
+                        });
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Flujo Didáctico Paso a Paso Meteor LRPT").strong().size(15.0).color(theme.accent_blue()));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if self.is_processing_pipeline {
+                                    ui.horizontal(|ui| {
+                                        ui.spinner();
+                                        ui.label(RichText::new("Procesando pipeline Meteor LRPT...").strong().color(theme.accent_blue()));
+                                    });
+                                } else {
+                                    let auto_btn = egui::Button::new(
+                                        RichText::new("Ejecutar Todo el Pipeline en un Clic").strong().color(Color32::WHITE),
+                                    )
+                                    .fill(theme.accent_blue())
+                                    .corner_radius(8.0)
+                                    .min_size(Vec2::new(0.0, 32.0));
+
+                                    if ui.add(auto_btn).clicked() {
+                                        self.execute_pipeline();
+                                    }
                                 }
                             });
                         });
@@ -730,9 +774,102 @@ impl LrptPipeline {
     }
 
     pub fn execute_pipeline(&mut self) {
-        self.step_1_compress_mcus();
-        self.step_2_build_ccsds_fec();
-        self.step_3_modulate_oqpsk();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
+            self.pipeline_thread_result = Some(res_arc.clone());
+            self.is_processing_pipeline = true;
+            self.status_message = "Procesando pipeline Meteor LRPT en segundo plano (Fases 1, 2 y 3)...".to_string();
+
+            let channels = self.get_channels_matrix();
+            let quality = self.quality;
+            let sdr_rate = self.sdr_sample_rate;
+
+            std::thread::spawn(move || {
+                let apids = [64u16, 65, 66];
+                let height = channels[0].len();
+                let num_mcu_rows = imaging::mcu_row_count(height);
+
+                let day = 24938u16;
+                let ms_of_day = 43200000u32;
+                let mut all_source_packets: Vec<Vec<u8>> = Vec::new();
+                let mut seq_count: u16 = 0;
+                let segments_per_line: usize = 14;
+                let mcus_per_segment: usize = MCUS_PER_ROW / segments_per_line;
+
+                for mcu_row_idx in 0..num_mcu_rows {
+                    let timestamp = ms_of_day.wrapping_add((mcu_row_idx as u32).wrapping_mul(500)) % 86_400_000;
+                    for ch in 0..3 {
+                        let mcus = imaging::extract_mcu_row(&channels[ch], mcu_row_idx);
+                        for seg_idx in 0..segments_per_line {
+                            let start = seg_idx * mcus_per_segment;
+                            let end = start + mcus_per_segment;
+                            let compressed = compression::compress_mcu_row(&mcus[start..end], quality);
+                            let packet = ccsds::build_msumr_segment_packet(
+                                apids[ch],
+                                seq_count,
+                                day,
+                                timestamp,
+                                start as u8,
+                                quality,
+                                &compressed,
+                            );
+                            all_source_packets.push(packet);
+                            seq_count = (seq_count + 1) & 0x3FFF;
+                        }
+                    }
+                }
+
+                let mut vcdu_builder = ccsds::VcduBuilder::new(57, 5);
+                let vcdus = vcdu_builder.multiplex(&all_source_packets);
+
+                let mut encoded_cadus: Vec<Vec<u8>> = Vec::with_capacity(vcdus.len());
+                let mut conv_state: u8 = 0;
+                let mut nrzm_last_bit: u8 = 0;
+
+                for vcdu in &vcdus {
+                    let raw_cadu = ccsds::build_cadu(vcdu);
+                    let diff_cadu = differential::nrzm_encode_bits(&raw_cadu, &mut nrzm_last_bit);
+                    encoded_cadus.push(convolutional::encode_with_state(
+                        &diff_cadu,
+                        &mut conv_state,
+                    ));
+                }
+
+                let mut base_iq = modulation::modulate_cadu_stream(&encoded_cadus);
+
+                let mut max_mag = 0.0f32;
+                for &(i, q) in &base_iq {
+                    let m = (i * i + q * q).sqrt();
+                    if m > max_mag {
+                        max_mag = m;
+                    }
+                }
+                if max_mag > 1e-4 {
+                    let scale_factor = 0.95 / max_mag;
+                    for sample in &mut base_iq {
+                        sample.0 *= scale_factor;
+                        sample.1 *= scale_factor;
+                    }
+                }
+
+                let resampled = if sdr_rate == 288_000 {
+                    base_iq
+                } else {
+                    resample_iq(&base_iq, 288_000, sdr_rate)
+                };
+
+                if let Ok(mut g) = res_arc.lock() {
+                    *g = Some(resampled);
+                }
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.step_1_compress_mcus();
+            self.step_2_build_ccsds_fec();
+            self.step_3_modulate_oqpsk();
+        }
     }
 }
 

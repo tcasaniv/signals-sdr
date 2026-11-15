@@ -164,6 +164,31 @@ pub enum SidePanelMenu {
     SignalInfoTelemetry,
 }
 
+/// Ventanas de ponderación temporal para la FFT (Windowing Functions)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FftWindowType {
+    #[default]
+    Hann,           // Lóbulos -31.5 dB, excelente compromiso general
+    Hamming,        // Lóbulos -42 dB, estándar de telecomunicaciones
+    BlackmanHarris, // Lóbulos -92 dB, precisión de laboratorio para detección de espurios
+    Blackman,       // Lóbulos -58 dB
+    FlatTop,        // Exactitud milimétrica de amplitud pico
+    Rectangular,    // Sin ventana (filtro sinc puro)
+}
+
+impl FftWindowType {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Hann => "Hann (-31.5 dB)",
+            Self::Hamming => "Hamming (-42 dB)",
+            Self::BlackmanHarris => "Blackman-Harris (-92 dB)",
+            Self::Blackman => "Blackman (-58 dB)",
+            Self::FlatTop => "Flat-Top (Amplitud exacta)",
+            Self::Rectangular => "Rectangular (Uniforme)",
+        }
+    }
+}
+
 /// Estado del instrumento virtual
 #[derive(Debug, Clone)]
 pub struct VirtualSinkModal {
@@ -179,6 +204,11 @@ pub struct VirtualSinkModal {
     pub last_tick: Option<Instant>,
     // Configuración FFT / Espectro
     pub fft_size: usize,
+    pub fft_window: FftWindowType,
+    pub spectrum_span_ratio: f32, // 1.0 = Fs completo, 0.5 = 50%, etc.
+    pub spectrum_center_offset_hz: f64, // Desplazamiento de sintonía en zoom
+    pub show_spectrum_grid: bool,
+    pub show_scope_grid: bool,
     pub show_max_peak: bool,
     pub show_min_peak: bool,
     pub max_peak_buffer: Vec<f32>,
@@ -238,6 +268,11 @@ impl Default for VirtualSinkModal {
             sample_cursor: 0,
             last_tick: None,
             fft_size: 1024,
+            fft_window: FftWindowType::Hann,
+            spectrum_span_ratio: 1.0,
+            spectrum_center_offset_hz: 0.0,
+            show_spectrum_grid: true,
+            show_scope_grid: true,
             show_max_peak: true,
             show_min_peak: false,
             max_peak_buffer: Vec::new(),
@@ -312,8 +347,10 @@ impl VirtualSinkModal {
         }
         let n = db_vals.len();
         let t = max_idx as f64 / (n - 1) as f64;
-        let span_hz = sample_rate as f64;
-        let start_freq_hz = if center_freq_hz > 0.0 { center_freq_hz - span_hz / 2.0 } else { -span_hz / 2.0 };
+        let span_ratio = (self.spectrum_span_ratio as f64).clamp(0.05, 1.0);
+        let span_hz = sample_rate as f64 * span_ratio;
+        let eff_center_hz = center_freq_hz + self.spectrum_center_offset_hz as f64;
+        let start_freq_hz = if center_freq_hz > 0.0 { eff_center_hz - span_hz / 2.0 } else { -span_hz / 2.0 + self.spectrum_center_offset_hz as f64 };
         let peak_freq = start_freq_hz + t * span_hz;
 
         // Asignar al marcador activo o a M1
@@ -799,8 +836,10 @@ impl VirtualSinkModal {
 
         let db_vals = self.compute_current_fft(samples);
         let n = db_vals.len();
-        let span_hz = sample_rate as f64;
-        let start_freq_hz = if center_freq_hz > 0.0 { center_freq_hz - span_hz / 2.0 } else { -span_hz / 2.0 };
+        let span_ratio = (self.spectrum_span_ratio as f64).clamp(0.05, 1.0);
+        let span_hz = sample_rate as f64 * span_ratio;
+        let eff_center_hz = center_freq_hz + self.spectrum_center_offset_hz as f64;
+        let start_freq_hz = if center_freq_hz > 0.0 { eff_center_hz - span_hz / 2.0 } else { -span_hz / 2.0 + self.spectrum_center_offset_hz as f64 };
 
         let ref_freq = self.spectrum_markers[0].freq_hz;
         let ref_pwr = if n > 1 && self.spectrum_markers[0].enabled {
@@ -986,8 +1025,12 @@ impl VirtualSinkModal {
             ui.separator();
             ui.add_space(6.0);
 
-            // Contenido dinámico según el menú seleccionado
-            match self.active_side_menu {
+            // Contenedor scrollable vertical para que ningún submenú o control se corte en pantalla
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    // Contenido dinámico según el menú seleccionado
+                    match self.active_side_menu {
                 SidePanelMenu::Root => {
                     // Lista vertical de menús principales
                     let render_menu_item = |ui: &mut Ui, label: &str, icon_str: &str| -> bool {
@@ -1066,6 +1109,7 @@ impl VirtualSinkModal {
                     ui.add(egui::Slider::new(&mut self.db_min, -160.0..=-20.0).suffix(" dBFS"));
 
                     ui.add_space(10.0);
+                    ui.checkbox(&mut self.show_spectrum_grid, RichText::new("Cuadrícula / Grilla").size(11.5));
                     ui.checkbox(&mut self.show_max_peak, RichText::new("Max Peak Hold").size(11.5).color(Color32::from_rgb(234, 179, 8)));
                     ui.checkbox(&mut self.show_min_peak, RichText::new("Min Peak Hold").size(11.5).color(Color32::from_rgb(236, 72, 153)));
 
@@ -1074,7 +1118,7 @@ impl VirtualSinkModal {
                     }
                 }
                 SidePanelMenu::FrequencyFft => {
-                    ui.label(RichText::new("Resolución FFT:").size(11.5).strong().color(theme.accent_blue()));
+                    ui.label(RichText::new("Resolución y Tamaño FFT:").size(11.5).strong().color(theme.accent_blue()));
                     ui.add_space(4.0);
 
                     egui::ComboBox::from_id_salt("side_spectrum_fft")
@@ -1090,8 +1134,51 @@ impl VirtualSinkModal {
                         });
 
                     ui.add_space(8.0);
+                    ui.label(RichText::new("Ventana de Ponderación (Windowing):").size(11.5).strong().color(theme.accent_blue()));
+                    egui::ComboBox::from_id_salt("side_spectrum_window")
+                        .selected_text(self.fft_window.name())
+                        .width(ui.available_width() - 10.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.fft_window, FftWindowType::Hann, "Hann (-31.5 dB)");
+                            ui.selectable_value(&mut self.fft_window, FftWindowType::Hamming, "Hamming (-42 dB)");
+                            ui.selectable_value(&mut self.fft_window, FftWindowType::BlackmanHarris, "Blackman-Harris (-92 dB)");
+                            ui.selectable_value(&mut self.fft_window, FftWindowType::Blackman, "Blackman (-58 dB)");
+                            ui.selectable_value(&mut self.fft_window, FftWindowType::FlatTop, "Flat-Top (Amplitud exacta)");
+                            ui.selectable_value(&mut self.fft_window, FftWindowType::Rectangular, "Rectangular (Uniforme)");
+                        });
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Span de Frecuencia (Zoom):").size(11.5).strong().color(theme.accent_blue()));
+                    egui::ComboBox::from_id_salt("side_spectrum_span")
+                        .selected_text(if (self.spectrum_span_ratio - 1.0).abs() < 1e-3 {
+                            "100% (Ancho completo Fs)".to_string()
+                        } else {
+                            format!("{:.0}% ({:.1} kHz)", self.spectrum_span_ratio * 100.0, (sample_rate as f32 * self.spectrum_span_ratio) / 1000.0)
+                        })
+                        .width(ui.available_width() - 10.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.spectrum_span_ratio, 1.0, "100% (Ancho completo Fs)");
+                            ui.selectable_value(&mut self.spectrum_span_ratio, 0.5, "50% (Zoom 2x)");
+                            ui.selectable_value(&mut self.spectrum_span_ratio, 0.25, "25% (Zoom 4x)");
+                            ui.selectable_value(&mut self.spectrum_span_ratio, 0.1, "10% (Zoom 10x)");
+                            ui.selectable_value(&mut self.spectrum_span_ratio, 0.05, "5% (Zoom 20x)");
+                        });
+
+                    if self.spectrum_span_ratio < 0.99 {
+                        ui.add_space(4.0);
+                        let max_offset = (sample_rate as f64 * (1.0 - self.spectrum_span_ratio as f64)) / 2.0;
+                        ui.label(RichText::new("Desplazamiento Fc (kHz):").size(11.0).color(theme.text_secondary()));
+                        let mut offset_khz = (self.spectrum_center_offset_hz / 1e3) as f32;
+                        let max_khz = (max_offset / 1e3) as f32;
+                        if ui.add(egui::Slider::new(&mut offset_khz, -max_khz..=max_khz).suffix(" kHz")).changed() {
+                            self.spectrum_center_offset_hz = offset_khz as f64 * 1e3;
+                        }
+                    } else {
+                        self.spectrum_center_offset_hz = 0.0;
+                    }
+
+                    ui.add_space(8.0);
                     ui.label(RichText::new(format!("Resolución de Bin: {:.2} Hz", sample_rate as f32 / self.fft_size as f32)).size(11.0).color(theme.text_secondary()));
-                    ui.label(RichText::new("Ventaneo: Hann (Sidelobes -31.5 dB)").size(11.0).color(theme.text_secondary()));
                 }
                 SidePanelMenu::SpectrumMarkers => {
                     ui.label(RichText::new("Banco de Marcadores:").size(11.5).strong().color(theme.accent_blue()));
@@ -1145,6 +1232,7 @@ impl VirtualSinkModal {
                     ui.checkbox(&mut self.show_i, RichText::new("Canal I(t) En Fase").size(11.5).color(Color32::from_rgb(59, 130, 246)));
                     ui.checkbox(&mut self.show_q, RichText::new("Canal Q(t) Cuadratura").size(11.5).color(Color32::from_rgb(16, 185, 129)));
                     ui.checkbox(&mut self.show_envelope, RichText::new("Envolvente |IQ|").size(11.5).color(Color32::from_rgb(245, 158, 11)));
+                    ui.checkbox(&mut self.show_scope_grid, RichText::new("Cuadrícula / Grilla").size(11.5));
 
                     ui.add_space(8.0);
                     ui.label(RichText::new("Sensibilidad Vertical (V/div):").size(11.0).color(theme.text_secondary()));
@@ -1318,6 +1406,7 @@ impl VirtualSinkModal {
                     self.render_metrics_view(ui, theme, samples, sample_rate, center_freq_hz);
                 }
             }
+        });
         });
     }
 
@@ -2116,7 +2205,7 @@ impl VirtualSinkModal {
                     .corner_radius(6.0);
 
                     if ui.add(save_btn).on_hover_text("Guarda una imagen en alta resolución de la pestaña activa como archivo PNG").clicked() {
-                        self.export_active_view_png(samples, sample_rate, center_freq_hz);
+                        self.export_active_view_png(samples, sample_rate, center_freq_hz, theme);
                     }
                 });
             });
@@ -2201,7 +2290,7 @@ impl VirtualSinkModal {
                     .corner_radius(6.0);
 
                     if ui.add(save_btn).on_hover_text("Guarda una imagen en alta resolución de la pestaña activa como archivo PNG").clicked() {
-                        self.export_active_view_png(samples, sample_rate, center_freq_hz);
+                        self.export_active_view_png(samples, sample_rate, center_freq_hz, theme);
                     }
                 });
             });
@@ -2284,7 +2373,7 @@ impl VirtualSinkModal {
                 .corner_radius(6.0);
 
                 if ui.add(save_btn).on_hover_text("Guarda una imagen en alta resolución de la pestaña activa como archivo PNG").clicked() {
-                    self.export_active_view_png(samples, sample_rate, center_freq_hz);
+                    self.export_active_view_png(samples, sample_rate, center_freq_hz, theme);
                 }
             });
         }
@@ -2296,7 +2385,7 @@ impl VirtualSinkModal {
         }
     }
 
-    /// Calcula la FFT de la ventana actual de muestras con ventana Hann
+    /// Calcula la FFT de la ventana actual de muestras aplicando la ventana matemática seleccionada
     fn compute_current_fft(&mut self, samples: &[(f32, f32)]) -> Vec<f32> {
         let n = self.fft_size;
         let mut buffer = vec![Complex32::new(0.0, 0.0); n];
@@ -2306,11 +2395,34 @@ impl VirtualSinkModal {
         }
 
         let start = self.sample_cursor;
+        let win_type = self.fft_window;
+
         for i in 0..n {
             let sample_idx = (start + i) % samples.len();
             let (re, im) = samples[sample_idx];
-            // Ventana Hann
-            let win = 0.5 * (1.0 - (2.0 * PI * i as f32 / n as f32).cos());
+            let t = i as f32 / n as f32;
+
+            // Coeficiente de ponderación según ventana matemática de laboratorio
+            let win = match win_type {
+                FftWindowType::Hann => 0.5 * (1.0 - (2.0 * PI * t).cos()),
+                FftWindowType::Hamming => 0.54 - 0.46 * (2.0 * PI * t).cos(),
+                FftWindowType::BlackmanHarris => {
+                    0.35875 - 0.48829 * (2.0 * PI * t).cos()
+                        + 0.14128 * (4.0 * PI * t).cos()
+                        - 0.01168 * (6.0 * PI * t).cos()
+                }
+                FftWindowType::Blackman => {
+                    0.42 - 0.5 * (2.0 * PI * t).cos() + 0.08 * (4.0 * PI * t).cos()
+                }
+                FftWindowType::FlatTop => {
+                    0.21557895 - 0.41663158 * (2.0 * PI * t).cos()
+                        + 0.277263158 * (4.0 * PI * t).cos()
+                        - 0.083578947 * (6.0 * PI * t).cos()
+                        + 0.006947368 * (8.0 * PI * t).cos()
+                }
+                FftWindowType::Rectangular => 1.0,
+            };
+
             buffer[i] = Complex32::new(re * win, im * win);
         }
 
@@ -2373,8 +2485,10 @@ impl VirtualSinkModal {
             Pos2::new(rect.max.x - 10.0, rect.max.y - margin_b),
         );
 
-        let span_hz = sample_rate as f64;
-        let start_freq_hz = if center_freq_hz > 0.0 { center_freq_hz - span_hz / 2.0 } else { -span_hz / 2.0 };
+        let span_ratio = (self.spectrum_span_ratio as f64).clamp(0.05, 1.0);
+        let span_hz = sample_rate as f64 * span_ratio;
+        let eff_center_hz = center_freq_hz + self.spectrum_center_offset_hz as f64;
+        let start_freq_hz = if center_freq_hz > 0.0 { eff_center_hz - span_hz / 2.0 } else { -span_hz / 2.0 + self.spectrum_center_offset_hz as f64 };
 
         // Arrastre interactivo de marcadores directamente sobre el lienzo
         if resp.dragged() || resp.clicked() {
@@ -2391,8 +2505,18 @@ impl VirtualSinkModal {
             }
         }
 
-        let grid_col = if *theme == AppTheme::Dark { Color32::from_rgb(30, 40, 55) } else { Color32::from_rgb(225, 232, 240) };
-        let text_col = theme.text_secondary();
+        // Eje y cuadrícula
+        let is_dark = *theme == AppTheme::Dark;
+        let grid_col = if is_dark {
+            Color32::from_rgb(32, 44, 60)
+        } else {
+            Color32::from_rgb(205, 218, 230)
+        };
+        let text_col = if is_dark {
+            Color32::from_rgb(160, 175, 195)
+        } else {
+            Color32::from_rgb(70, 85, 105)
+        };
 
         // Líneas de cuadrícula horizontal dinámicas
         let db_step = if (self.db_max - self.db_min) > 80.0 { 20.0 } else { 10.0 };
@@ -2400,24 +2524,28 @@ impl VirtualSinkModal {
         while cur_db >= self.db_min - 0.1 {
             let t = ((cur_db - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
             let y = plot_rect.max.y - t * plot_rect.height();
-            painter.line_segment([Pos2::new(plot_rect.min.x, y), Pos2::new(plot_rect.max.x, y)], Stroke::new(1.0, grid_col));
+            if self.show_spectrum_grid {
+                painter.line_segment([Pos2::new(plot_rect.min.x, y), Pos2::new(plot_rect.max.x, y)], Stroke::new(1.0, grid_col));
+            }
             painter.text(Pos2::new(rect.min.x + 40.0, y), egui::Align2::RIGHT_CENTER, format!("{:.0} dB", cur_db), egui::FontId::monospace(10.0), text_col);
             cur_db -= db_step;
         }
 
-        // Líneas de cuadrícula vertical (Frecuencia: -Fs/2 a +Fs/2)
+        // Líneas de cuadrícula vertical
         let freq_steps = 6;
         for i in 0..=freq_steps {
             let t = i as f32 / freq_steps as f32;
             let x = plot_rect.min.x + t * plot_rect.width();
-            painter.line_segment([Pos2::new(x, plot_rect.min.y), Pos2::new(x, plot_rect.max.y)], Stroke::new(1.0, grid_col));
+            if self.show_spectrum_grid {
+                painter.line_segment([Pos2::new(x, plot_rect.min.y), Pos2::new(x, plot_rect.max.y)], Stroke::new(1.0, grid_col));
+            }
 
-            let freq_offset_khz = (-0.5 + t) * (sample_rate as f32 / 1000.0);
+            let cur_freq_hz = start_freq_hz + (t as f64) * span_hz;
             let freq_label = if center_freq_hz > 0.0 {
-                let actual_mhz = (center_freq_hz + (freq_offset_khz as f64 * 1000.0)) / 1e6;
+                let actual_mhz = cur_freq_hz / 1e6;
                 format!("{:.3}", actual_mhz)
             } else {
-                format!("{:+.0}k", freq_offset_khz)
+                format!("{:+.0}k", cur_freq_hz / 1000.0)
             };
             painter.text(Pos2::new(x, rect.max.y - 12.0), egui::Align2::CENTER_CENTER, freq_label, egui::FontId::monospace(10.0), text_col);
         }
@@ -2478,8 +2606,10 @@ impl VirtualSinkModal {
             Color32::from_rgb(236, 72, 153),  // M6 Rosa
         ];
 
-        let span_hz = sample_rate as f64;
-        let start_freq_hz = if center_freq_hz > 0.0 { center_freq_hz - span_hz / 2.0 } else { -span_hz / 2.0 };
+        let span_ratio = (self.spectrum_span_ratio as f64).clamp(0.05, 1.0);
+        let span_hz = sample_rate as f64 * span_ratio;
+        let eff_center_hz = center_freq_hz + self.spectrum_center_offset_hz as f64;
+        let start_freq_hz = if center_freq_hz > 0.0 { eff_center_hz - span_hz / 2.0 } else { -span_hz / 2.0 + self.spectrum_center_offset_hz as f64 };
 
         for (m_idx, marker) in self.spectrum_markers.iter().enumerate() {
             if !marker.enabled {
@@ -2665,15 +2795,26 @@ impl VirtualSinkModal {
             Pos2::new(rect.max.x - 10.0, rect.max.y - margin_b),
         );
 
-        let grid_col = if *theme == AppTheme::Dark { Color32::from_rgb(30, 40, 55) } else { Color32::from_rgb(225, 232, 240) };
-        let text_col = theme.text_secondary();
+        let is_dark = *theme == AppTheme::Dark;
+        let grid_col = if is_dark {
+            Color32::from_rgb(32, 44, 60)
+        } else {
+            Color32::from_rgb(205, 218, 230)
+        };
+        let text_col = if is_dark {
+            Color32::from_rgb(160, 175, 195)
+        } else {
+            Color32::from_rgb(70, 85, 105)
+        };
 
         // Cuadrícula vertical de amplitud (-1.0 a +1.0)
         let amp_ticks = [-1.0, -0.5, 0.0, 0.5, 1.0];
         for &amp in &amp_ticks {
             let t = (amp + 1.2) / 2.4;
             let y = plot_rect.max.y - t * plot_rect.height();
-            painter.line_segment([Pos2::new(plot_rect.min.x, y), Pos2::new(plot_rect.max.x, y)], Stroke::new(1.0, grid_col));
+            if self.show_scope_grid {
+                painter.line_segment([Pos2::new(plot_rect.min.x, y), Pos2::new(plot_rect.max.x, y)], Stroke::new(1.0, grid_col));
+            }
             painter.text(Pos2::new(rect.min.x + 32.0, y), egui::Align2::RIGHT_CENTER, format!("{:+.1}", amp), egui::FontId::monospace(10.0), text_col);
         }
 
@@ -2733,13 +2874,15 @@ impl VirtualSinkModal {
         };
 
         // Dibujar 10 divisiones de tiempo verticales
-        for div in 1..10 {
-            let tx = div as f32 / 10.0;
-            let x = plot_rect.min.x + tx * plot_rect.width();
-            painter.line_segment(
-                [Pos2::new(x, plot_rect.min.y), Pos2::new(x, plot_rect.max.y)],
-                Stroke::new(0.6, grid_col.gamma_multiply(0.5)),
-            );
+        if self.show_scope_grid {
+            for div in 1..10 {
+                let tx = div as f32 / 10.0;
+                let x = plot_rect.min.x + tx * plot_rect.width();
+                painter.line_segment(
+                    [Pos2::new(x, plot_rect.min.y), Pos2::new(x, plot_rect.max.y)],
+                    Stroke::new(0.6, grid_col.gamma_multiply(0.5)),
+                );
+            }
         }
 
         let mut pts_i = Vec::with_capacity(n);
@@ -2879,8 +3022,17 @@ impl VirtualSinkModal {
         let center = plot_rect.center();
         let scale = plot_side * 0.40 * self.constellation_zoom;
 
-        let grid_col = if *theme == AppTheme::Dark { Color32::from_rgb(30, 42, 58) } else { Color32::from_rgb(220, 228, 238) };
-        let tick_text_col = theme.text_secondary();
+        let is_dark = *theme == AppTheme::Dark;
+        let grid_col = if is_dark {
+            Color32::from_rgb(32, 46, 66)
+        } else {
+            Color32::from_rgb(195, 210, 225)
+        };
+        let tick_text_col = if is_dark {
+            Color32::from_rgb(160, 175, 195)
+        } else {
+            Color32::from_rgb(70, 85, 105)
+        };
 
         let norm_mult = match self.constellation_norm_mode {
             ConstellationNormMode::UnitEnergy => 1.0f32,
@@ -3305,104 +3457,129 @@ impl VirtualSinkModal {
         let mer_db = (-20.0 * (evm_rms_pct / 100.0).log10()).clamp(0.0, 50.0);
 
         ui.vertical(|ui| {
-            ui.label(RichText::new("Telemetría y Diagnóstico de Señal RF").strong().size(16.0).color(theme.accent_blue()));
-            ui.label(RichText::new("Cálculo en vivo de SNR, EVM, MER, potencia espectral y balance I/Q sobre la señal activa.").size(12.0).color(theme.text_secondary()));
-            ui.add_space(10.0);
+            ui.label(RichText::new("Telemetría y Diagnóstico de Señal RF").strong().size(15.0).color(theme.accent_blue()));
+            ui.label(RichText::new("Cálculo en vivo de SNR, EVM, MER, potencia espectral y balance I/Q sobre la señal activa.").size(11.5).color(theme.text_secondary()));
+            ui.add_space(8.0);
 
             let avail_w = ui.available_width();
-            let num_cols = if avail_w >= 840.0 { 4 } else if avail_w >= 480.0 { 2 } else { 1 };
 
-            ui.columns(num_cols, |cols| {
-                // Tarjeta 1: Potencias RF
-                Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(12.0).show(&mut cols[0], |ui| {
+            let render_card_pwr = |ui: &mut Ui| {
+                Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(10.0).show(ui, |ui| {
                     ui.label(RichText::new("Potencia RF").strong().color(theme.text_primary()))
                         .on_hover_text("Mediciones de potencia en dBFS (decibeles relativos al fondo de escala del conversor DAC/ADC). 0 dBFS representa la máxima amplitud sin saturación.");
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(format!("Potencia Pico: {:.2} dBFS", peak_db)).size(13.0).color(theme.accent_blue()))
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(format!("Potencia Pico: {:.2} dBFS", peak_db)).size(12.0).color(theme.accent_blue()))
                         .on_hover_text("Nivel de amplitud máxima instantánea alcanzada en el buffer. Valores > 0 dBFS causan distorsión por recorte digital (clipping).");
-                    ui.label(RichText::new(format!("Potencia RMS: {:.2} dBFS", rms_db)).size(13.0))
+                    ui.label(RichText::new(format!("Potencia RMS: {:.2} dBFS", rms_db)).size(12.0))
                         .on_hover_text("Potencia media cuadrática (Root Mean Square). Representa la energía real promedio transmitida.");
-                    ui.label(RichText::new(format!("PAPR / Cresta: {:.2} dB", papr_db)).size(13.0).color(Color32::from_rgb(234, 179, 8)))
+                    ui.label(RichText::new(format!("PAPR / Cresta: {:.2} dB", papr_db)).size(12.0).color(Color32::from_rgb(234, 179, 8)))
                         .on_hover_text("Relación entre potencia pico y potencia promedio (Peak-to-Average Power Ratio). Valores altos requieren amplificadores de potencia (PA) con mayor linealidad.");
                 });
+            };
 
-                // Tarjeta 2: Calidad Digital / RF según tipo de señal
-                if num_cols > 1 {
-                    Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(12.0).show(&mut cols[1], |ui| {
-                        if self.constellation_vsa_mode && sps >= 1 {
-                            ui.label(RichText::new("Calidad Digital (VSA)").strong().color(theme.text_primary()))
-                                .on_hover_text("Diagnóstico de modulación digital vectorial: evalúa la desviación entre los símbolos recibidos y los puntos ideales del diagrama de constelación.");
-                            ui.add_space(6.0);
-                            let snr_txt = if is_clean_channel {
-                                format!("SNR Estimada: > {:.0} dB (Ideal)", estimated_snr_db)
-                            } else {
-                                format!("SNR Estimada: {:.1} dB", estimated_snr_db)
-                            };
-                            ui.label(RichText::new(snr_txt).size(13.0).color(Color32::from_rgb(34, 197, 94)))
-                                .on_hover_text("Relación señal a ruido estimada. Valores > 25 dB aseguran decodificación sin errores (BER ~ 0).");
-                            ui.label(RichText::new(format!("EVM RMS: {:.2} %", evm_rms_pct)).size(13.0).color(if evm_rms_pct < 15.0 { Color32::from_rgb(34, 197, 94) } else { Color32::from_rgb(234, 179, 8) }))
-                                .on_hover_text("Error Vector Magnitude RMS: dispersión geométrica de los símbolos. Estándares IEEE/3GPP exigen EVM < 12.5% para QPSK y < 5.6% para 64-QAM.");
-                            ui.label(RichText::new(format!("MER: {:.1} dB", mer_db)).size(13.0))
-                                .on_hover_text("Modulation Error Ratio: equivalente de SNR medido en el dominio de símbolos. Relaciona la potencia de la constelación con la potencia del vector de error.");
+            let render_card_quality = |ui: &mut Ui| {
+                Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(10.0).show(ui, |ui| {
+                    if self.constellation_vsa_mode && sps >= 1 {
+                        ui.label(RichText::new("Calidad Digital (VSA)").strong().color(theme.text_primary()))
+                            .on_hover_text("Diagnóstico de modulación digital vectorial: evalúa la desviación entre los símbolos recibidos y los puntos ideales del diagrama de constelación.");
+                        ui.add_space(4.0);
+                        let snr_txt = if is_clean_channel {
+                            format!("SNR Estimada: > {:.0} dB (Ideal)", estimated_snr_db)
                         } else {
-                            ui.label(RichText::new("Calidad de Señal RF").strong().color(theme.text_primary()))
-                                .on_hover_text("Parámetros de pureza y ancho de banda espectral para modulaciones analógicas y continuas.");
-                            ui.add_space(6.0);
-                            let snr_txt = if is_clean_channel {
-                                format!("SNR Espectral: > {:.0} dB (Ideal)", estimated_snr_db)
-                            } else {
-                                format!("SNR Espectral: {:.1} dB", estimated_snr_db)
-                            };
-                            ui.label(RichText::new(snr_txt).size(13.0).color(Color32::from_rgb(34, 197, 94)))
-                                .on_hover_text("Relación señal a ruido obtenida integrando la densidad de potencia sobre el piso de ruido térmico.");
-                            ui.label(RichText::new(format!("Ancho Banda: {:.1} kHz", obw_khz)).size(13.0))
-                                .on_hover_text("Occupied Bandwidth (OBW): ancho de banda que contiene el 99% de la potencia total de la emisión, de acuerdo a normas UIT-R.");
-                            ui.label(RichText::new(format!("SFDR (Dinámica): {:.1} dB", sfdr_db)).size(13.0).color(theme.accent_blue()))
-                                .on_hover_text("Spurious-Free Dynamic Range: margen dinámico entre la portadora fundamental y el espurio o armónico más desfavorable.");
-                        }
-                    });
-                }
-
-                // Tarjeta 3: Balance I/Q y DC Offset
-                if num_cols > 2 {
-                    Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(12.0).show(&mut cols[2], |ui| {
-                        ui.label(RichText::new("Balance y Offset DC").strong().color(theme.text_primary()))
-                            .on_hover_text("Simetría del modulador en cuadratura. Desbalances generan imágenes espejo no deseadas (Image Rejection) y fugas del oscilador local (LO Leakage).");
-                        ui.add_space(6.0);
-                        ui.label(RichText::new(format!("DC Offset: I={:+.3}, Q={:+.3}", dc_i_mean, dc_q_mean)).size(12.5))
-                            .on_hover_text("Nivel de continua en las ramas I y Q. Un offset DC distinto de cero produce una espuria en la frecuencia portadora central (0 Hz en banda base).");
-                        ui.label(RichText::new(format!("Desbalance G: {:+.2} dB", gain_imbalance_db)).size(12.5))
-                            .on_hover_text("Diferencia de ganancia entre los canales I y Q. Lo ideal es 0.00 dB; desviaciones deforman la constelación haciéndola elíptica.");
-                        ui.label(RichText::new(format!("Error Fase: {:+.2}°", phase_imbalance_deg)).size(12.5))
-                            .on_hover_text("Desviación de ortogonalidad (90°) entre los osciladores de fase y cuadratura. Lo ideal es 0.00°; desviaciones rotan y distorsionan los cuadrantes.");
-                    });
-                }
-
-                // Tarjeta 4: Configuración RF
-                if num_cols > 3 {
-                    Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(12.0).show(&mut cols[3], |ui| {
-                        ui.label(RichText::new("Parámetros de RF").strong().color(theme.text_primary()))
-                            .on_hover_text("Propiedades globales de sintonía y digitalización de la señal en memoria.");
-                        ui.add_space(6.0);
-                        if center_freq_hz > 0.0 {
-                            ui.label(RichText::new(format!("Frecuencia: {:.3} MHz", center_freq_hz / 1e6)).size(13.0).color(theme.accent_blue()))
-                                .on_hover_text("Frecuencia portadora de radiofrecuencia (RF) a la que se emite la señal hacia el hardware SDR.");
+                            format!("SNR Estimada: {:.1} dB", estimated_snr_db)
+                        };
+                        ui.label(RichText::new(snr_txt).size(12.0).color(Color32::from_rgb(34, 197, 94)))
+                            .on_hover_text("Relación señal a ruido estimada. Valores > 25 dB aseguran decodificación sin errores (BER ~ 0).");
+                        ui.label(RichText::new(format!("EVM RMS: {:.2} %", evm_rms_pct)).size(12.0).color(if evm_rms_pct < 15.0 { Color32::from_rgb(34, 197, 94) } else { Color32::from_rgb(234, 179, 8) }))
+                            .on_hover_text("Error Vector Magnitude RMS: dispersión geométrica de los símbolos. Estándares IEEE/3GPP exigen EVM < 12.5% para QPSK y < 5.6% para 64-QAM.");
+                        ui.label(RichText::new(format!("MER: {:.1} dB", mer_db)).size(12.0))
+                            .on_hover_text("Modulation Error Ratio: equivalente de SNR medido en el dominio de símbolos. Relaciona la potencia de la constelación con la potencia del vector de error.");
+                    } else {
+                        ui.label(RichText::new("Calidad de Señal RF").strong().color(theme.text_primary()))
+                            .on_hover_text("Parámetros de pureza y ancho de banda espectral para modulaciones analógicas y continuas.");
+                        ui.add_space(4.0);
+                        let snr_txt = if is_clean_channel {
+                            format!("SNR Espectral: > {:.0} dB (Ideal)", estimated_snr_db)
                         } else {
-                            ui.label(RichText::new("Frecuencia: 0 Hz (Baseband)").size(13.0))
-                                .on_hover_text("Señal generada en banda base compleja I/Q alrededor de 0 Hz.");
-                        }
-                        ui.label(RichText::new(format!("Sample Rate: {} Sps", sample_rate)).size(13.0))
-                            .on_hover_text("Tasa de muestreo (muestras complejas por segundo). Define el ancho de banda analizable de Nyquist (Fs).");
-                        ui.label(RichText::new(format!("Ancho Banda: {} kHz", sample_rate / 1000)).size(13.0))
-                            .on_hover_text("Ancho de banda total disponible en el espectro digital (-Fs/2 a +Fs/2).");
-                    });
-                }
-            });
+                            format!("SNR Espectral: {:.1} dB", estimated_snr_db)
+                        };
+                        ui.label(RichText::new(snr_txt).size(12.0).color(Color32::from_rgb(34, 197, 94)))
+                            .on_hover_text("Relación señal a ruido obtenida integrando la densidad de potencia sobre el piso de ruido térmico.");
+                        ui.label(RichText::new(format!("Ancho Banda: {:.1} kHz", obw_khz)).size(12.0))
+                            .on_hover_text("Occupied Bandwidth (OBW): ancho de banda que contiene el 99% de la potencia total de la emisión, de acuerdo a normas UIT-R.");
+                        ui.label(RichText::new(format!("SFDR (Dinámica): {:.1} dB", sfdr_db)).size(12.0).color(theme.accent_blue()))
+                            .on_hover_text("Spurious-Free Dynamic Range: margen dinámico entre la portadora fundamental y el espurio o armónico más desfavorable.");
+                    }
+                });
+            };
+
+            let render_card_balance = |ui: &mut Ui| {
+                Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(10.0).show(ui, |ui| {
+                    ui.label(RichText::new("Balance y Offset DC").strong().color(theme.text_primary()))
+                        .on_hover_text("Simetría del modulador en cuadratura. Desbalances generan imágenes espejo no deseadas (Image Rejection) y fugas del oscilador local (LO Leakage).");
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(format!("DC Offset: I={:+.3}, Q={:+.3}", dc_i_mean, dc_q_mean)).size(12.0))
+                        .on_hover_text("Nivel de continua en las ramas I y Q. Un offset DC distinto de cero produce una espuria en la frecuencia portadora central (0 Hz en banda base).");
+                    ui.label(RichText::new(format!("Desbalance G: {:+.2} dB", gain_imbalance_db)).size(12.0))
+                        .on_hover_text("Diferencia de ganancia entre los canales I y Q. Lo ideal es 0.00 dB; desviaciones deforman la constelación haciéndola elíptica.");
+                    ui.label(RichText::new(format!("Error Fase: {:+.2}°", phase_imbalance_deg)).size(12.0))
+                        .on_hover_text("Desviación de ortogonalidad (90°) entre los osciladores de fase y cuadratura. Lo ideal es 0.00°; desviaciones rotan y distorsionan los cuadrantes.");
+                });
+            };
+
+            let render_card_params = |ui: &mut Ui| {
+                Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(10.0).show(ui, |ui| {
+                    ui.label(RichText::new("Parámetros de RF").strong().color(theme.text_primary()))
+                        .on_hover_text("Propiedades globales de sintonía y digitalización de la señal en memoria.");
+                    ui.add_space(4.0);
+                    if center_freq_hz > 0.0 {
+                        ui.label(RichText::new(format!("Frecuencia: {:.3} MHz", center_freq_hz / 1e6)).size(12.0).color(theme.accent_blue()))
+                            .on_hover_text("Frecuencia portadora de radiofrecuencia (RF) a la que se emite la señal hacia el hardware SDR.");
+                    } else {
+                        ui.label(RichText::new("Frecuencia: 0 Hz (Baseband)").size(12.0))
+                            .on_hover_text("Señal generada en banda base compleja I/Q alrededor de 0 Hz.");
+                    }
+                    ui.label(RichText::new(format!("Sample Rate: {} Sps", sample_rate)).size(12.0))
+                        .on_hover_text("Tasa de muestreo (muestras complejas por segundo). Define el ancho de banda analizable de Nyquist (Fs).");
+                    ui.label(RichText::new(format!("Ancho Banda: {} kHz", sample_rate / 1000)).size(12.0))
+                        .on_hover_text("Ancho de banda total disponible en el espectro digital (-Fs/2 a +Fs/2).");
+                });
+            };
+
+            if avail_w < 520.0 {
+                // Layout vertical apilado elástico para panel lateral o pantallas compactas (todas las tarjetas visibles)
+                render_card_pwr(ui);
+                ui.add_space(6.0);
+                render_card_quality(ui);
+                ui.add_space(6.0);
+                render_card_balance(ui);
+                ui.add_space(6.0);
+                render_card_params(ui);
+            } else if avail_w < 880.0 {
+                // Layout 2 columnas elásticas
+                ui.columns(2, |cols| {
+                    render_card_pwr(&mut cols[0]);
+                    cols[0].add_space(6.0);
+                    render_card_balance(&mut cols[0]);
+
+                    render_card_quality(&mut cols[1]);
+                    cols[1].add_space(6.0);
+                    render_card_params(&mut cols[1]);
+                });
+            } else {
+                // Layout 4 columnas para pantallas muy anchas
+                ui.columns(4, |cols| {
+                    render_card_pwr(&mut cols[0]);
+                    render_card_quality(&mut cols[1]);
+                    render_card_balance(&mut cols[2]);
+                    render_card_params(&mut cols[3]);
+                });
+            }
         });
     }
 
     /// Exporta una captura de imagen en formato PNG de la pestaña activa del instrumento virtual
-    pub fn export_active_view_png(&mut self, samples: &[(f32, f32)], sample_rate: u32, center_freq_hz: f64) {
+    pub fn export_active_view_png(&mut self, samples: &[(f32, f32)], sample_rate: u32, center_freq_hz: f64, theme: &AppTheme) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let tab_name = match self.active_tab {
@@ -3423,10 +3600,10 @@ impl VirtualSinkModal {
                 }
 
                 let img = match self.active_tab {
-                    VirtualSinkTab::Constellation => self.render_constellation_to_image(samples, sample_rate, center_freq_hz),
-                    VirtualSinkTab::Spectrum => self.render_spectrum_to_image(samples, sample_rate, center_freq_hz),
-                    VirtualSinkTab::Waterfall => self.render_waterfall_to_image(sample_rate, center_freq_hz),
-                    VirtualSinkTab::TimeDomain => self.render_time_domain_to_image(samples, sample_rate, center_freq_hz),
+                    VirtualSinkTab::Constellation => self.render_constellation_to_image(samples, sample_rate, center_freq_hz, theme),
+                    VirtualSinkTab::Spectrum => self.render_spectrum_to_image(samples, sample_rate, center_freq_hz, theme),
+                    VirtualSinkTab::Waterfall => self.render_waterfall_to_image(sample_rate, center_freq_hz, theme),
+                    VirtualSinkTab::TimeDomain => self.render_time_domain_to_image(samples, sample_rate, center_freq_hz, theme),
                 };
 
                 match img.save(&path) {
@@ -3452,21 +3629,30 @@ impl VirtualSinkModal {
         samples: &[(f32, f32)],
         sample_rate: u32,
         center_freq_hz: f64,
+        theme: &AppTheme,
     ) -> image::RgbaImage {
+        let is_dark = *theme == AppTheme::Dark;
         let w = 900u32;
         let h = 960u32;
-        let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba([8, 12, 18, 255]));
+        let bg_col = if is_dark { [8, 12, 18, 255] } else { [255, 255, 255, 255] };
+        let banner_bg = if is_dark { [13, 17, 23, 255] } else { [241, 245, 249, 255] };
+        let border_col = if is_dark { [48, 54, 61, 255] } else { [203, 213, 225, 255] };
+        let title_col = if is_dark { [56, 189, 248, 255] } else { [2, 132, 199, 255] };
+        let text_sec = if is_dark { [148, 163, 184, 255] } else { [71, 85, 105, 255] };
+        let grid_col = if is_dark { [45, 55, 75, 255] } else { [203, 213, 225, 255] };
+
+        let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba(bg_col));
 
         // 1. Banner superior contextual de Laboratorio
-        draw_rect_filled(&mut img, 0, 0, w, 85, [13, 17, 23, 255]);
-        draw_line_horizontal(&mut img, 0, w, 85, [48, 54, 61, 255]);
+        draw_rect_filled(&mut img, 0, 0, w, 85, banner_bg);
+        draw_line_horizontal(&mut img, 0, w, 85, border_col);
 
         draw_text_on_image(
             &mut img,
             24,
             16,
             "SIGNALS SDR - PLANO DE FASE Y CUADRATURA (I/Q)",
-            [56, 189, 248, 255],
+            title_col,
             2,
         );
 
@@ -3487,7 +3673,7 @@ impl VirtualSinkModal {
         let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
 
         let meta_line = format!("Fc: {} | Fs: {} | {} | {}", fc_str, fs_str, norm_mode_str, now_str);
-        draw_text_on_image(&mut img, 24, 46, &meta_line, [148, 163, 184, 255], 1);
+        draw_text_on_image(&mut img, 24, 46, &meta_line, text_sec, 1);
 
         let vsa_cfg_str = if self.constellation_vsa_mode {
             format!(
@@ -3500,7 +3686,7 @@ impl VirtualSinkModal {
         } else {
             format!("Modo: Trayectoria Continua IQ | Fase Portadora: {:.1} deg", self.constellation_carrier_phase_deg)
         };
-        draw_text_on_image(&mut img, 24, 64, &vsa_cfg_str, [100, 116, 139, 255], 1);
+        draw_text_on_image(&mut img, 24, 64, &vsa_cfg_str, text_sec, 1);
 
         // 2. Área del Diagrama (Centrada en Y=520, X=450)
         let center_x = 450i32;
@@ -3516,37 +3702,39 @@ impl VirtualSinkModal {
 
         // Círculos de referencia
         if self.show_constellation_circles {
-            draw_img_circle_stroke(&mut img, center_x, center_y, (scale * 0.5).round() as i32, [45, 55, 75, 255]);
-            draw_img_circle_stroke(&mut img, center_x, center_y, (scale * 1.0).round() as i32, [60, 75, 100, 255]);
-            draw_text_on_image(&mut img, (center_x as f32 + scale * 0.5 + 4.0) as u32, (center_y - 12) as u32, "r=0.5", [100, 116, 139, 255], 1);
-            draw_text_on_image(&mut img, (center_x as f32 + scale * 1.0 + 4.0) as u32, (center_y - 12) as u32, "r=1.0", [56, 189, 248, 255], 1);
+            draw_img_circle_stroke(&mut img, center_x, center_y, (scale * 0.5).round() as i32, grid_col);
+            draw_img_circle_stroke(&mut img, center_x, center_y, (scale * 1.0).round() as i32, if is_dark { [60, 75, 100, 255] } else { [160, 180, 205, 255] });
+            draw_text_on_image(&mut img, (center_x as f32 + scale * 0.5 + 4.0) as u32, (center_y - 12) as u32, "r=0.5", text_sec, 1);
+            draw_text_on_image(&mut img, (center_x as f32 + scale * 1.0 + 4.0) as u32, (center_y - 12) as u32, "r=1.0", title_col, 1);
         }
 
         // Grilla cartesiana
         if self.show_constellation_grid {
+            let grid_line_col = if is_dark { [255, 255, 255, 30] } else { [0, 0, 0, 30] };
             for &v in &[-1.0f32, -0.5, 0.5, 1.0] {
                 let px = (center_x as f32 + v * scale).round() as u32;
                 if px < w {
-                    draw_dashed_line_vertical(&mut img, px, 90, h - 20, [255, 255, 255, 30]);
+                    draw_dashed_line_vertical(&mut img, px, 90, h - 20, grid_line_col);
                 }
                 let py = (center_y as f32 - v * scale).round() as u32;
                 if py > 90 && py < h - 20 {
-                    draw_dashed_line_horizontal(&mut img, 20, w - 20, py, [255, 255, 255, 30]);
+                    draw_dashed_line_horizontal(&mut img, 20, w - 20, py, grid_line_col);
                 }
             }
         }
 
         // Ejes principales
-        draw_line_horizontal(&mut img, 20, w - 20, center_y as u32, [70, 90, 120, 255]);
-        draw_line_vertical(&mut img, center_x as u32, 90, h - 20, [70, 90, 120, 255]);
+        let axis_col = if is_dark { [70, 90, 120, 255] } else { [140, 160, 185, 255] };
+        draw_line_horizontal(&mut img, 20, w - 20, center_y as u32, axis_col);
+        draw_line_vertical(&mut img, center_x as u32, 90, h - 20, axis_col);
 
         // Marcas (ticks) y números de escala en eje I
         for &v in &[-1.0f32, -0.5, 0.5, 1.0] {
             let px = (center_x as f32 + v * scale).round() as i32;
             if px >= 20 && px <= (w as i32 - 20) {
-                draw_line_vertical(&mut img, px as u32, (center_y - 5) as u32, (center_y + 5) as u32, [56, 189, 248, 255]);
+                draw_line_vertical(&mut img, px as u32, (center_y - 5) as u32, (center_y + 5) as u32, title_col);
                 let val_str = format!("{:+.1}", v);
-                draw_text_on_image(&mut img, (px - 14) as u32, (center_y + 8) as u32, &val_str, [148, 163, 184, 255], 1);
+                draw_text_on_image(&mut img, (px - 14) as u32, (center_y + 8) as u32, &val_str, text_sec, 1);
             }
         }
 
@@ -3554,9 +3742,9 @@ impl VirtualSinkModal {
         for &v in &[-1.0f32, -0.5, 0.5, 1.0] {
             let py = (center_y as f32 - v * scale).round() as i32;
             if py >= 90 && py <= (h as i32 - 20) {
-                draw_line_horizontal(&mut img, (center_x - 5) as u32, (center_x + 5) as u32, py as u32, [56, 189, 248, 255]);
+                draw_line_horizontal(&mut img, (center_x - 5) as u32, (center_x + 5) as u32, py as u32, title_col);
                 let val_str = format!("{:+.1}", v);
-                draw_text_on_image(&mut img, (center_x - 38) as u32, (py - 4) as u32, &val_str, [148, 163, 184, 255], 1);
+                draw_text_on_image(&mut img, (center_x - 38) as u32, (py - 4) as u32, &val_str, text_sec, 1);
             }
         }
 
@@ -3661,21 +3849,33 @@ impl VirtualSinkModal {
         samples: &[(f32, f32)],
         sample_rate: u32,
         center_freq_hz: f64,
+        theme: &AppTheme,
     ) -> image::RgbaImage {
+        let is_dark = *theme == AppTheme::Dark;
         let w = 1280u32;
         let h = 720u32;
-        let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba([6, 10, 16, 255]));
+        let bg_col = if is_dark { [6, 10, 16, 255] } else { [255, 255, 255, 255] };
+        let banner_bg = if is_dark { [13, 17, 23, 255] } else { [241, 245, 249, 255] };
+        let border_col = if is_dark { [48, 54, 61, 255] } else { [203, 213, 225, 255] };
+        let title_col = if is_dark { [56, 189, 248, 255] } else { [2, 132, 199, 255] };
+        let text_sec = if is_dark { [148, 163, 184, 255] } else { [71, 85, 105, 255] };
+        let plot_bg = if is_dark { [10, 15, 24, 255] } else { [248, 250, 252, 255] };
+        let plot_border = if is_dark { [70, 90, 120, 255] } else { [180, 195, 210, 255] };
+        let grid_line_col = if is_dark { [255, 255, 255, 35] } else { [0, 0, 0, 35] };
+        let trace_col = if is_dark { [56, 189, 248, 255] } else { [2, 132, 199, 255] };
+
+        let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba(bg_col));
 
         // 1. Banner superior contextual
-        draw_rect_filled(&mut img, 0, 0, w, 85, [13, 17, 23, 255]);
-        draw_line_horizontal(&mut img, 0, w, 85, [48, 54, 61, 255]);
+        draw_rect_filled(&mut img, 0, 0, w, 85, banner_bg);
+        draw_line_horizontal(&mut img, 0, w, 85, border_col);
 
         draw_text_on_image(
             &mut img,
             24,
             16,
             "SIGNALS SDR - ESPECTRO DE FRECUENCIA RF",
-            [56, 189, 248, 255],
+            title_col,
             2,
         );
 
@@ -3690,8 +3890,8 @@ impl VirtualSinkModal {
             format!("{:.1} kSPS", sample_rate as f64 / 1e3)
         };
         let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
-        let meta_line = format!("Fc: {} | Fs: {} | FFT: {} bins (Hann) | {}", fc_str, fs_str, self.fft_size, now_str);
-        draw_text_on_image(&mut img, 24, 46, &meta_line, [148, 163, 184, 255], 1);
+        let meta_line = format!("Fc: {} | Fs: {} | FFT: {} bins ({}) | {}", fc_str, fs_str, self.fft_size, self.fft_window.name(), now_str);
+        draw_text_on_image(&mut img, 24, 46, &meta_line, text_sec, 1);
 
         // 2. Área del Espectro
         let margin_l = 80u32;
@@ -3701,16 +3901,16 @@ impl VirtualSinkModal {
         let plot_w = w - margin_l - margin_r;
         let plot_h = h - margin_t - margin_b;
 
-        draw_rect_filled(&mut img, margin_l, margin_t, plot_w, plot_h, [10, 15, 24, 255]);
-        draw_rect_outline(&mut img, margin_l, margin_t, plot_w, plot_h, [70, 90, 120, 255]);
+        draw_rect_filled(&mut img, margin_l, margin_t, plot_w, plot_h, plot_bg);
+        draw_rect_outline(&mut img, margin_l, margin_t, plot_w, plot_h, plot_border);
 
         // Ejes verticales y cuadrícula de dB
         for &db in &[-80.0f32, -60.0, -40.0, -20.0, 0.0] {
             let t = ((db - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
             let y = margin_t + plot_h - (t * plot_h as f32).round() as u32;
-            draw_dashed_line_horizontal(&mut img, margin_l, margin_l + plot_w, y, [255, 255, 255, 35]);
+            draw_dashed_line_horizontal(&mut img, margin_l, margin_l + plot_w, y, grid_line_col);
             let label = format!("{:>4.0} dB", db);
-            draw_text_on_image(&mut img, 14, y - 4, &label, [148, 163, 184, 255], 1);
+            draw_text_on_image(&mut img, 14, y - 4, &label, text_sec, 1);
         }
 
         // Marcas de frecuencia en el eje horizontal X
@@ -3726,10 +3926,10 @@ impl VirtualSinkModal {
             } else {
                 format!("{:.1}k", f / 1e3)
             };
-            draw_line_vertical(&mut img, px, margin_t + plot_h, margin_t + plot_h + 6, [70, 90, 120, 255]);
-            draw_text_on_image(&mut img, px.saturating_sub(24), margin_t + plot_h + 10, &f_str, [148, 163, 184, 255], 1);
+            draw_line_vertical(&mut img, px, margin_t + plot_h, margin_t + plot_h + 6, plot_border);
+            draw_text_on_image(&mut img, px.saturating_sub(24), margin_t + plot_h + 10, &f_str, text_sec, 1);
         }
-        draw_text_on_image(&mut img, margin_l + plot_w / 2 - 50, h - 22, "FRECUENCIA (Hz)", [56, 189, 248, 255], 1);
+        draw_text_on_image(&mut img, margin_l + plot_w / 2 - 50, h - 22, "FRECUENCIA (Hz)", title_col, 1);
 
         // Trazar curva FFT
         let db_vals = self.compute_current_fft(samples);
@@ -3755,7 +3955,7 @@ impl VirtualSinkModal {
             }).collect();
 
             for window in pts.windows(2) {
-                draw_line_segment(&mut img, window[0].0, window[0].1, window[1].0, window[1].1, [56, 189, 248, 255]);
+                draw_line_segment(&mut img, window[0].0, window[0].1, window[1].0, window[1].1, trace_col);
             }
 
             // Resumen de Telemetría Espectral (esquina superior derecha)
@@ -3792,21 +3992,29 @@ impl VirtualSinkModal {
         &self,
         sample_rate: u32,
         center_freq_hz: f64,
+        theme: &AppTheme,
     ) -> image::RgbaImage {
+        let is_dark = *theme == AppTheme::Dark;
         let w = 1280u32;
         let h = 720u32;
-        let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba([6, 10, 16, 255]));
+        let bg_col = if is_dark { [6, 10, 16, 255] } else { [255, 255, 255, 255] };
+        let banner_bg = if is_dark { [13, 17, 23, 255] } else { [241, 245, 249, 255] };
+        let border_col = if is_dark { [48, 54, 61, 255] } else { [203, 213, 225, 255] };
+        let title_col = if is_dark { [56, 189, 248, 255] } else { [2, 132, 199, 255] };
+        let text_sec = if is_dark { [148, 163, 184, 255] } else { [71, 85, 105, 255] };
+
+        let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba(bg_col));
 
         // 1. Banner superior contextual
-        draw_rect_filled(&mut img, 0, 0, w, 85, [13, 17, 23, 255]);
-        draw_line_horizontal(&mut img, 0, w, 85, [48, 54, 61, 255]);
+        draw_rect_filled(&mut img, 0, 0, w, 85, banner_bg);
+        draw_line_horizontal(&mut img, 0, w, 85, border_col);
 
         draw_text_on_image(
             &mut img,
             24,
             16,
             "SIGNALS SDR - ESPECTROGRAMA EN CASCADA (WATERFALL)",
-            [56, 189, 248, 255],
+            title_col,
             2,
         );
 
@@ -3822,7 +4030,7 @@ impl VirtualSinkModal {
         };
         let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
         let meta_line = format!("Fc: {} | Fs: {} | Rango Dinamico: {:.0} a {:.0} dBFS | {}", fc_str, fs_str, self.db_min, self.db_max, now_str);
-        draw_text_on_image(&mut img, 24, 46, &meta_line, [148, 163, 184, 255], 1);
+        draw_text_on_image(&mut img, 24, 46, &meta_line, text_sec, 1);
 
         // 2. Área de Cascada
         let margin_l = 80u32;
@@ -3830,7 +4038,7 @@ impl VirtualSinkModal {
         let plot_w = 1100u32;
         let plot_h = 550u32;
 
-        draw_rect_outline(&mut img, margin_l, margin_t, plot_w, plot_h, [70, 90, 120, 255]);
+        draw_rect_outline(&mut img, margin_l, margin_t, plot_w, plot_h, border_col);
 
         let rows = self.waterfall_history.len();
         if rows > 0 {
@@ -3854,15 +4062,15 @@ impl VirtualSinkModal {
         // Barra de color calibrada en el lateral derecho (X: 1210)
         let bar_x = 1210u32;
         let bar_w = 20u32;
-        draw_rect_outline(&mut img, bar_x, margin_t, bar_w, plot_h, [70, 90, 120, 255]);
+        draw_rect_outline(&mut img, bar_x, margin_t, bar_w, plot_h, border_col);
         for y in 0..plot_h {
             let norm = 1.0 - (y as f32 / plot_h as f32);
             let col = waterfall_colormap(norm);
             draw_line_horizontal(&mut img, bar_x + 1, bar_x + bar_w - 1, margin_t + y, [col.r(), col.g(), col.b(), 255]);
         }
-        draw_text_on_image(&mut img, bar_x - 10, margin_t - 14, "POTENCIA", [56, 189, 248, 255], 1);
-        draw_text_on_image(&mut img, bar_x + 26, margin_t + 2, &format!("{:.0} dB", self.db_max), [148, 163, 184, 255], 1);
-        draw_text_on_image(&mut img, bar_x + 26, margin_t + plot_h - 12, &format!("{:.0} dB", self.db_min), [148, 163, 184, 255], 1);
+        draw_text_on_image(&mut img, bar_x - 10, margin_t - 14, "POTENCIA", title_col, 1);
+        draw_text_on_image(&mut img, bar_x + 26, margin_t + 2, &format!("{:.0} dB", self.db_max), text_sec, 1);
+        draw_text_on_image(&mut img, bar_x + 26, margin_t + plot_h - 12, &format!("{:.0} dB", self.db_min), text_sec, 1);
 
         // Eje de frecuencia en la base
         let span = sample_rate as f64;
@@ -3872,9 +4080,9 @@ impl VirtualSinkModal {
             let px = margin_l + (tx * plot_w as f32).round() as u32;
             let f = start_f + (tx as f64) * span;
             let f_str = if f.abs() >= 1e6 { format!("{:.3}M", f / 1e6) } else { format!("{:.1}k", f / 1e3) };
-            draw_text_on_image(&mut img, px.saturating_sub(20), margin_t + plot_h + 8, &f_str, [148, 163, 184, 255], 1);
+            draw_text_on_image(&mut img, px.saturating_sub(20), margin_t + plot_h + 8, &f_str, text_sec, 1);
         }
-        draw_text_on_image(&mut img, margin_l + plot_w / 2 - 40, h - 22, "FRECUENCIA", [56, 189, 248, 255], 1);
+        draw_text_on_image(&mut img, margin_l + plot_w / 2 - 40, h - 22, "FRECUENCIA", title_col, 1);
 
         img
     }
@@ -3884,21 +4092,32 @@ impl VirtualSinkModal {
         samples: &[(f32, f32)],
         sample_rate: u32,
         _center_freq_hz: f64,
+        theme: &AppTheme,
     ) -> image::RgbaImage {
+        let is_dark = *theme == AppTheme::Dark;
         let w = 1280u32;
         let h = 720u32;
-        let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba([6, 10, 16, 255]));
+        let bg_col = if is_dark { [6, 10, 16, 255] } else { [255, 255, 255, 255] };
+        let banner_bg = if is_dark { [13, 17, 23, 255] } else { [241, 245, 249, 255] };
+        let border_col = if is_dark { [48, 54, 61, 255] } else { [203, 213, 225, 255] };
+        let title_col = if is_dark { [56, 189, 248, 255] } else { [2, 132, 199, 255] };
+        let text_sec = if is_dark { [148, 163, 184, 255] } else { [71, 85, 105, 255] };
+        let plot_bg = if is_dark { [10, 15, 24, 255] } else { [248, 250, 252, 255] };
+        let plot_border = if is_dark { [70, 90, 120, 255] } else { [180, 195, 210, 255] };
+        let grid_line_col = if is_dark { [255, 255, 255, 25] } else { [0, 0, 0, 25] };
+
+        let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba(bg_col));
 
         // 1. Banner superior contextual
-        draw_rect_filled(&mut img, 0, 0, w, 85, [13, 17, 23, 255]);
-        draw_line_horizontal(&mut img, 0, w, 85, [48, 54, 61, 255]);
+        draw_rect_filled(&mut img, 0, 0, w, 85, banner_bg);
+        draw_line_horizontal(&mut img, 0, w, 85, border_col);
 
         draw_text_on_image(
             &mut img,
             24,
             16,
             "SIGNALS SDR - SEÑAL EN DOMINIO DEL TIEMPO (I/Q)",
-            [56, 189, 248, 255],
+            title_col,
             2,
         );
 
@@ -3909,7 +4128,7 @@ impl VirtualSinkModal {
         };
         let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
         let meta_line = format!("Fs: {} | Ventana: {} muestras | {}", fs_str, self.time_window_samples, now_str);
-        draw_text_on_image(&mut img, 24, 46, &meta_line, [148, 163, 184, 255], 1);
+        draw_text_on_image(&mut img, 24, 46, &meta_line, text_sec, 1);
 
         // 2. Área del Osciloscopio
         let margin_l = 80u32;
@@ -3919,20 +4138,20 @@ impl VirtualSinkModal {
         let plot_w = w - margin_l - margin_r;
         let plot_h = h - margin_t - margin_b;
 
-        draw_rect_filled(&mut img, margin_l, margin_t, plot_w, plot_h, [10, 15, 24, 255]);
-        draw_rect_outline(&mut img, margin_l, margin_t, plot_w, plot_h, [70, 90, 120, 255]);
+        draw_rect_filled(&mut img, margin_l, margin_t, plot_w, plot_h, plot_bg);
+        draw_rect_outline(&mut img, margin_l, margin_t, plot_w, plot_h, plot_border);
 
         let center_y = margin_t + plot_h / 2;
-        draw_line_horizontal(&mut img, margin_l, margin_l + plot_w, center_y, [255, 255, 255, 60]);
+        draw_line_horizontal(&mut img, margin_l, margin_l + plot_w, center_y, if is_dark { [255, 255, 255, 60] } else { [0, 0, 0, 60] });
 
         // Marcas verticales y etiquetas de amplitud
         for &amp in &[-1.0f32, -0.5, 0.0, 0.5, 1.0] {
             let py = (center_y as f32 - (amp * 0.40 * plot_h as f32)).round() as u32;
-            draw_dashed_line_horizontal(&mut img, margin_l, margin_l + plot_w, py, [255, 255, 255, 25]);
+            draw_dashed_line_horizontal(&mut img, margin_l, margin_l + plot_w, py, grid_line_col);
             let label = format!("{:>4.1}", amp);
-            draw_text_on_image(&mut img, 20, py - 4, &label, [148, 163, 184, 255], 1);
+            draw_text_on_image(&mut img, 20, py - 4, &label, text_sec, 1);
         }
-        draw_text_on_image(&mut img, 12, margin_t - 14, "AMPLITUD", [56, 189, 248, 255], 1);
+        draw_text_on_image(&mut img, 12, margin_t - 14, "AMPLITUD", title_col, 1);
 
         let n = self.time_window_samples.min(samples.len().max(1));
         if n > 1 {
@@ -4379,6 +4598,35 @@ mod tests {
                     timing_phase,
                     "La fase de muestreo de símbolo debe estar estrictamente bloqueada a timing_phase sin importar el cursor"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn test_fft_window_types_computation() {
+        let mut sink = VirtualSinkModal::new();
+        let samples: Vec<(f32, f32)> = (0..1024)
+            .map(|i| {
+                let t = i as f32 / 1024.0;
+                let phase = 2.0 * std::f32::consts::PI * 10.0 * t;
+                (phase.cos(), phase.sin())
+            })
+            .collect();
+
+        for win in [
+            FftWindowType::Hann,
+            FftWindowType::Hamming,
+            FftWindowType::BlackmanHarris,
+            FftWindowType::Blackman,
+            FftWindowType::FlatTop,
+            FftWindowType::Rectangular,
+        ] {
+            sink.fft_window = win;
+            let db_vals = sink.compute_current_fft(&samples);
+            assert_eq!(db_vals.len(), 1024);
+            // El espectro debe contener valores finitos
+            for &v in &db_vals {
+                assert!(v.is_finite());
             }
         }
     }
