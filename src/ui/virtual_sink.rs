@@ -151,11 +151,30 @@ pub enum ScopeCursorMode {
     BothXY,   // Ambos simultáneos
 }
 
+/// Menú activo dentro del panel lateral derecho de ajustes
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SidePanelMenu {
+    #[default]
+    Root,
+    AmplitudeScale,
+    FrequencyFft,
+    SpectrumMarkers,
+    TimeBaseChannels,
+    TriggerSettings,
+    ScopeCursors,
+    ConstellationSettings,
+    WaterfallSettings,
+    SignalInfoTelemetry,
+}
+
 /// Estado del instrumento virtual
 #[derive(Debug, Clone)]
 pub struct VirtualSinkModal {
     pub open: bool,
     pub active_tab: VirtualSinkTab,
+    // Panel lateral flexible derecho
+    pub side_panel_open: bool,
+    pub active_side_menu: SidePanelMenu,
     // Control de reproducción
     pub is_playing: bool,
     pub playback_speed: f32,
@@ -215,6 +234,8 @@ impl Default for VirtualSinkModal {
         Self {
             open: false,
             active_tab: VirtualSinkTab::Spectrum,
+            side_panel_open: true,
+            active_side_menu: SidePanelMenu::Root,
             is_playing: true,
             playback_speed: 1.0,
             sample_cursor: 0,
@@ -320,8 +341,68 @@ impl VirtualSinkModal {
             if v < min_val { min_val = v; }
         }
         // Margen superior de +6 dB para evitar que el pico toque el techo, y margen inferior de -10 dB
-        self.db_max = ((max_val + 6.0).ceil()).clamp(-30.0, 30.0);
-        self.db_min = ((min_val - 10.0).floor()).clamp(-140.0, self.db_max - 20.0);
+        // Se amplía el techo hasta +40 dBFS para señales de alta potencia que superen +30 dBFS
+        self.db_max = ((max_val + 6.0).ceil()).clamp(-30.0, 40.0);
+        self.db_min = ((min_val - 10.0).floor()).clamp(-160.0, self.db_max - 20.0);
+    }
+
+    /// Autoset inteligente para osciloscopio: analiza la señal y configura escala V, base de tiempo y trigger
+    pub fn auto_set_scope(&mut self, samples: &[(f32, f32)], sample_rate: u32) {
+        if samples.is_empty() {
+            return;
+        }
+
+        let n = samples.len().min(4096);
+        let mut min_i = f32::MAX;
+        let mut max_i = f32::MIN;
+        let mut sum_i = 0.0f32;
+        let mut zero_crossings = 0usize;
+        let mut prev_sign = samples[0].0 >= 0.0;
+
+        for &(i, _) in &samples[..n] {
+            if i < min_i { min_i = i; }
+            if i > max_i { max_i = i; }
+            sum_i += i;
+            let current_sign = i >= 0.0;
+            if current_sign != prev_sign {
+                zero_crossings += 1;
+                prev_sign = current_sign;
+            }
+        }
+
+        let vpp = (max_i - min_i).max(0.05);
+        let dc_level = sum_i / n as f32;
+
+        // 1. Escala Vertical: orientada a que Vpp ocupe aprox el 70-80% de la cuadrícula vertical
+        self.scope_scale_v = if vpp > 1.4 {
+            0.5
+        } else if vpp > 0.7 {
+            1.0
+        } else if vpp > 0.35 {
+            2.0
+        } else if vpp > 0.15 {
+            5.0
+        } else {
+            10.0
+        };
+
+        // 2. Base de tiempo: estimar periodo para mostrar ~3 a 5 ciclos en pantalla
+        if zero_crossings >= 2 {
+            let half_cycles = zero_crossings as f32;
+            let samples_per_cycle = (n as f32 * 2.0 / half_cycles).max(16.0);
+            let target_samples = (samples_per_cycle * 4.0).round() as usize;
+            self.time_window_samples = target_samples.clamp(64, 4096);
+        } else {
+            // Si la frecuencia es muy baja o continua, elegir un tamaño estándar
+            self.time_window_samples = (sample_rate as usize / 500).clamp(256, 2048);
+        }
+
+        // 3. Trigger: centrado en el promedio DC para estabilizar la forma de onda
+        self.trigger_enabled = true;
+        self.trigger_source = OscilloscopeTriggerSource::InPhase;
+        self.trigger_edge = OscilloscopeTriggerEdge::Rising;
+        self.trigger_mode = OscilloscopeTriggerMode::Auto;
+        self.trigger_level = dc_level.clamp(-0.8, 0.8);
     }
 
     pub fn open_modal(&mut self) {
@@ -415,6 +496,25 @@ impl VirtualSinkModal {
                             if ui.add(close_btn).on_hover_text("Cerrar Instrumento Virtual y volver al transmisor").clicked() {
                                 self.open = false;
                             }
+
+                            // Botón para alternar visibilidad del panel lateral derecho de ajustes
+                            let panel_toggle_icon = if self.side_panel_open {
+                                icons::ICON_TUNE.codepoint
+                            } else {
+                                icons::ICON_SETTINGS.codepoint
+                            };
+                            let panel_toggle_btn = egui::Button::new(
+                                RichText::new(format!("{} Ajustes", panel_toggle_icon))
+                                    .size(12.5)
+                                    .color(if self.side_panel_open { theme.accent_blue() } else { theme.text_secondary() }),
+                            )
+                            .fill(if self.side_panel_open { theme.active_pill() } else { Color32::TRANSPARENT })
+                            .stroke(Stroke::new(1.0, if self.side_panel_open { theme.accent_blue() } else { theme.card_border() }))
+                            .corner_radius(6.0);
+
+                            if ui.add(panel_toggle_btn).on_hover_text("Mostrar / Ocultar panel lateral derecho de ajustes y controles").clicked() {
+                                self.side_panel_open = !self.side_panel_open;
+                            }
                         });
                     });
                 });
@@ -446,6 +546,63 @@ impl VirtualSinkModal {
     }
 
     fn render_content(
+        &mut self,
+        ui: &mut Ui,
+        theme: &AppTheme,
+        samples: &[(f32, f32)],
+        sample_rate: u32,
+        center_freq_hz: f64,
+    ) {
+        let total_w = ui.available_width();
+        let show_side_panel = self.side_panel_open;
+        let is_wide = total_w >= 780.0;
+        let side_panel_w = if is_wide { 280.0f32.min(total_w * 0.35) } else { total_w };
+
+        if is_wide && show_side_panel {
+            // Layout Desktop: Gráfico a la izquierda y Panel Lateral Flexible de Ajustes/Info a la derecha
+            ui.horizontal_top(|ui| {
+                let main_area_w = (total_w - side_panel_w - 12.0).max(320.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(main_area_w, ui.available_height()),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        self.render_main_instrument_area(ui, theme, samples, sample_rate, center_freq_hz);
+                    },
+                );
+
+                ui.add_space(8.0);
+
+                // Panel Lateral Derecho de Ajustes y Telemetría
+                Frame::new()
+                    .fill(if *theme == AppTheme::Dark { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
+                    .stroke(Stroke::new(1.0, theme.card_border()))
+                    .corner_radius(8.0)
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(side_panel_w);
+                        self.render_vertical_side_panel(ui, theme, samples, sample_rate, center_freq_hz);
+                    });
+            });
+        } else {
+            // Layout Estándar / Móvil: Vista principal y Drawer overlay si está abierto
+            self.render_main_instrument_area(ui, theme, samples, sample_rate, center_freq_hz);
+
+            if show_side_panel && !is_wide {
+                ui.add_space(8.0);
+                Frame::new()
+                    .fill(if *theme == AppTheme::Dark { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
+                    .stroke(Stroke::new(1.0, theme.accent_blue()))
+                    .corner_radius(8.0)
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        self.render_vertical_side_panel(ui, theme, samples, sample_rate, center_freq_hz);
+                    });
+            }
+        }
+    }
+
+    /// Renderiza la zona principal de los instrumentos (pestañas, sub-barras, gráficos y barra de transporte)
+    fn render_main_instrument_area(
         &mut self,
         ui: &mut Ui,
         theme: &AppTheme,
@@ -593,7 +750,7 @@ impl VirtualSinkModal {
                     }
                 }
                 VirtualSinkTab::TimeDomain => {
-                    self.render_oscilloscope_subbar(ui, theme);
+                    self.render_oscilloscope_subbar(ui, theme, samples, sample_rate);
                 }
                 VirtualSinkTab::Constellation => {
                     self.render_constellation_subbar(ui, theme, samples);
@@ -659,6 +816,432 @@ impl VirtualSinkModal {
 
             // 3. Barra inferior de control de reproducción y simulación en tiempo real
             self.render_playback_controls(ui, theme, samples, sample_rate, center_freq_hz);
+        });
+    }
+
+    /// Panel lateral derecho vertical de menús y submenús (estilo drawer mobile-first)
+    fn render_vertical_side_panel(
+        &mut self,
+        ui: &mut Ui,
+        theme: &AppTheme,
+        samples: &[(f32, f32)],
+        sample_rate: u32,
+        center_freq_hz: f64,
+    ) {
+        ui.vertical(|ui| {
+            // Encabezado de navegación con botón atrás [<-] si está en submenú y [X] para cerrar panel
+            ui.horizontal(|ui| {
+                if self.active_side_menu != SidePanelMenu::Root {
+                    let (back_rect, back_resp) = ui.allocate_exact_size(Vec2::new(26.0, 26.0), Sense::click());
+                    if back_resp.clicked() {
+                        self.active_side_menu = SidePanelMenu::Root;
+                    }
+                    if back_resp.hovered() {
+                        ui.painter().rect_filled(back_rect, 13.0, theme.surface_container_high());
+                    }
+                    icons::draw_back_arrow(ui, back_rect, theme.accent_blue());
+                    ui.add_space(4.0);
+                }
+
+                let title = match self.active_side_menu {
+                    SidePanelMenu::Root => "MENÚ DE AJUSTES",
+                    SidePanelMenu::AmplitudeScale => "Escala y Amplitud",
+                    SidePanelMenu::FrequencyFft => "Frecuencia y FFT",
+                    SidePanelMenu::SpectrumMarkers => "Marcadores Espectro",
+                    SidePanelMenu::TimeBaseChannels => "Base de Tiempo & Canales",
+                    SidePanelMenu::TriggerSettings => "Disparo / Trigger",
+                    SidePanelMenu::ScopeCursors => "Cursores de Tiempo/Tensión",
+                    SidePanelMenu::ConstellationSettings => "Ajustes Constelación",
+                    SidePanelMenu::WaterfallSettings => "Ajustes Cascada",
+                    SidePanelMenu::SignalInfoTelemetry => "Ficha Técnica Señal",
+                };
+
+                ui.label(RichText::new(title).strong().size(13.5).color(theme.text_primary()));
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let close_btn = egui::Button::new(
+                        RichText::new(icons::ICON_CLOSE.codepoint)
+                            .size(15.0)
+                            .color(theme.text_secondary()),
+                    ).frame(false);
+                    if ui.add(close_btn).on_hover_text("Ocultar panel lateral").clicked() {
+                        self.side_panel_open = false;
+                    }
+                });
+            });
+
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(6.0);
+
+            // Contenido dinámico según el menú seleccionado
+            match self.active_side_menu {
+                SidePanelMenu::Root => {
+                    // Lista vertical de menús principales
+                    let render_menu_item = |ui: &mut Ui, label: &str, icon_str: &str| -> bool {
+                        let btn = egui::Button::new(
+                            RichText::new(format!("{}  {}", icon_str, label))
+                                .size(12.5)
+                                .color(theme.text_primary()),
+                        )
+                        .fill(theme.card_bg())
+                        .stroke(Stroke::new(1.0, theme.card_border()))
+                        .corner_radius(6.0);
+                        ui.add_sized([ui.available_width(), 32.0], btn).clicked()
+                    };
+
+                    match self.active_tab {
+                        VirtualSinkTab::Spectrum => {
+                            if render_menu_item(ui, "Escala y Amplitud dB", icons::ICON_TUNE.codepoint) {
+                                self.active_side_menu = SidePanelMenu::AmplitudeScale;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Frecuencia y FFT", icons::ICON_TIMELINE.codepoint) {
+                                self.active_side_menu = SidePanelMenu::FrequencyFft;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Marcadores de Espectro", icons::ICON_LOCATION_ON.codepoint) {
+                                self.active_side_menu = SidePanelMenu::SpectrumMarkers;
+                            }
+                        }
+                        VirtualSinkTab::TimeDomain => {
+                            if render_menu_item(ui, "Base de Tiempo & Canales", icons::ICON_VIEW_STREAM.codepoint) {
+                                self.active_side_menu = SidePanelMenu::TimeBaseChannels;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Disparo / Trigger", icons::ICON_BOLT.codepoint) {
+                                self.active_side_menu = SidePanelMenu::TriggerSettings;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Cursores de Medición", icons::ICON_STRAIGHTEN.codepoint) {
+                                self.active_side_menu = SidePanelMenu::ScopeCursors;
+                            }
+                        }
+                        VirtualSinkTab::Constellation => {
+                            if render_menu_item(ui, "Ajustes de Constelación", icons::ICON_GRAIN.codepoint) {
+                                self.active_side_menu = SidePanelMenu::ConstellationSettings;
+                            }
+                        }
+                        VirtualSinkTab::Waterfall => {
+                            if render_menu_item(ui, "Ajustes de Cascada", icons::ICON_GRADIENT.codepoint) {
+                                self.active_side_menu = SidePanelMenu::WaterfallSettings;
+                            }
+                        }
+                        VirtualSinkTab::Metrics => {}
+                    }
+
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(8.0);
+
+                    if render_menu_item(ui, "Ficha Técnica & Telemetría", icons::ICON_INFO.codepoint) {
+                        self.active_side_menu = SidePanelMenu::SignalInfoTelemetry;
+                    }
+                }
+                SidePanelMenu::AmplitudeScale => {
+                    ui.label(RichText::new("Ajuste de Rango Vertical:").size(11.5).strong().color(theme.accent_blue()));
+                    ui.add_space(4.0);
+
+                    if ui.button(RichText::new("Auto-Escala Dinámica").strong().size(12.0).color(theme.accent_blue())).clicked() {
+                        self.auto_range_spectrum(samples);
+                    }
+                    ui.add_space(8.0);
+
+                    ui.label(RichText::new("Límite Superior (dB Máx):").size(11.0).color(theme.text_secondary()));
+                    ui.add(egui::Slider::new(&mut self.db_max, -30.0..=40.0).suffix(" dBFS"));
+
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Límite Inferior (dB Mín):").size(11.0).color(theme.text_secondary()));
+                    ui.add(egui::Slider::new(&mut self.db_min, -160.0..=-20.0).suffix(" dBFS"));
+
+                    ui.add_space(10.0);
+                    ui.checkbox(&mut self.show_max_peak, RichText::new("Max Peak Hold").size(11.5).color(Color32::from_rgb(234, 179, 8)));
+                    ui.checkbox(&mut self.show_min_peak, RichText::new("Min Peak Hold").size(11.5).color(Color32::from_rgb(236, 72, 153)));
+
+                    if ui.button(RichText::new(format!("{} Limpiar Trazas", icons::ICON_CLEAR_ALL.codepoint)).size(11.0)).clicked() {
+                        self.reset_peaks();
+                    }
+                }
+                SidePanelMenu::FrequencyFft => {
+                    ui.label(RichText::new("Resolución FFT:").size(11.5).strong().color(theme.accent_blue()));
+                    ui.add_space(4.0);
+
+                    egui::ComboBox::from_id_salt("side_spectrum_fft")
+                        .selected_text(format!("{} bins", self.fft_size))
+                        .width(ui.available_width() - 10.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.fft_size, 512, "512 bins (Rápida)");
+                            ui.selectable_value(&mut self.fft_size, 1024, "1024 bins (Estándar)");
+                            ui.selectable_value(&mut self.fft_size, 2048, "2048 bins (Alta)");
+                            ui.selectable_value(&mut self.fft_size, 4096, "4096 bins (Precisión)");
+                            ui.selectable_value(&mut self.fft_size, 8192, "8192 bins (Ultra)");
+                            ui.selectable_value(&mut self.fft_size, 16384, "16384 bins (Laboratorio)");
+                        });
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(format!("Resolución de Bin: {:.2} Hz", sample_rate as f32 / self.fft_size as f32)).size(11.0).color(theme.text_secondary()));
+                    ui.label(RichText::new("Ventaneo: Hann (Sidelobes -31.5 dB)").size(11.0).color(theme.text_secondary()));
+                }
+                SidePanelMenu::SpectrumMarkers => {
+                    ui.label(RichText::new("Banco de Marcadores:").size(11.5).strong().color(theme.accent_blue()));
+                    ui.add_space(6.0);
+
+                    let idx = self.active_marker_idx.min(5);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Marcador:").size(11.0).color(theme.text_secondary()));
+                        for i in 0..6 {
+                            let is_sel = self.active_marker_idx == i;
+                            if ui.selectable_label(is_sel, format!("M{}", i + 1)).clicked() {
+                                self.active_marker_idx = i;
+                            }
+                        }
+                    });
+
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.spectrum_markers[idx].enabled, RichText::new(format!("Activar M{}", idx + 1)).size(11.5));
+
+                    if self.spectrum_markers[idx].enabled {
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Modo:").size(11.0).color(theme.text_secondary()));
+                            let is_normal = self.spectrum_markers[idx].mode == SpectrumMarkerMode::Normal;
+                            if ui.selectable_label(is_normal, "Normal").clicked() {
+                                self.spectrum_markers[idx].mode = SpectrumMarkerMode::Normal;
+                            }
+                            if ui.selectable_label(!is_normal, "Delta M1").clicked() {
+                                self.spectrum_markers[idx].mode = SpectrumMarkerMode::Delta;
+                            }
+                        });
+
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Frecuencia sintonizada:").size(11.0).color(theme.text_secondary()));
+                        let span = sample_rate as f64;
+                        let start_f = if center_freq_hz > 0.0 { center_freq_hz - span / 2.0 } else { -span / 2.0 };
+                        let end_f = start_f + span;
+                        ui.add(egui::Slider::new(&mut self.spectrum_markers[idx].freq_hz, start_f..=end_f));
+
+                        ui.add_space(6.0);
+                        if ui.button(RichText::new("Peak -> M (Buscar Pico)").strong().size(11.5).color(theme.accent_blue())).clicked() {
+                            self.peak_search(samples, sample_rate, center_freq_hz);
+                        }
+                    }
+
+                    ui.add_space(10.0);
+                    ui.checkbox(&mut self.show_marker_table, RichText::new("Ver Tabla de Marcadores").size(11.5));
+                }
+                SidePanelMenu::TimeBaseChannels => {
+                    ui.label(RichText::new("Canales en Pantalla:").size(11.5).strong().color(theme.accent_blue()));
+                    ui.checkbox(&mut self.show_i, RichText::new("Canal I(t) En Fase").size(11.5).color(Color32::from_rgb(59, 130, 246)));
+                    ui.checkbox(&mut self.show_q, RichText::new("Canal Q(t) Cuadratura").size(11.5).color(Color32::from_rgb(16, 185, 129)));
+                    ui.checkbox(&mut self.show_envelope, RichText::new("Envolvente |IQ|").size(11.5).color(Color32::from_rgb(245, 158, 11)));
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Sensibilidad Vertical (V/div):").size(11.0).color(theme.text_secondary()));
+                    egui::ComboBox::from_id_salt("side_scope_scale_v")
+                        .selected_text(format!("{:.1}x", self.scope_scale_v))
+                        .width(ui.available_width() - 10.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.scope_scale_v, 0.5, "0.5x (Señales grandes)");
+                            ui.selectable_value(&mut self.scope_scale_v, 1.0, "1.0x (Normal)");
+                            ui.selectable_value(&mut self.scope_scale_v, 2.0, "2.0x");
+                            ui.selectable_value(&mut self.scope_scale_v, 5.0, "5.0x (Señales pequeñas)");
+                            ui.selectable_value(&mut self.scope_scale_v, 10.0, "10.0x (Alta ganancia)");
+                        });
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Ventana de Muestras:").size(11.0).color(theme.text_secondary()));
+                    ui.add(egui::Slider::new(&mut self.time_window_samples, 64..=4096).suffix(" pts"));
+
+                    ui.add_space(10.0);
+                    let autoset_side_btn = egui::Button::new(
+                        RichText::new(format!("{} Ejecutar Autoset", icons::ICON_AUTO_AWESOME.codepoint))
+                            .strong()
+                            .size(12.0)
+                            .color(Color32::WHITE),
+                    )
+                    .fill(theme.accent_blue())
+                    .corner_radius(6.0);
+                    if ui.add(autoset_side_btn).clicked() {
+                        self.auto_set_scope(samples, sample_rate);
+                    }
+                }
+                SidePanelMenu::TriggerSettings => {
+                    ui.checkbox(&mut self.trigger_enabled, RichText::new("Activar Circuito Trigger").size(12.0).strong().color(theme.accent_blue()));
+
+                    if self.trigger_enabled {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Fuente de Disparo:").size(11.0).color(theme.text_secondary()));
+                        egui::ComboBox::from_id_salt("side_trig_src")
+                            .selected_text(self.trigger_source.name())
+                            .width(ui.available_width() - 10.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.trigger_source, OscilloscopeTriggerSource::InPhase, "Canal I(t) Fase");
+                                ui.selectable_value(&mut self.trigger_source, OscilloscopeTriggerSource::Quadrature, "Canal Q(t) Cuadratura");
+                                ui.selectable_value(&mut self.trigger_source, OscilloscopeTriggerSource::Envelope, "Envolvente |IQ|");
+                            });
+
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Flanco:").size(11.0).color(theme.text_secondary()));
+                        egui::ComboBox::from_id_salt("side_trig_edge")
+                            .selected_text(self.trigger_edge.name())
+                            .width(ui.available_width() - 10.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.trigger_edge, OscilloscopeTriggerEdge::Rising, "Flanco Ascendente ↗");
+                                ui.selectable_value(&mut self.trigger_edge, OscilloscopeTriggerEdge::Falling, "Flanco Descendente ↘");
+                            });
+
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Modo de Barrido:").size(11.0).color(theme.text_secondary()));
+                        egui::ComboBox::from_id_salt("side_trig_mode")
+                            .selected_text(self.trigger_mode.name())
+                            .width(ui.available_width() - 10.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.trigger_mode, OscilloscopeTriggerMode::Auto, "Auto (Continuo)");
+                                ui.selectable_value(&mut self.trigger_mode, OscilloscopeTriggerMode::Normal, "Normal (Solo cruces)");
+                                ui.selectable_value(&mut self.trigger_mode, OscilloscopeTriggerMode::Single, "Single (Un disparo)");
+                            });
+
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Nivel de Tensión:").size(11.0).color(theme.text_secondary()));
+                        let range = if self.trigger_source == OscilloscopeTriggerSource::Envelope { 0.0..=1.5 } else { -1.0..=1.0 };
+                        ui.add(egui::Slider::new(&mut self.trigger_level, range));
+
+                        if self.trigger_mode == OscilloscopeTriggerMode::Single && !self.trigger_armed {
+                            ui.add_space(6.0);
+                            if ui.button(RichText::new("Re-armar Single").size(11.0).color(theme.accent_blue())).clicked() {
+                                self.trigger_armed = true;
+                                self.is_playing = true;
+                            }
+                        }
+                    }
+                }
+                SidePanelMenu::ScopeCursors => {
+                    ui.label(RichText::new("Modo de Cursores:").size(11.5).strong().color(Color32::from_rgb(234, 179, 8)));
+                    egui::ComboBox::from_id_salt("side_scope_cursors_mode")
+                        .selected_text(match self.cursor_mode {
+                            ScopeCursorMode::Off => "Apagados",
+                            ScopeCursorMode::TimeX => "X (Tiempo / Frecuencia)",
+                            ScopeCursorMode::VoltageY => "Y (Tensión / Amplitud)",
+                            ScopeCursorMode::BothXY => "XY (Ambos)",
+                        })
+                        .width(ui.available_width() - 10.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.cursor_mode, ScopeCursorMode::Off, "Apagados");
+                            ui.selectable_value(&mut self.cursor_mode, ScopeCursorMode::TimeX, "X (Tiempo / Frecuencia)");
+                            ui.selectable_value(&mut self.cursor_mode, ScopeCursorMode::VoltageY, "Y (Tensión / Amplitud)");
+                            ui.selectable_value(&mut self.cursor_mode, ScopeCursorMode::BothXY, "XY (Ambos)");
+                        });
+
+                    if self.cursor_mode == ScopeCursorMode::TimeX || self.cursor_mode == ScopeCursorMode::BothXY {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("Cursores Horizontales X:").size(11.0).color(theme.text_secondary()));
+                        ui.add(egui::Slider::new(&mut self.cursor_x1, 0.0..=1.0).text("X1"));
+                        ui.add(egui::Slider::new(&mut self.cursor_x2, 0.0..=1.0).text("X2"));
+                    }
+
+                    if self.cursor_mode == ScopeCursorMode::VoltageY || self.cursor_mode == ScopeCursorMode::BothXY {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("Cursores Verticales Y:").size(11.0).color(theme.text_secondary()));
+                        ui.add(egui::Slider::new(&mut self.cursor_y1, -1.2..=1.2).text("Y1"));
+                        ui.add(egui::Slider::new(&mut self.cursor_y2, -1.2..=1.2).text("Y2"));
+                    }
+                }
+                SidePanelMenu::ConstellationSettings => {
+                    ui.checkbox(&mut self.constellation_vsa_mode, RichText::new("Modo Símbolos (VSA)").size(11.5).strong().color(theme.accent_blue()));
+                    if self.constellation_vsa_mode {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Muestras por Símbolo (SPS):").size(11.0).color(theme.text_secondary()));
+                        ui.add(egui::DragValue::new(&mut self.constellation_sps).range(1..=256));
+
+                        ui.checkbox(&mut self.constellation_oqpsk_deoffset, RichText::new("Compensación OQPSK").size(11.0));
+
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Fase de Muestreo de Ojo:").size(11.0).color(theme.text_secondary()));
+                        let max_sp = self.constellation_sps.saturating_sub(1);
+                        ui.add(egui::Slider::new(&mut self.constellation_timing_phase, 0..=max_sp));
+
+                        if ui.button(RichText::new("Auto-Fase Ojo").size(11.0)).clicked() {
+                            let delay = if self.constellation_oqpsk_deoffset && self.constellation_sps >= 2 { self.constellation_sps / 2 } else { 0 };
+                            let aligned_start = (self.sample_cursor / self.constellation_sps.max(1)) * self.constellation_sps.max(1);
+                            self.constellation_timing_phase = find_best_eye_phase(samples, aligned_start, self.constellation_sps.max(1), delay);
+                        }
+
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Fase de Portadora θ:").size(11.0).color(theme.text_secondary()));
+                        ui.add(egui::Slider::new(&mut self.constellation_carrier_phase_deg, 0.0..=360.0).suffix("°"));
+                    }
+
+                    ui.add_space(8.0);
+                    ui.checkbox(&mut self.show_constellation_circles, RichText::new("Círculos Unitarios").size(11.0));
+                    ui.checkbox(&mut self.show_constellation_grid, RichText::new("Cuadrícula Polar").size(11.0));
+
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Puntos en Pantalla:").size(11.0).color(theme.text_secondary()));
+                    ui.add(egui::Slider::new(&mut self.constellation_points, 256..=4096));
+                }
+                SidePanelMenu::WaterfallSettings => {
+                    ui.label(RichText::new("Resolución de Columnas:").size(11.5).strong().color(theme.accent_blue()));
+                    egui::ComboBox::from_id_salt("side_waterfall_res")
+                        .selected_text(match self.waterfall_resolution_mode {
+                            0 => "Baja (64 columnas)",
+                            1 => "Media (128 columnas)",
+                            2 => "Alta (256 columnas)",
+                            3 => "Ultra (512 columnas)",
+                            _ => "Nativa (FFT completa)",
+                        })
+                        .width(ui.available_width() - 10.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.waterfall_resolution_mode, 0, "Baja (64 columnas)");
+                            ui.selectable_value(&mut self.waterfall_resolution_mode, 1, "Media (128 columnas)");
+                            ui.selectable_value(&mut self.waterfall_resolution_mode, 2, "Alta (256 columnas)");
+                            ui.selectable_value(&mut self.waterfall_resolution_mode, 3, "Ultra (512 columnas)");
+                            ui.selectable_value(&mut self.waterfall_resolution_mode, 4, "Nativa (FFT completa)");
+                        });
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Límites de Color (dB):").size(11.0).color(theme.text_secondary()));
+                    ui.add(egui::Slider::new(&mut self.db_min, -140.0..=-30.0).suffix(" dB Mín"));
+                    ui.add(egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB Máx"));
+                }
+                SidePanelMenu::SignalInfoTelemetry => {
+                    ui.label(RichText::new("Ficha Técnica de Emisión:").size(12.0).strong().color(theme.accent_blue()));
+                    ui.add_space(6.0);
+
+                    if center_freq_hz > 0.0 {
+                        ui.label(RichText::new(format!("Portadora RF: {:.3} MHz", center_freq_hz / 1e6)).size(11.5));
+                    } else {
+                        ui.label(RichText::new("Banda Base Complex I/Q (0 Hz)").size(11.5));
+                    }
+                    ui.label(RichText::new(format!("Sample Rate: {} Sps", sample_rate)).size(11.5));
+                    ui.label(RichText::new(format!("Ancho de Banda: {} kHz", sample_rate / 1000)).size(11.5));
+                    ui.label(RichText::new(format!("Buffer Total: {} muestras", samples.len())).size(11.5));
+
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(8.0);
+
+                    ui.label(RichText::new("Telemetría en Vivo:").size(12.0).strong().color(theme.accent_blue()));
+
+                    let n_calc = samples.len().min(4096);
+                    if n_calc > 0 {
+                        let mut sum_sq = 0.0f32;
+                        let mut peak_sq = 0.0f32;
+                        for &(i, q) in &samples[..n_calc] {
+                            let pwr = i * i + q * q;
+                            sum_sq += pwr;
+                            if pwr > peak_sq { peak_sq = pwr; }
+                        }
+                        let rms_pwr = sum_sq / n_calc as f32;
+                        let peak_db = 10.0 * (peak_sq + 1e-12).log10();
+                        let rms_db = 10.0 * (rms_pwr + 1e-12).log10();
+                        let papr_db = (peak_db - rms_db).max(0.0);
+
+                        ui.label(RichText::new(format!("Pico: {:.2} dBFS", peak_db)).size(11.5).color(theme.accent_blue()));
+                        ui.label(RichText::new(format!("RMS: {:.2} dBFS", rms_db)).size(11.5));
+                        ui.label(RichText::new(format!("PAPR: {:.2} dB", papr_db)).size(11.5).color(Color32::from_rgb(234, 179, 8)));
+                    }
+                }
+            }
         });
     }
 
@@ -771,7 +1354,7 @@ impl VirtualSinkModal {
                     .on_hover_text("Muestra u oculta la tabla de mediciones de todos los marcadores activos");
             });
 
-            // Tabla de lectura de marcadores activos (Marker Table)
+            // Tabla de lectura estructurada de marcadores de laboratorio (Marker Table)
             let active_count = self.spectrum_markers.iter().filter(|m| m.enabled).count();
             if self.show_marker_table && active_count > 0 {
                 let db_vals = self.compute_current_fft(samples);
@@ -797,49 +1380,91 @@ impl VirtualSinkModal {
                     Color32::from_rgb(236, 72, 153),
                 ];
 
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(12.0, 2.0);
-                    for (i, m) in self.spectrum_markers.iter().enumerate() {
-                        if !m.enabled { continue; }
-                        let t = ((m.freq_hz - start_freq_hz) / span_hz).clamp(0.0, 1.0);
-                        let b = if n > 1 { ((t * (n - 1) as f64).round() as usize).min(n - 1) } else { 0 };
-                        let pwr = if n > 1 { db_vals[b] } else { -100.0 };
+                Frame::new()
+                    .fill(if *theme == AppTheme::Dark { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+                    .stroke(Stroke::new(1.0, theme.card_border()))
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::symmetric(8, 6))
+                    .show(ui, |ui| {
+                        egui::Grid::new("spectrum_marker_table_grid")
+                            .num_columns(6)
+                            .spacing([14.0, 4.0])
+                            .striped(true)
+                            .show(ui, |ui| {
+                                // Encabezados de tabla estructurada estilo laboratorio
+                                ui.label(RichText::new("Marcador").strong().size(11.0).color(theme.text_secondary()));
+                                ui.label(RichText::new("Tipo").strong().size(11.0).color(theme.text_secondary()));
+                                ui.label(RichText::new("Frecuencia").strong().size(11.0).color(theme.text_secondary()));
+                                ui.label(RichText::new("Potencia").strong().size(11.0).color(theme.text_secondary()));
+                                ui.label(RichText::new("Δ Frecuencia").strong().size(11.0).color(theme.text_secondary()));
+                                ui.label(RichText::new("Δ Potencia").strong().size(11.0).color(theme.text_secondary()));
+                                ui.end_row();
 
-                        let freq_str = if center_freq_hz > 0.0 {
-                            format!("{:.4} MHz", m.freq_hz / 1e6)
-                        } else {
-                            format!("{:+.1} kHz", m.freq_hz / 1e3)
-                        };
+                                for (i, m) in self.spectrum_markers.iter().enumerate() {
+                                    if !m.enabled { continue; }
+                                    let t = ((m.freq_hz - start_freq_hz) / span_hz).clamp(0.0, 1.0);
+                                    let b = if n > 1 { ((t * (n - 1) as f64).round() as usize).min(n - 1) } else { 0 };
+                                    let pwr = if n > 1 { db_vals[b] } else { -100.0 };
 
-                        let delta_str = if i > 0 && self.spectrum_markers[0].enabled {
-                            format!(" | ΔM1: {:+.1} kHz, {:+.1} dB", (m.freq_hz - ref_freq) / 1e3, pwr - ref_pwr)
-                        } else {
-                            String::new()
-                        };
+                                    let freq_str = if center_freq_hz > 0.0 {
+                                        format!("{:.4} MHz", m.freq_hz / 1e6)
+                                    } else {
+                                        format!("{:+.2} kHz", m.freq_hz / 1e3)
+                                    };
 
-                        let col = marker_colors[i];
-                        ui.label(
-                            RichText::new(format!("M{}: {} ({:+.1} dBFS){}", i + 1, freq_str, pwr, delta_str))
-                                .monospace()
-                                .size(10.5)
-                                .color(col),
-                        );
-                    }
-                });
+                                    let (delta_f_str, delta_pwr_str) = if i > 0 && self.spectrum_markers[0].enabled {
+                                        (
+                                            format!("{:+.2} kHz", (m.freq_hz - ref_freq) / 1e3),
+                                            format!("{:+.2} dB", pwr - ref_pwr),
+                                        )
+                                    } else if i == 0 {
+                                        ("Ref (M1)".to_string(), "0.0 dB".to_string())
+                                    } else {
+                                        ("-".to_string(), "-".to_string())
+                                    };
+
+                                    let col = marker_colors[i];
+                                    ui.label(RichText::new(format!("M{}", i + 1)).strong().size(11.0).color(col));
+                                    ui.label(RichText::new(match m.mode {
+                                        SpectrumMarkerMode::Normal => "Normal",
+                                        SpectrumMarkerMode::Delta => "Delta M1",
+                                    }).size(11.0).color(theme.text_secondary()));
+                                    ui.label(RichText::new(freq_str).monospace().size(11.0).color(col));
+                                    ui.label(RichText::new(format!("{:+.1} dBFS", pwr)).monospace().size(11.0).color(theme.text_primary()));
+                                    ui.label(RichText::new(delta_f_str).monospace().size(11.0).color(theme.text_secondary()));
+                                    ui.label(RichText::new(delta_pwr_str).monospace().size(11.0).color(theme.text_secondary()));
+                                    ui.end_row();
+                                }
+                            });
+                    });
             }
         });
     }
 
-    /// Sub-barra contextual del osciloscopio con controles profesionales de Trigger, Cursores y escala
-    fn render_oscilloscope_subbar(&mut self, ui: &mut Ui, theme: &AppTheme) {
+    /// Sub-barra contextual del osciloscopio con controles profesionales de Autoset, Trigger, Cursores y escala
+    fn render_oscilloscope_subbar(&mut self, ui: &mut Ui, theme: &AppTheme, samples: &[(f32, f32)], sample_rate: u32) {
         let _avail_w = ui.available_width();
 
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
 
-            // Fila 1: Canales visibles, Escala Vertical (Ganancia) y Tamaño de Ventana
+            // Fila 1: Botón Autoset, Canales visibles, Escala Vertical (Ganancia) y Tamaño de Ventana
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 3.0);
+
+                let autoset_btn = egui::Button::new(
+                    RichText::new(format!("{} Autoset", icons::ICON_AUTO_AWESOME.codepoint))
+                        .strong()
+                        .size(11.5)
+                        .color(Color32::WHITE),
+                )
+                .fill(theme.accent_blue())
+                .corner_radius(6.0);
+
+                if ui.add(autoset_btn).on_hover_text("Calcula automáticamente la escala V/div, base de tiempo t/div y nivel de trigger óptimo").clicked() {
+                    self.auto_set_scope(samples, sample_rate);
+                }
+
                 ui.checkbox(&mut self.show_i, RichText::new("I(t) Fase").size(11.0).color(Color32::from_rgb(59, 130, 246)));
                 ui.checkbox(&mut self.show_q, RichText::new("Q(t) Cuad.").size(11.0).color(Color32::from_rgb(16, 185, 129)));
                 ui.checkbox(&mut self.show_envelope, RichText::new("|IQ| Env.").size(11.0).color(Color32::from_rgb(245, 158, 11)));
@@ -971,6 +1596,54 @@ impl VirtualSinkModal {
                     });
                 }
             });
+
+            // Panel de mediciones numéricas de cursores fuera del lienzo
+            if self.cursor_mode != ScopeCursorMode::Off {
+                let n = self.time_window_samples.max(64);
+                let eff_rate = sample_rate.max(1) as f32;
+                let total_window_secs = n as f32 / eff_rate;
+
+                Frame::new()
+                    .fill(if *theme == AppTheme::Dark { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+                    .stroke(Stroke::new(1.0, theme.card_border()))
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(12.0, 2.0);
+
+                            if self.cursor_mode == ScopeCursorMode::TimeX || self.cursor_mode == ScopeCursorMode::BothXY {
+                                let t1_secs = self.cursor_x1 * total_window_secs;
+                                let t2_secs = self.cursor_x2 * total_window_secs;
+                                let dt_secs = (t2_secs - t1_secs).abs();
+                                let freq_eq = if dt_secs > 1e-9 { 1.0 / dt_secs } else { 0.0 };
+
+                                let dt_str = if dt_secs >= 1.0 {
+                                    format!("{:.2} s", dt_secs)
+                                } else if dt_secs >= 1e-3 {
+                                    format!("{:.2} ms", dt_secs * 1e3)
+                                } else {
+                                    format!("{:.2} µs", dt_secs * 1e6)
+                                };
+
+                                let f_str = if freq_eq >= 1e6 {
+                                    format!("{:.3} MHz", freq_eq / 1e6)
+                                } else if freq_eq >= 1e3 {
+                                    format!("{:.2} kHz", freq_eq / 1e3)
+                                } else {
+                                    format!("{:.1} Hz", freq_eq)
+                                };
+
+                                ui.label(RichText::new(format!("X1: {:.2} ms | X2: {:.2} ms | Δt: {} | 1/Δt (frec): {}", t1_secs * 1e3, t2_secs * 1e3, dt_str, f_str)).monospace().size(11.0).color(Color32::from_rgb(234, 179, 8)));
+                            }
+
+                            if self.cursor_mode == ScopeCursorMode::VoltageY || self.cursor_mode == ScopeCursorMode::BothXY {
+                                let dv = (self.cursor_y2 - self.cursor_y1).abs() / self.scope_scale_v;
+                                ui.label(RichText::new(format!("Y1: {:+.2} | Y2: {:+.2} | ΔV: {:.2} Vpp", self.cursor_y1 / self.scope_scale_v, self.cursor_y2 / self.scope_scale_v, dv)).monospace().size(11.0).color(Color32::from_rgb(168, 85, 247)));
+                            }
+                        });
+                    });
+            }
         });
     }
 
@@ -1608,7 +2281,7 @@ impl VirtualSinkModal {
         let db_vals = self.compute_current_fft(samples);
         let n = db_vals.len();
 
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
 
         // Fondo oscuro de cuadrícula
@@ -1620,6 +2293,24 @@ impl VirtualSinkModal {
             Pos2::new(rect.min.x + margin_l, rect.min.y + 10.0),
             Pos2::new(rect.max.x - 10.0, rect.max.y - margin_b),
         );
+
+        let span_hz = sample_rate as f64;
+        let start_freq_hz = if center_freq_hz > 0.0 { center_freq_hz - span_hz / 2.0 } else { -span_hz / 2.0 };
+
+        // Arrastre interactivo de marcadores directamente sobre el lienzo
+        if resp.dragged() || resp.clicked() {
+            if let Some(pos) = resp.interact_pointer_pos() {
+                if plot_rect.contains(pos) && plot_rect.width() > 10.0 {
+                    let tx = ((pos.x - plot_rect.min.x) / plot_rect.width()).clamp(0.0, 1.0) as f64;
+                    let freq_at_pointer = start_freq_hz + tx * span_hz;
+
+                    // Si hay un marcador activo seleccionado, arrastrarlo a la frecuencia señalada
+                    let cur_idx = self.active_marker_idx.min(5);
+                    self.spectrum_markers[cur_idx].enabled = true;
+                    self.spectrum_markers[cur_idx].freq_hz = freq_at_pointer;
+                }
+            }
+        }
 
         let grid_col = if *theme == AppTheme::Dark { Color32::from_rgb(30, 40, 55) } else { Color32::from_rgb(225, 232, 240) };
         let text_col = theme.text_secondary();
@@ -2020,33 +2711,7 @@ impl VirtualSinkModal {
 
             painter.line_segment([Pos2::new(cx1, plot_rect.min.y), Pos2::new(cx1, plot_rect.max.y)], Stroke::new(1.2, cursor_col_x));
             painter.line_segment([Pos2::new(cx2, plot_rect.min.y), Pos2::new(cx2, plot_rect.max.y)], Stroke::new(1.2, cursor_col_x));
-
-            let t1_secs = self.cursor_x1 * total_window_secs;
-            let t2_secs = self.cursor_x2 * total_window_secs;
-            let dt_secs = (t2_secs - t1_secs).abs();
-            let freq_eq = if dt_secs > 1e-9 { 1.0 / dt_secs } else { 0.0 };
-
-            let dt_str = if dt_secs >= 1.0 {
-                format!("{:.2} s", dt_secs)
-            } else if dt_secs >= 1e-3 {
-                format!("{:.2} ms", dt_secs * 1e3)
-            } else {
-                format!("{:.2} µs", dt_secs * 1e6)
-            };
-
-            let f_str = if freq_eq >= 1e6 {
-                format!("{:.3} MHz", freq_eq / 1e6)
-            } else if freq_eq >= 1e3 {
-                format!("{:.2} kHz", freq_eq / 1e3)
-            } else {
-                format!("{:.1} Hz", freq_eq)
-            };
-
-            // Badge de lectura en esquina superior izquierda
-            let badge_cur_text = format!("X1: {:.2}ms | X2: {:.2}ms | Δt: {} | 1/Δt: {}", t1_secs * 1e3, t2_secs * 1e3, dt_str, f_str);
-            let b_pos = Pos2::new(plot_rect.min.x + 8.0, plot_rect.min.y + 10.0);
-            painter.rect_filled(Rect::from_min_size(b_pos, Vec2::new(badge_cur_text.len() as f32 * 6.5 + 12.0, 18.0)), 3.0, Color32::from_black_alpha(200));
-            painter.text(b_pos + Vec2::new(6.0, 9.0), egui::Align2::LEFT_CENTER, badge_cur_text, egui::FontId::monospace(10.0), cursor_col_x);
+            // Los valores numéricos detallados de cursores se leen en el panel de mediciones fuera del lienzo para no tapar la traza
         }
 
         if self.cursor_mode == ScopeCursorMode::VoltageY || self.cursor_mode == ScopeCursorMode::BothXY {
@@ -2058,12 +2723,7 @@ impl VirtualSinkModal {
 
             painter.line_segment([Pos2::new(plot_rect.min.x, cy1), Pos2::new(plot_rect.max.x, cy1)], Stroke::new(1.2, cursor_col_y));
             painter.line_segment([Pos2::new(plot_rect.min.x, cy2), Pos2::new(plot_rect.max.x, cy2)], Stroke::new(1.2, cursor_col_y));
-
-            let dv = (self.cursor_y2 - self.cursor_y1).abs() / self.scope_scale_v;
-            let badge_y_text = format!("Y1: {:+.2} | Y2: {:+.2} | ΔV: {:.2} Vpp", self.cursor_y1 / self.scope_scale_v, self.cursor_y2 / self.scope_scale_v, dv);
-            let y_badge_pos = Pos2::new(plot_rect.min.x + 8.0, plot_rect.min.y + 32.0);
-            painter.rect_filled(Rect::from_min_size(y_badge_pos, Vec2::new(badge_y_text.len() as f32 * 6.5 + 12.0, 18.0)), 3.0, Color32::from_black_alpha(200));
-            painter.text(y_badge_pos + Vec2::new(6.0, 9.0), egui::Align2::LEFT_CENTER, badge_y_text, egui::FontId::monospace(10.0), cursor_col_y);
+            // Los valores numéricos detallados de cursores se leen en el panel de mediciones fuera del lienzo para no tapar la traza
         }
 
         // Línea horizontal indicadora del nivel de Trigger (amarillo punteado)
@@ -2576,38 +3236,50 @@ impl VirtualSinkModal {
             ui.columns(num_cols, |cols| {
                 // Tarjeta 1: Potencias RF
                 Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(12.0).show(&mut cols[0], |ui| {
-                    ui.label(RichText::new("Potencia RF").strong().color(theme.text_primary()));
+                    ui.label(RichText::new("Potencia RF").strong().color(theme.text_primary()))
+                        .on_hover_text("Mediciones de potencia en dBFS (decibeles relativos al fondo de escala del conversor DAC/ADC). 0 dBFS representa la máxima amplitud sin saturación.");
                     ui.add_space(6.0);
-                    ui.label(RichText::new(format!("Potencia Pico: {:.2} dBFS", peak_db)).size(13.0).color(theme.accent_blue()));
-                    ui.label(RichText::new(format!("Potencia RMS: {:.2} dBFS", rms_db)).size(13.0));
-                    ui.label(RichText::new(format!("PAPR / Cresta: {:.2} dB", papr_db)).size(13.0).color(Color32::from_rgb(234, 179, 8)));
+                    ui.label(RichText::new(format!("Potencia Pico: {:.2} dBFS", peak_db)).size(13.0).color(theme.accent_blue()))
+                        .on_hover_text("Nivel de amplitud máxima instantánea alcanzada en el buffer. Valores > 0 dBFS causan distorsión por recorte digital (clipping).");
+                    ui.label(RichText::new(format!("Potencia RMS: {:.2} dBFS", rms_db)).size(13.0))
+                        .on_hover_text("Potencia media cuadrática (Root Mean Square). Representa la energía real promedio transmitida.");
+                    ui.label(RichText::new(format!("PAPR / Cresta: {:.2} dB", papr_db)).size(13.0).color(Color32::from_rgb(234, 179, 8)))
+                        .on_hover_text("Relación entre potencia pico y potencia promedio (Peak-to-Average Power Ratio). Valores altos requieren amplificadores de potencia (PA) con mayor linealidad.");
                 });
 
                 // Tarjeta 2: Calidad Digital / RF según tipo de señal
                 if num_cols > 1 {
                     Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(12.0).show(&mut cols[1], |ui| {
                         if self.constellation_vsa_mode && sps >= 1 {
-                            ui.label(RichText::new("Calidad Digital (VSA)").strong().color(theme.text_primary()));
+                            ui.label(RichText::new("Calidad Digital (VSA)").strong().color(theme.text_primary()))
+                                .on_hover_text("Diagnóstico de modulación digital vectorial: evalúa la desviación entre los símbolos recibidos y los puntos ideales del diagrama de constelación.");
                             ui.add_space(6.0);
                             let snr_txt = if is_clean_channel {
                                 format!("SNR Estimada: > {:.0} dB (Ideal)", estimated_snr_db)
                             } else {
                                 format!("SNR Estimada: {:.1} dB", estimated_snr_db)
                             };
-                            ui.label(RichText::new(snr_txt).size(13.0).color(Color32::from_rgb(34, 197, 94)));
-                            ui.label(RichText::new(format!("EVM RMS: {:.2} %", evm_rms_pct)).size(13.0).color(if evm_rms_pct < 15.0 { Color32::from_rgb(34, 197, 94) } else { Color32::from_rgb(234, 179, 8) }));
-                            ui.label(RichText::new(format!("MER: {:.1} dB", mer_db)).size(13.0));
+                            ui.label(RichText::new(snr_txt).size(13.0).color(Color32::from_rgb(34, 197, 94)))
+                                .on_hover_text("Relación señal a ruido estimada. Valores > 25 dB aseguran decodificación sin errores (BER ~ 0).");
+                            ui.label(RichText::new(format!("EVM RMS: {:.2} %", evm_rms_pct)).size(13.0).color(if evm_rms_pct < 15.0 { Color32::from_rgb(34, 197, 94) } else { Color32::from_rgb(234, 179, 8) }))
+                                .on_hover_text("Error Vector Magnitude RMS: dispersión geométrica de los símbolos. Estándares IEEE/3GPP exigen EVM < 12.5% para QPSK y < 5.6% para 64-QAM.");
+                            ui.label(RichText::new(format!("MER: {:.1} dB", mer_db)).size(13.0))
+                                .on_hover_text("Modulation Error Ratio: equivalente de SNR medido en el dominio de símbolos. Relaciona la potencia de la constelación con la potencia del vector de error.");
                         } else {
-                            ui.label(RichText::new("Calidad de Señal RF").strong().color(theme.text_primary()));
+                            ui.label(RichText::new("Calidad de Señal RF").strong().color(theme.text_primary()))
+                                .on_hover_text("Parámetros de pureza y ancho de banda espectral para modulaciones analógicas y continuas.");
                             ui.add_space(6.0);
                             let snr_txt = if is_clean_channel {
                                 format!("SNR Espectral: > {:.0} dB (Ideal)", estimated_snr_db)
                             } else {
                                 format!("SNR Espectral: {:.1} dB", estimated_snr_db)
                             };
-                            ui.label(RichText::new(snr_txt).size(13.0).color(Color32::from_rgb(34, 197, 94)));
-                            ui.label(RichText::new(format!("Ancho Banda: {:.1} kHz", obw_khz)).size(13.0));
-                            ui.label(RichText::new(format!("SFDR (Dinámica): {:.1} dB", sfdr_db)).size(13.0).color(theme.accent_blue()));
+                            ui.label(RichText::new(snr_txt).size(13.0).color(Color32::from_rgb(34, 197, 94)))
+                                .on_hover_text("Relación señal a ruido obtenida integrando la densidad de potencia sobre el piso de ruido térmico.");
+                            ui.label(RichText::new(format!("Ancho Banda: {:.1} kHz", obw_khz)).size(13.0))
+                                .on_hover_text("Occupied Bandwidth (OBW): ancho de banda que contiene el 99% de la potencia total de la emisión, de acuerdo a normas UIT-R.");
+                            ui.label(RichText::new(format!("SFDR (Dinámica): {:.1} dB", sfdr_db)).size(13.0).color(theme.accent_blue()))
+                                .on_hover_text("Spurious-Free Dynamic Range: margen dinámico entre la portadora fundamental y el espurio o armónico más desfavorable.");
                         }
                     });
                 }
@@ -2615,26 +3287,35 @@ impl VirtualSinkModal {
                 // Tarjeta 3: Balance I/Q y DC Offset
                 if num_cols > 2 {
                     Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(12.0).show(&mut cols[2], |ui| {
-                        ui.label(RichText::new("Balance y Offset DC").strong().color(theme.text_primary()));
+                        ui.label(RichText::new("Balance y Offset DC").strong().color(theme.text_primary()))
+                            .on_hover_text("Simetría del modulador en cuadratura. Desbalances generan imágenes espejo no deseadas (Image Rejection) y fugas del oscilador local (LO Leakage).");
                         ui.add_space(6.0);
-                        ui.label(RichText::new(format!("DC Offset: I={:+.3}, Q={:+.3}", dc_i_mean, dc_q_mean)).size(12.5));
-                        ui.label(RichText::new(format!("Desbalance G: {:+.2} dB", gain_imbalance_db)).size(12.5));
-                        ui.label(RichText::new(format!("Error Fase: {:+.2}°", phase_imbalance_deg)).size(12.5));
+                        ui.label(RichText::new(format!("DC Offset: I={:+.3}, Q={:+.3}", dc_i_mean, dc_q_mean)).size(12.5))
+                            .on_hover_text("Nivel de continua en las ramas I y Q. Un offset DC distinto de cero produce una espuria en la frecuencia portadora central (0 Hz en banda base).");
+                        ui.label(RichText::new(format!("Desbalance G: {:+.2} dB", gain_imbalance_db)).size(12.5))
+                            .on_hover_text("Diferencia de ganancia entre los canales I y Q. Lo ideal es 0.00 dB; desviaciones deforman la constelación haciéndola elíptica.");
+                        ui.label(RichText::new(format!("Error Fase: {:+.2}°", phase_imbalance_deg)).size(12.5))
+                            .on_hover_text("Desviación de ortogonalidad (90°) entre los osciladores de fase y cuadratura. Lo ideal es 0.00°; desviaciones rotan y distorsionan los cuadrantes.");
                     });
                 }
 
                 // Tarjeta 4: Configuración RF
                 if num_cols > 3 {
                     Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(8.0).inner_margin(12.0).show(&mut cols[3], |ui| {
-                        ui.label(RichText::new("Parámetros de RF").strong().color(theme.text_primary()));
+                        ui.label(RichText::new("Parámetros de RF").strong().color(theme.text_primary()))
+                            .on_hover_text("Propiedades globales de sintonía y digitalización de la señal en memoria.");
                         ui.add_space(6.0);
                         if center_freq_hz > 0.0 {
-                            ui.label(RichText::new(format!("Frecuencia: {:.3} MHz", center_freq_hz / 1e6)).size(13.0).color(theme.accent_blue()));
+                            ui.label(RichText::new(format!("Frecuencia: {:.3} MHz", center_freq_hz / 1e6)).size(13.0).color(theme.accent_blue()))
+                                .on_hover_text("Frecuencia portadora de radiofrecuencia (RF) a la que se emite la señal hacia el hardware SDR.");
                         } else {
-                            ui.label(RichText::new("Frecuencia: 0 Hz (Baseband)").size(13.0));
+                            ui.label(RichText::new("Frecuencia: 0 Hz (Baseband)").size(13.0))
+                                .on_hover_text("Señal generada en banda base compleja I/Q alrededor de 0 Hz.");
                         }
-                        ui.label(RichText::new(format!("Sample Rate: {} Sps", sample_rate)).size(13.0));
-                        ui.label(RichText::new(format!("Ancho Banda: {} kHz", sample_rate / 1000)).size(13.0));
+                        ui.label(RichText::new(format!("Sample Rate: {} Sps", sample_rate)).size(13.0))
+                            .on_hover_text("Tasa de muestreo (muestras complejas por segundo). Define el ancho de banda analizable de Nyquist (Fs).");
+                        ui.label(RichText::new(format!("Ancho Banda: {} kHz", sample_rate / 1000)).size(13.0))
+                            .on_hover_text("Ancho de banda total disponible en el espectro digital (-Fs/2 a +Fs/2).");
                     });
                 }
             });
