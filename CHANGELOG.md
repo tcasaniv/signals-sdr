@@ -11,6 +11,17 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ### Añadido (Features)
 - **Suite de Instrumentación de Laboratorio y Panel Flexible de Control**:
+  - **Ejecución Asíncrona de Pipelines Didácticos ("Ejecutar Todo el Pipeline en un Clic")**:
+    - Se trasladó el procesamiento intensivo de señales (compresión MCU, multiplexado CCSDS, FEC Reed-Solomon/Convolucional, modulación OQPSK y síntesis SSTV/FM) a hilos de cómputo en segundo plano (`std::thread::spawn`), manteniendo la UI a 60 FPS sin bloqueos ni cartel de *"Signals SDR (No responde)"*, acompañado de indicadores visuales animados de carga (`ui.spinner()`).
+  - **Panel de Ajustes con Scroll Vertical y Ficha Técnica Adaptativa**:
+    - Integración de `egui::ScrollArea::vertical()` en el panel drawer lateral para evitar recortes de submenús en viewports de altura reducida.
+    - La vista de *Ficha Técnica y Telemetría* se diseñó con tarjetas elásticas auto-adaptables (4 columnas en monitores amplios, 2 columnas en medianas y 1 columna en pantallas móviles compactas), garantizando que ningún parámetro de potencia, calidad, balance ni modulación se corte o desaparezca.
+  - **Controles Avanzados de Espectro y FFT**:
+    - **Control de Span y Desplazamiento de Frecuencia**: Selector de Span Ratio (5% a 100%) con desplazamiento de frecuencia central interactivo para zoom horizontal de alta resolución.
+    - **Ventanas Matemáticas FFT**: Soporte para ventanado *Hann*, *Hamming*, *Blackman-Harris*, *Blackman*, *Flat-Top* y *Rectangular*.
+    - **Conmutadores de Cuadrícula**: Toggles independientes para grilla en Espectro RF y Osciloscopio con colores de alto contraste ajustados a los estándares WCAG para tema claro y tema oscuro.
+  - **Exportación PNG Consciente del Tema**:
+    - Las capturas guardadas en PNG ahora respetan fielmente el tema visual activo del usuario (fondo técnico blanco limpio con cuadrícula gris clara para Tema Claro, y fondo técnico oscuro para Tema Oscuro).
   - **Lienzo al 100% y Purificación de Instrumentos Visuales**:
     - Eliminadas las barras de opciones horizontales amontonadas sobre las gráficas. El lienzo de la traza ocupa el 100% del ancho y aprovecha de forma óptima el espacio vertical.
     - Cuatro instrumentos visuales puros: *Espectro RF (FFT)*, *Cascada (Waterfall)*, *Dominio del Tiempo* y *Constelación I/Q*. La ficha técnica y telemetría de señal fue reubicada dentro del panel lateral de ajustes.
