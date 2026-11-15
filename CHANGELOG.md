@@ -10,15 +10,21 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ## [0.5.0] - 2026-11-14
 
 ### Añadido (Features)
-- **Instrumentación de Laboratorio y Analizador de Espectro de Banco de Pruebas**:
-  - **Fin del Recorte y Auto-Escala hasta +30 dBFS**: Ampliado el techo dinámico del espectro de $+10\text{ dBFS}$ a $+30\text{ dBFS}$ con botón **Auto-Escala dB** que ajusta automáticamente los límites para encuadrar la señal completa sin aplanar la cresta.
-  - **Banco de Múltiples Marcadores (0 a 6 Marcadores Dinámicos)**: Soporte de 0 a 6 marcadores independientes numerados $M_1 \dots M_6$ con punteros triangulares invertidos de alta visibilidad, función **Peak -> M** (*Peak Search*) y botón para apagar todos los marcadores y dejar la pantalla limpia.
-  - **Tabla de Marcadores de Laboratorio (Marker Table)**: Despliegue de mediciones en tiempo real indicando frecuencia absoluta, nivel en dBFS y cálculos diferenciales en modo Delta ($\Delta M_1$: desviación en kHz y diferencia de amplitud en dB).
-- **Osciloscopio Digital con Cursores de Tiempo y Tensión (Time & Voltage Cursors)**:
-  - **Cursores de Tiempo ($X_1, X_2$)**: Líneas verticales ajustables con lectura instantánea de instantes de tiempo, período entre cursores ($\Delta t$) y cálculo automático de la frecuencia equivalente ($f = 1/\Delta t$).
-  - **Cursores de Tensión / Nivel ($Y_1, Y_2$)**: Líneas horizontales de referencia con cálculo de amplitud pico a pico ($\Delta V$).
-  - **Sensibilidad Vertical (Volts/Div)**: Selector de ganancia vertical ($0.5\times, 1.0\times, 2.0\times, 5.0\times, 10.0\times$).
-- **Desacoplamiento Estricto y Defaults Contextuales Inteligentes**:
+- **Suite de Instrumentación de Laboratorio y Panel Flexible de Control**:
+  - **Panel Lateral Flexible Derecho con Navegación Vertical Jerárquica**:
+    - Inspirado en las arquitecturas modernas de interfaces de laboratorio (Keysight, Rohde & Schwarz, Tektronix). Elimina la dispersión y amontonamiento de controles horizontales sobre el lienzo.
+    - Menú vertical mobile-first con submenús contextuales: *Escala y Amplitud dB*, *Frecuencia y FFT*, *Marcadores de Espectro*, *Base de Tiempo & Canales*, *Disparo / Trigger*, *Cursores de Medición*, *Ajustes de Constelación*, *Ajustes de Cascada* y *Ficha Técnica & Telemetría*.
+    - Botón de retroceso vectorial (`draw_back_arrow`) y botón de cierre/ocultamiento rápido del panel lateral conmutador.
+  - **Marcadores de Espectro Interactivos Arrastrables y Tabla Estructurada**:
+    - Arrastre interactivo de marcadores ($M_1 \dots M_6$) directamente sobre el lienzo del espectro mediante el puntero del ratón (`Sense::click_and_drag()`).
+    - Tabla estructurada de mediciones de marcadores en cuadrícula (`egui::Grid`) indicando Marcador, Tipo (Normal/Delta), Frecuencia, Potencia dBFS, $\Delta f$ y $\Delta\text{dB}$ respecto a $M_1$.
+  - **Osciloscopio con Autoset Inteligente y Cursores Fuera del Lienzo**:
+    - Botón **Autoset** que calcula instantáneamente el voltaje pico a pico ($V_{pp}$), ajusta la sensibilidad vertical ($V/\text{div}$) para ocupar el ~75% de la escala sin recorte, detecta el periodo de la señal para configurar la ventana temporal a 3–5 ciclos y centra el umbral de disparo en el promedio DC.
+    - Las mediciones numéricas de los cursores ($X_1, X_2, \Delta t, 1/\Delta t = f$, $Y_1, Y_2, \Delta V$) se despliegan en un panel de lectura estructurado fuera del lienzo para mantener el área de traza completamente despejada.
+  - **Telemetría y Métricas Coherentes con Tooltips Didácticos Exhaustivos**:
+    - Cada tarjeta y parámetro de RF (Potencia Pico y RMS, PAPR / Factor de Cresta, Calidad VSA con EVM RMS y MER, Relación Señal a Ruido SNR, Ancho de Banda Ocupado OBW, Margen Dinámico SFDR, Desbalance de Amplitud/Fase I/Q y Offset DC) incorpora tooltips interactivos (`.on_hover_text`) detallando su significado físico, utilidad en radiocomunicaciones, fórmulas y valores de referencia ideales.
+  - **Escala de Espectro Extendida hasta +40 dBFS y sin Recortes Hardcodeados**:
+    - Techo dinámico ampliado hasta $+40\text{ dBFS}$ y piso hasta $-160\text{ dBFS}$ con cálculo de auto-escala que reserva automáticamente $+6\text{ dB}$ sobre el pico máximo y $-10\text{ dB}$ bajo el piso de ruido.
   - Eliminado el selector de tamaño FFT de la barra de reproducción global para evitar contaminación conceptual en el osciloscopio y la constelación. El control de FFT ahora reside exclusivamente en las sub-barras de Espectro y Cascada.
   - **Smart Defaults Contextuales**: Al abrir el instrumento, se configuran automáticamente los parámetros idóneos según la naturaleza de la señal: en modulaciones digitales activa VSA y Smart Sync con el SPS nativo; en analógicas inicia en envolvente continua; en archivos I/Q externos inicia en modo continuo con control de exploración libre.
 - **Suite de Modulaciones Digitales y Transmisión por Telegrafía (Nuevos Pipelines)**:
