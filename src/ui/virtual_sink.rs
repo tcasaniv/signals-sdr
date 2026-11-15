@@ -27,17 +27,15 @@ pub enum VirtualSinkTab {
     Waterfall,
     TimeDomain,
     Constellation,
-    Metrics,
 }
 
 impl VirtualSinkTab {
     pub fn name(&self) -> &'static str {
         match self {
-            Self::Spectrum => "Espectro RF (FFT)",
-            Self::Waterfall => "Cascada (Waterfall)",
+            Self::Spectrum => "Espectro RF",
+            Self::Waterfall => "Cascada",
             Self::TimeDomain => "Dominio del Tiempo",
             Self::Constellation => "Constelación I/Q",
-            Self::Metrics => "Métricas de Señal",
         }
     }
 
@@ -47,7 +45,6 @@ impl VirtualSinkTab {
             Self::Waterfall => icons::ICON_GRADIENT.codepoint,
             Self::TimeDomain => icons::ICON_SHOW_CHART.codepoint,
             Self::Constellation => icons::ICON_SCATTER_PLOT.codepoint,
-            Self::Metrics => icons::ICON_SPEED.codepoint,
         }
     }
 }
@@ -555,53 +552,58 @@ impl VirtualSinkModal {
     ) {
         let total_w = ui.available_width();
         let show_side_panel = self.side_panel_open;
-        let is_wide = total_w >= 780.0;
-        let side_panel_w = if is_wide { 280.0f32.min(total_w * 0.35) } else { total_w };
+        let is_wide = total_w >= 820.0;
+        let side_panel_w = 300.0f32.min(total_w * 0.40).max(260.0);
 
-        if is_wide && show_side_panel {
-            // Layout Desktop: Gráfico a la izquierda y Panel Lateral Flexible de Ajustes/Info a la derecha
-            ui.horizontal_top(|ui| {
-                let main_area_w = (total_w - side_panel_w - 12.0).max(320.0);
-                ui.allocate_ui_with_layout(
-                    Vec2::new(main_area_w, ui.available_height()),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        self.render_main_instrument_area(ui, theme, samples, sample_rate, center_freq_hz);
-                    },
-                );
+        if is_wide {
+            // Layout Escritorio: Canvas principal a la izquierda y Panel lateral flexible a la derecha
+            if show_side_panel {
+                ui.horizontal_top(|ui| {
+                    let main_area_w = (total_w - side_panel_w - 12.0).max(320.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(main_area_w, ui.available_height()),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            self.render_main_instrument_area(ui, theme, samples, sample_rate, center_freq_hz);
+                        },
+                    );
 
-                ui.add_space(8.0);
+                    ui.add_space(8.0);
 
-                // Panel Lateral Derecho de Ajustes y Telemetría
-                Frame::new()
-                    .fill(if *theme == AppTheme::Dark { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
-                    .stroke(Stroke::new(1.0, theme.card_border()))
-                    .corner_radius(8.0)
-                    .inner_margin(egui::Margin::symmetric(10, 8))
-                    .show(ui, |ui| {
-                        ui.set_width(side_panel_w);
-                        self.render_vertical_side_panel(ui, theme, samples, sample_rate, center_freq_hz);
-                    });
-            });
+                    // Panel lateral derecho vertical de menús y submenús
+                    Frame::new()
+                        .fill(if *theme == AppTheme::Dark { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
+                        .stroke(Stroke::new(1.0, theme.card_border()))
+                        .corner_radius(8.0)
+                        .inner_margin(egui::Margin::symmetric(10, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(side_panel_w);
+                            self.render_vertical_side_panel(ui, theme, samples, sample_rate, center_freq_hz);
+                        });
+                });
+            } else {
+                self.render_main_instrument_area(ui, theme, samples, sample_rate, center_freq_hz);
+            }
         } else {
-            // Layout Estándar / Móvil: Vista principal y Drawer overlay si está abierto
-            self.render_main_instrument_area(ui, theme, samples, sample_rate, center_freq_hz);
-
-            if show_side_panel && !is_wide {
-                ui.add_space(8.0);
+            // Layout Móvil / Pantallas estrechas (<820px):
+            // Si el panel de ajustes está abierto, se muestra como Drawer Overlay sobre el instrumento,
+            // con botón Atrás / Cerrar, sin romper el diseño ni colocarse debajo del gráfico.
+            if show_side_panel {
                 Frame::new()
                     .fill(if *theme == AppTheme::Dark { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
                     .stroke(Stroke::new(1.0, theme.accent_blue()))
                     .corner_radius(8.0)
-                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .inner_margin(egui::Margin::symmetric(12, 10))
                     .show(ui, |ui| {
                         self.render_vertical_side_panel(ui, theme, samples, sample_rate, center_freq_hz);
                     });
+            } else {
+                self.render_main_instrument_area(ui, theme, samples, sample_rate, center_freq_hz);
             }
         }
     }
 
-    /// Renderiza la zona principal de los instrumentos (pestañas, sub-barras, gráficos y barra de transporte)
+    /// Renderiza la zona principal de los instrumentos (pestañas, lienzo visual 100%, barra de telemetría y controles)
     fn render_main_instrument_area(
         &mut self,
         ui: &mut Ui,
@@ -611,14 +613,13 @@ impl VirtualSinkModal {
         center_freq_hz: f64,
     ) {
         ui.vertical(|ui| {
-            // 1. Barra superior: Pestañas de análisis
+            // 1. Barra superior: Pestañas de los 4 instrumentos visuales puros
             ui.horizontal_wrapped(|ui| {
                 let tabs = [
                     VirtualSinkTab::Spectrum,
                     VirtualSinkTab::Waterfall,
                     VirtualSinkTab::TimeDomain,
                     VirtualSinkTab::Constellation,
-                    VirtualSinkTab::Metrics,
                 ];
 
                 for tab in tabs {
@@ -649,140 +650,23 @@ impl VirtualSinkModal {
                 }
             });
 
-            ui.add_space(8.0);
+            ui.add_space(6.0);
 
-            // Sub-barra contextual de opciones según pestaña activa
-            let avail_w = ui.available_width();
-            match self.active_tab {
-                VirtualSinkTab::Spectrum => {
-                    self.render_spectrum_subbar(ui, theme, samples, sample_rate, center_freq_hz);
-                }
-                VirtualSinkTab::Waterfall => {
-                    if avail_w < 620.0 {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
-                                ui.label(RichText::new("Resolución:").size(11.0).color(theme.text_secondary()));
-                                egui::ComboBox::from_id_salt("sink_waterfall_res")
-                                    .selected_text(match self.waterfall_resolution_mode {
-                                        0 => "Baja (64)",
-                                        1 => "Media (128)",
-                                        2 => "Alta (256)",
-                                        3 => "Ultra (512)",
-                                        _ => "Nativa (FFT)",
-                                    })
-                                    .width(95.0)
-                                    .show_ui(ui, |ui| {
-                                        ui.selectable_value(&mut self.waterfall_resolution_mode, 0, "Baja (64 columnas)");
-                                        ui.selectable_value(&mut self.waterfall_resolution_mode, 1, "Media (128 columnas)");
-                                        ui.selectable_value(&mut self.waterfall_resolution_mode, 2, "Alta (256 columnas)");
-                                        ui.selectable_value(&mut self.waterfall_resolution_mode, 3, "Ultra (512 columnas)");
-                                        ui.selectable_value(&mut self.waterfall_resolution_mode, 4, "Nativa (FFT completa)");
-                                    });
-
-                                egui::ComboBox::from_id_salt("sink_waterfall_fft_size")
-                                    .selected_text(format!("FFT: {}", self.fft_size))
-                                    .width(76.0)
-                                    .show_ui(ui, |ui| {
-                                        ui.selectable_value(&mut self.fft_size, 512, "512 bins");
-                                        ui.selectable_value(&mut self.fft_size, 1024, "1024 bins");
-                                        ui.selectable_value(&mut self.fft_size, 2048, "2048 bins");
-                                        ui.selectable_value(&mut self.fft_size, 4096, "4096 bins");
-                                    });
-                            });
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(10.0, 0.0);
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                                    ui.label(RichText::new("dB Mín:").size(11.0).color(theme.text_secondary()));
-                                    ui.add_sized([60.0, 18.0], egui::Slider::new(&mut self.db_min, -140.0..=-30.0).suffix(" dB"));
-                                });
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                                    ui.label(RichText::new("dB Máx:").size(11.0).color(theme.text_secondary()));
-                                    ui.add_sized([60.0, 18.0], egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB"));
-                                });
-                            });
-                        });
-                    } else {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
-                            ui.label(RichText::new("Resolución:").size(11.5).color(theme.text_secondary()));
-                            egui::ComboBox::from_id_salt("sink_waterfall_res")
-                                .selected_text(match self.waterfall_resolution_mode {
-                                    0 => "Baja (64 columnas)",
-                                    1 => "Media (128 columnas)",
-                                    2 => "Alta (256 columnas)",
-                                    3 => "Ultra (512 columnas)",
-                                    _ => "Nativa (FFT completa)",
-                                })
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut self.waterfall_resolution_mode, 0, "Baja (64 columnas)");
-                                    ui.selectable_value(&mut self.waterfall_resolution_mode, 1, "Media (128 columnas)");
-                                    ui.selectable_value(&mut self.waterfall_resolution_mode, 2, "Alta (256 columnas)");
-                                    ui.selectable_value(&mut self.waterfall_resolution_mode, 3, "Ultra (512 columnas)");
-                                    ui.selectable_value(&mut self.waterfall_resolution_mode, 4, "Nativa (FFT completa)");
-                                });
-
-                            egui::ComboBox::from_id_salt("sink_waterfall_fft_size")
-                                .selected_text(format!("FFT: {}", self.fft_size))
-                                .width(82.0)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut self.fft_size, 512, "512 bins");
-                                    ui.selectable_value(&mut self.fft_size, 1024, "1024 bins");
-                                    ui.selectable_value(&mut self.fft_size, 2048, "2048 bins");
-                                    ui.selectable_value(&mut self.fft_size, 4096, "4096 bins");
-                                    ui.selectable_value(&mut self.fft_size, 8192, "8192 bins");
-                                });
-
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                                ui.label(RichText::new("dB Mín:").size(11.0).color(theme.text_secondary()));
-                                ui.add_sized([70.0, 18.0], egui::Slider::new(&mut self.db_min, -140.0..=-30.0).suffix(" dB"));
-                            });
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
-                                ui.label(RichText::new("dB Máx:").size(11.0).color(theme.text_secondary()));
-                                ui.add_sized([70.0, 18.0], egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB"));
-                            });
-                        });
-                    }
-                }
-                VirtualSinkTab::TimeDomain => {
-                    self.render_oscilloscope_subbar(ui, theme, samples, sample_rate);
-                }
-                VirtualSinkTab::Constellation => {
-                    self.render_constellation_subbar(ui, theme, samples);
-                }
-                VirtualSinkTab::Metrics => {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Cálculo en vivo de parámetros de RF y calidad de la señal modulada").size(11.5).color(theme.text_secondary()));
-                    });
-                }
-            }
-
-            ui.add_space(4.0);
-
-            // 2. Área principal de graficación con altura adaptativa según la pestaña y resolución
+            // 2. Área principal de graficación (100% de la pantalla para el instrumento sin barras intermedias)
             let avail_w = ui.available_width();
             let plot_h = match self.active_tab {
                 VirtualSinkTab::Constellation => {
                     if avail_w < 600.0 {
-                        // En móvil acotamos para mantener relación de aspecto y no desplazar la barra inferior
-                        (avail_w - 30.0).clamp(200.0, 280.0)
+                        (avail_w - 30.0).clamp(220.0, 320.0)
                     } else {
-                        (ui.available_height() - 160.0).clamp(280.0, 520.0)
+                        (ui.available_height() - 170.0).clamp(300.0, 560.0)
                     }
-                }
-                VirtualSinkTab::Metrics => {
-                    (ui.available_height() - 120.0).clamp(260.0, 520.0)
                 }
                 _ => {
                     if avail_w < 600.0 {
-                        (avail_w * 0.60).clamp(180.0, 260.0)
+                        (avail_w * 0.65).clamp(200.0, 320.0)
                     } else {
-                        (ui.available_height() - 160.0).clamp(260.0, 520.0)
+                        (ui.available_height() - 170.0).clamp(280.0, 560.0)
                     }
                 }
             };
@@ -806,17 +690,245 @@ impl VirtualSinkModal {
                         VirtualSinkTab::Constellation => {
                             self.render_constellation_view(ui, theme, samples, avail_size);
                         }
-                        VirtualSinkTab::Metrics => {
-                            self.render_metrics_view(ui, theme, samples, sample_rate, center_freq_hz);
-                        }
                     }
                 });
 
-            ui.add_space(8.0);
+            // 3. Tabla de Marcadores (si está activa y hay marcadores encendidos)
+            if self.active_tab == VirtualSinkTab::Spectrum && self.show_marker_table {
+                self.render_marker_table_outside(ui, theme, samples, sample_rate, center_freq_hz);
+            }
 
-            // 3. Barra inferior de control de reproducción y simulación en tiempo real
+            // 4. Panel de Cursores de Osciloscopio (si están activos)
+            if self.active_tab == VirtualSinkTab::TimeDomain && self.cursor_mode != ScopeCursorMode::Off {
+                self.render_scope_cursors_readout_outside(ui, theme, sample_rate);
+            }
+
+            ui.add_space(4.0);
+
+            // 5. Barra compacta de telemetría y mediciones en vivo (Live Measurement Bar)
+            self.render_live_measurement_bar(ui, theme, samples, sample_rate, center_freq_hz);
+
+            ui.add_space(4.0);
+
+            // 6. Barra inferior de control de transporte (Play/Pausa/Timeline/Velocidad/Captura)
             self.render_playback_controls(ui, theme, samples, sample_rate, center_freq_hz);
         });
+    }
+
+    /// Barra compacta de mediciones en vivo ubicada bajo el lienzo gráfico
+    fn render_live_measurement_bar(
+        &self,
+        ui: &mut Ui,
+        theme: &AppTheme,
+        samples: &[(f32, f32)],
+        sample_rate: u32,
+        center_freq_hz: f64,
+    ) {
+        let n_calc = samples.len().min(4096);
+        let mut sum_sq = 0.0f32;
+        let mut peak_sq = 0.0f32;
+        for &(i, q) in &samples[..n_calc] {
+            let pwr = i * i + q * q;
+            sum_sq += pwr;
+            if pwr > peak_sq { peak_sq = pwr; }
+        }
+        let rms_pwr = if n_calc > 0 { sum_sq / n_calc as f32 } else { 0.0 };
+        let peak_db = 10.0 * (peak_sq + 1e-12).log10();
+        let rms_db = 10.0 * (rms_pwr + 1e-12).log10();
+        let papr_db = (peak_db - rms_db).max(0.0);
+
+        Frame::new()
+            .fill(theme.card_bg())
+            .stroke(Stroke::new(1.0, theme.card_border()))
+            .corner_radius(6.0)
+            .inner_margin(egui::Margin::symmetric(10, 5))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(14.0, 3.0);
+
+                    // Frecuencia Portadora
+                    let fc_str = if center_freq_hz > 0.0 {
+                        format!("Fc: {:.3} MHz", center_freq_hz / 1e6)
+                    } else {
+                        "Fc: Banda Base (0 Hz)".to_string()
+                    };
+                    ui.label(RichText::new(fc_str).size(11.0).strong().color(theme.accent_blue()))
+                        .on_hover_text("Frecuencia portadora central de la señal en transmisión.");
+
+                    // Ancho de Banda Fs
+                    ui.label(RichText::new(format!("Fs: {} kHz", sample_rate / 1000)).size(11.0).color(theme.text_secondary()))
+                        .on_hover_text("Tasa de muestreo y ancho de banda analizable de Nyquist.");
+
+                    // Potencia Pico
+                    ui.label(RichText::new(format!("Pico: {:+.1} dBFS", peak_db)).size(11.0).color(if peak_db > 0.0 { Color32::from_rgb(239, 68, 68) } else { theme.text_primary() }))
+                        .on_hover_text("Nivel de amplitud pico instantáneo. Valores > 0 dBFS saturan el DAC.");
+
+                    // Potencia RMS
+                    ui.label(RichText::new(format!("RMS: {:+.1} dBFS", rms_db)).size(11.0).color(theme.text_secondary()))
+                        .on_hover_text("Potencia media cuadrática representativa de la energía de la señal.");
+
+                    // Factor de Cresta PAPR
+                    ui.label(RichText::new(format!("PAPR: {:.1} dB", papr_db)).size(11.0).color(Color32::from_rgb(234, 179, 8)))
+                        .on_hover_text("Relación entre potencia pico y promedio (Peak-to-Average Power Ratio).");
+
+                    // Marcador M1 si está activo en espectro
+                    if self.active_tab == VirtualSinkTab::Spectrum && self.spectrum_markers[0].enabled {
+                        let m1_freq = if center_freq_hz > 0.0 {
+                            format!("{:.3} MHz", self.spectrum_markers[0].freq_hz / 1e6)
+                        } else {
+                            format!("{:+.1} kHz", self.spectrum_markers[0].freq_hz / 1e3)
+                        };
+                        ui.label(RichText::new(format!("M1: {}", m1_freq)).size(11.0).strong().color(Color32::from_rgb(239, 68, 68)))
+                            .on_hover_text("Posición sintonizada del marcador de referencia M1.");
+                    }
+                });
+            });
+    }
+
+    /// Renderiza la tabla de marcadores estructurada fuera del gráfico
+    fn render_marker_table_outside(
+        &mut self,
+        ui: &mut Ui,
+        theme: &AppTheme,
+        samples: &[(f32, f32)],
+        sample_rate: u32,
+        center_freq_hz: f64,
+    ) {
+        let active_count = self.spectrum_markers.iter().filter(|m| m.enabled).count();
+        if active_count == 0 { return; }
+
+        let db_vals = self.compute_current_fft(samples);
+        let n = db_vals.len();
+        let span_hz = sample_rate as f64;
+        let start_freq_hz = if center_freq_hz > 0.0 { center_freq_hz - span_hz / 2.0 } else { -span_hz / 2.0 };
+
+        let ref_freq = self.spectrum_markers[0].freq_hz;
+        let ref_pwr = if n > 1 && self.spectrum_markers[0].enabled {
+            let t = ((ref_freq - start_freq_hz) / span_hz).clamp(0.0, 1.0);
+            let b = ((t * (n - 1) as f64).round() as usize).min(n - 1);
+            db_vals[b]
+        } else {
+            0.0
+        };
+
+        let marker_colors = [
+            Color32::from_rgb(239, 68, 68),
+            Color32::from_rgb(59, 130, 246),
+            Color32::from_rgb(16, 185, 129),
+            Color32::from_rgb(245, 158, 11),
+            Color32::from_rgb(168, 85, 247),
+            Color32::from_rgb(236, 72, 153),
+        ];
+
+        Frame::new()
+            .fill(if *theme == AppTheme::Dark { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+            .stroke(Stroke::new(1.0, theme.card_border()))
+            .corner_radius(6.0)
+            .inner_margin(egui::Margin::symmetric(8, 6))
+            .show(ui, |ui| {
+                egui::Grid::new("spectrum_marker_table_grid_main")
+                    .num_columns(6)
+                    .spacing([14.0, 4.0])
+                    .striped(true)
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Marcador").strong().size(11.0).color(theme.text_secondary()));
+                        ui.label(RichText::new("Tipo").strong().size(11.0).color(theme.text_secondary()));
+                        ui.label(RichText::new("Frecuencia").strong().size(11.0).color(theme.text_secondary()));
+                        ui.label(RichText::new("Potencia").strong().size(11.0).color(theme.text_secondary()));
+                        ui.label(RichText::new("Δ Frecuencia").strong().size(11.0).color(theme.text_secondary()));
+                        ui.label(RichText::new("Δ Potencia").strong().size(11.0).color(theme.text_secondary()));
+                        ui.end_row();
+
+                        for (i, m) in self.spectrum_markers.iter().enumerate() {
+                            if !m.enabled { continue; }
+                            let t = ((m.freq_hz - start_freq_hz) / span_hz).clamp(0.0, 1.0);
+                            let b = if n > 1 { ((t * (n - 1) as f64).round() as usize).min(n - 1) } else { 0 };
+                            let pwr = if n > 1 { db_vals[b] } else { -100.0 };
+
+                            let freq_str = if center_freq_hz > 0.0 {
+                                format!("{:.4} MHz", m.freq_hz / 1e6)
+                            } else {
+                                format!("{:+.2} kHz", m.freq_hz / 1e3)
+                            };
+
+                            let (delta_f_str, delta_pwr_str) = if i > 0 && self.spectrum_markers[0].enabled {
+                                (
+                                    format!("{:+.2} kHz", (m.freq_hz - ref_freq) / 1e3),
+                                    format!("{:+.2} dB", pwr - ref_pwr),
+                                )
+                            } else if i == 0 {
+                                ("Ref (M1)".to_string(), "0.0 dB".to_string())
+                            } else {
+                                ("-".to_string(), "-".to_string())
+                            };
+
+                            let col = marker_colors[i];
+                            ui.label(RichText::new(format!("M{}", i + 1)).strong().size(11.0).color(col));
+                            ui.label(RichText::new(match m.mode {
+                                SpectrumMarkerMode::Normal => "Normal",
+                                SpectrumMarkerMode::Delta => "Delta M1",
+                            }).size(11.0).color(theme.text_secondary()));
+                            ui.label(RichText::new(freq_str).monospace().size(11.0).color(col));
+                            ui.label(RichText::new(format!("{:+.1} dBFS", pwr)).monospace().size(11.0).color(theme.text_primary()));
+                            ui.label(RichText::new(delta_f_str).monospace().size(11.0).color(theme.text_secondary()));
+                            ui.label(RichText::new(delta_pwr_str).monospace().size(11.0).color(theme.text_secondary()));
+                            ui.end_row();
+                        }
+                    });
+            });
+    }
+
+    /// Renderiza los datos numéricos de cursores de osciloscopio fuera del gráfico
+    fn render_scope_cursors_readout_outside(
+        &self,
+        ui: &mut Ui,
+        theme: &AppTheme,
+        sample_rate: u32,
+    ) {
+        let n = self.time_window_samples.max(64);
+        let eff_rate = sample_rate.max(1) as f32;
+        let total_window_secs = n as f32 / eff_rate;
+
+        Frame::new()
+            .fill(if *theme == AppTheme::Dark { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+            .stroke(Stroke::new(1.0, theme.card_border()))
+            .corner_radius(6.0)
+            .inner_margin(egui::Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(12.0, 2.0);
+
+                    if self.cursor_mode == ScopeCursorMode::TimeX || self.cursor_mode == ScopeCursorMode::BothXY {
+                        let t1_secs = self.cursor_x1 * total_window_secs;
+                        let t2_secs = self.cursor_x2 * total_window_secs;
+                        let dt_secs = (t2_secs - t1_secs).abs();
+                        let freq_eq = if dt_secs > 1e-9 { 1.0 / dt_secs } else { 0.0 };
+
+                        let dt_str = if dt_secs >= 1.0 {
+                            format!("{:.2} s", dt_secs)
+                        } else if dt_secs >= 1e-3 {
+                            format!("{:.2} ms", dt_secs * 1e3)
+                        } else {
+                            format!("{:.2} µs", dt_secs * 1e6)
+                        };
+
+                        let f_str = if freq_eq >= 1e6 {
+                            format!("{:.3} MHz", freq_eq / 1e6)
+                        } else if freq_eq >= 1e3 {
+                            format!("{:.2} kHz", freq_eq / 1e3)
+                        } else {
+                            format!("{:.1} Hz", freq_eq)
+                        };
+
+                        ui.label(RichText::new(format!("X1: {:.2} ms | X2: {:.2} ms | Δt: {} | 1/Δt: {}", t1_secs * 1e3, t2_secs * 1e3, dt_str, f_str)).monospace().size(11.0).color(Color32::from_rgb(234, 179, 8)));
+                    }
+
+                    if self.cursor_mode == ScopeCursorMode::VoltageY || self.cursor_mode == ScopeCursorMode::BothXY {
+                        let dv = (self.cursor_y2 - self.cursor_y1).abs() / self.scope_scale_v;
+                        ui.label(RichText::new(format!("Y1: {:+.2} | Y2: {:+.2} | ΔV: {:.2} Vpp", self.cursor_y1 / self.scope_scale_v, self.cursor_y2 / self.scope_scale_v, dv)).monospace().size(11.0).color(Color32::from_rgb(168, 85, 247)));
+                    }
+                });
+            });
     }
 
     /// Panel lateral derecho vertical de menús y submenús (estilo drawer mobile-first)
@@ -927,7 +1039,6 @@ impl VirtualSinkModal {
                                 self.active_side_menu = SidePanelMenu::WaterfallSettings;
                             }
                         }
-                        VirtualSinkTab::Metrics => {}
                     }
 
                     ui.add_space(8.0);
@@ -1204,48 +1315,14 @@ impl VirtualSinkModal {
                     ui.add(egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB Máx"));
                 }
                 SidePanelMenu::SignalInfoTelemetry => {
-                    ui.label(RichText::new("Ficha Técnica de Emisión:").size(12.0).strong().color(theme.accent_blue()));
-                    ui.add_space(6.0);
-
-                    if center_freq_hz > 0.0 {
-                        ui.label(RichText::new(format!("Portadora RF: {:.3} MHz", center_freq_hz / 1e6)).size(11.5));
-                    } else {
-                        ui.label(RichText::new("Banda Base Complex I/Q (0 Hz)").size(11.5));
-                    }
-                    ui.label(RichText::new(format!("Sample Rate: {} Sps", sample_rate)).size(11.5));
-                    ui.label(RichText::new(format!("Ancho de Banda: {} kHz", sample_rate / 1000)).size(11.5));
-                    ui.label(RichText::new(format!("Buffer Total: {} muestras", samples.len())).size(11.5));
-
-                    ui.add_space(8.0);
-                    ui.separator();
-                    ui.add_space(8.0);
-
-                    ui.label(RichText::new("Telemetría en Vivo:").size(12.0).strong().color(theme.accent_blue()));
-
-                    let n_calc = samples.len().min(4096);
-                    if n_calc > 0 {
-                        let mut sum_sq = 0.0f32;
-                        let mut peak_sq = 0.0f32;
-                        for &(i, q) in &samples[..n_calc] {
-                            let pwr = i * i + q * q;
-                            sum_sq += pwr;
-                            if pwr > peak_sq { peak_sq = pwr; }
-                        }
-                        let rms_pwr = sum_sq / n_calc as f32;
-                        let peak_db = 10.0 * (peak_sq + 1e-12).log10();
-                        let rms_db = 10.0 * (rms_pwr + 1e-12).log10();
-                        let papr_db = (peak_db - rms_db).max(0.0);
-
-                        ui.label(RichText::new(format!("Pico: {:.2} dBFS", peak_db)).size(11.5).color(theme.accent_blue()));
-                        ui.label(RichText::new(format!("RMS: {:.2} dBFS", rms_db)).size(11.5));
-                        ui.label(RichText::new(format!("PAPR: {:.2} dB", papr_db)).size(11.5).color(Color32::from_rgb(234, 179, 8)));
-                    }
+                    self.render_metrics_view(ui, theme, samples, sample_rate, center_freq_hz);
                 }
             }
         });
     }
 
     /// Sub-barra contextual del analizador de espectro con banco de marcadores múltiples y auto-escala
+    #[allow(dead_code)]
     fn render_spectrum_subbar(
         &mut self,
         ui: &mut Ui,
@@ -1442,6 +1519,7 @@ impl VirtualSinkModal {
     }
 
     /// Sub-barra contextual del osciloscopio con controles profesionales de Autoset, Trigger, Cursores y escala
+    #[allow(dead_code)]
     fn render_oscilloscope_subbar(&mut self, ui: &mut Ui, theme: &AppTheme, samples: &[(f32, f32)], sample_rate: u32) {
         let _avail_w = ui.available_width();
 
@@ -1648,6 +1726,7 @@ impl VirtualSinkModal {
     }
 
     /// Sub-barra contextual de constelación estructurada en filas semánticas atómicas (sin quiebre vertical de letras)
+    #[allow(dead_code)]
     fn render_constellation_subbar(&mut self, ui: &mut Ui, theme: &AppTheme, samples: &[(f32, f32)]) {
         let avail_w = ui.available_width();
         let is_analog = matches!(
@@ -3329,9 +3408,8 @@ impl VirtualSinkModal {
             let tab_name = match self.active_tab {
                 VirtualSinkTab::Spectrum => "espectro_rf",
                 VirtualSinkTab::Waterfall => "cascada_rf",
-                VirtualSinkTab::TimeDomain => "osciloscopio_iq",
+                VirtualSinkTab::TimeDomain => "dominio_tiempo_iq",
                 VirtualSinkTab::Constellation => "constelacion_iq",
-                VirtualSinkTab::Metrics => "metricas_rf",
             };
             let default_name = format!("{}_{}.png", tab_name, chrono::Local::now().format("%Y%m%d_%H%M%S"));
 
@@ -3349,7 +3427,6 @@ impl VirtualSinkModal {
                     VirtualSinkTab::Spectrum => self.render_spectrum_to_image(samples, sample_rate, center_freq_hz),
                     VirtualSinkTab::Waterfall => self.render_waterfall_to_image(sample_rate, center_freq_hz),
                     VirtualSinkTab::TimeDomain => self.render_time_domain_to_image(samples, sample_rate, center_freq_hz),
-                    VirtualSinkTab::Metrics => self.render_metrics_to_image(samples, sample_rate, center_freq_hz),
                 };
 
                 match img.save(&path) {
@@ -3388,7 +3465,7 @@ impl VirtualSinkModal {
             &mut img,
             24,
             16,
-            "SIGNALS SDR - ANALIZADOR VECTORIAL DE SENALES (VSA)",
+            "SIGNALS SDR - PLANO DE FASE Y CUADRATURA (I/Q)",
             [56, 189, 248, 255],
             2,
         );
@@ -3597,7 +3674,7 @@ impl VirtualSinkModal {
             &mut img,
             24,
             16,
-            "SIGNALS SDR - ANALIZADOR DE ESPECTRO RF (FFT)",
+            "SIGNALS SDR - ESPECTRO DE FRECUENCIA RF",
             [56, 189, 248, 255],
             2,
         );
@@ -3820,7 +3897,7 @@ impl VirtualSinkModal {
             &mut img,
             24,
             16,
-            "SIGNALS SDR - OSCILOSCOPIO EN DOMINIO DEL TIEMPO",
+            "SIGNALS SDR - SEÑAL EN DOMINIO DEL TIEMPO (I/Q)",
             [56, 189, 248, 255],
             2,
         );
@@ -3906,6 +3983,7 @@ impl VirtualSinkModal {
         img
     }
 
+    #[allow(dead_code)]
     fn render_metrics_to_image(
         &mut self,
         samples: &[(f32, f32)],

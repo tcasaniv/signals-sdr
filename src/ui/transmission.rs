@@ -2006,11 +2006,10 @@ fn render_virtual_sink_panel(
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Pestaña inicial al abrir:");
                     let tabs = [
-                        (crate::ui::virtual_sink::VirtualSinkTab::Spectrum, "Espectro FFT"),
+                        (crate::ui::virtual_sink::VirtualSinkTab::Spectrum, "Espectro RF"),
                         (crate::ui::virtual_sink::VirtualSinkTab::Waterfall, "Cascada"),
                         (crate::ui::virtual_sink::VirtualSinkTab::TimeDomain, "Dominio del Tiempo"),
-                        (crate::ui::virtual_sink::VirtualSinkTab::Constellation, "Constelación"),
-                        (crate::ui::virtual_sink::VirtualSinkTab::Metrics, "Métricas"),
+                        (crate::ui::virtual_sink::VirtualSinkTab::Constellation, "Constelación I/Q"),
                     ];
                     for (tab, label) in tabs {
                         let is_active = state.virtual_sink.active_tab == tab;
