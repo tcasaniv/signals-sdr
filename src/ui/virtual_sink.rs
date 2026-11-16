@@ -161,7 +161,59 @@ pub enum SidePanelMenu {
     ScopeCursors,
     ConstellationSettings,
     WaterfallSettings,
+    PngExportSettings,
     SignalInfoTelemetry,
+}
+
+/// Modo de color para la exportación de capturas PNG
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PngThemeMode {
+    #[default]
+    Auto,       // Respeta el tema activo del usuario
+    ForceLight, // Forzar tema claro (fondo blanco técnico)
+    ForceDark,  // Forzar tema oscuro (estética laboratorio)
+}
+
+/// Configuración de exportación PNG de laboratorio
+#[derive(Debug, Clone)]
+pub struct PngExportConfig {
+    pub theme_mode: PngThemeMode,
+    pub include_banner: bool,
+    pub include_grid: bool,
+    pub include_telemetry_box: bool,
+    // Específico Espectro
+    pub spectrum_include_markers: bool,
+    pub spectrum_include_peaks: bool,
+    pub spectrum_include_average: bool,
+    // Específico Osciloscopio
+    pub scope_include_cursors: bool,
+    pub scope_include_trigger_level: bool,
+    pub scope_include_legend: bool,
+    // Específico Constelación
+    pub constellation_include_circles: bool,
+    pub constellation_include_grid: bool,
+    // Específico Cascada
+    pub waterfall_include_colorbar: bool,
+}
+
+impl Default for PngExportConfig {
+    fn default() -> Self {
+        Self {
+            theme_mode: PngThemeMode::Auto,
+            include_banner: true,
+            include_grid: true,
+            include_telemetry_box: true,
+            spectrum_include_markers: true,
+            spectrum_include_peaks: true,
+            spectrum_include_average: true,
+            scope_include_cursors: true,
+            scope_include_trigger_level: true,
+            scope_include_legend: true,
+            constellation_include_circles: true,
+            constellation_include_grid: true,
+            waterfall_include_colorbar: true,
+        }
+    }
 }
 
 /// Ventanas de ponderación temporal para la FFT (Windowing Functions)
@@ -211,13 +263,20 @@ pub struct VirtualSinkModal {
     pub show_scope_grid: bool,
     pub show_max_peak: bool,
     pub show_min_peak: bool,
+    pub show_average: bool,
+    pub average_depth: usize,
     pub max_peak_buffer: Vec<f32>,
     pub min_peak_buffer: Vec<f32>,
+    pub average_buffer: Vec<f32>,
+    pub peak_excursion_db: f32,
+    pub peak_threshold_db: f32,
+    pub min_excursion_db: f32,
     pub db_min: f32,
     pub db_max: f32,
     pub spectrum_markers: [SpectrumMarker; 6],
     pub active_marker_idx: usize,
     pub show_marker_table: bool,
+    pub png_config: PngExportConfig,
     // Cascada Waterfall
     pub waterfall_history: VecDeque<Vec<f32>>,
     pub max_waterfall_rows: usize,
@@ -275,13 +334,20 @@ impl Default for VirtualSinkModal {
             show_scope_grid: true,
             show_max_peak: true,
             show_min_peak: false,
+            show_average: false,
+            average_depth: 8,
             max_peak_buffer: Vec::new(),
             min_peak_buffer: Vec::new(),
+            average_buffer: Vec::new(),
+            peak_excursion_db: 3.0,
+            peak_threshold_db: -120.0,
+            min_excursion_db: 3.0,
             db_min: -80.0,
             db_max: 0.0,
             spectrum_markers: [SpectrumMarker::default(); 6],
             active_marker_idx: 0,
             show_marker_table: false,
+            png_config: PngExportConfig::default(),
             waterfall_history: VecDeque::new(),
             max_waterfall_rows: 80,
             waterfall_resolution_mode: 2, // 256 columnas (Alta)
@@ -327,36 +393,355 @@ impl VirtualSinkModal {
     pub fn reset_peaks(&mut self) {
         self.max_peak_buffer.clear();
         self.min_peak_buffer.clear();
+        self.average_buffer.clear();
     }
 
+    /// Calcula los límites de frecuencia visibles según el Span y desplazamiento activo
+    pub fn get_visible_freq_range(&self, sample_rate: u32, center_freq_hz: f64) -> (f64, f64, f64) {
+        let span_ratio = (self.spectrum_span_ratio as f64).clamp(0.05, 1.0);
+        let full_span_hz = sample_rate as f64;
+        let visible_span_hz = full_span_hz * span_ratio;
+        let eff_center_hz = center_freq_hz + self.spectrum_center_offset_hz as f64;
+        let start_freq_hz = if center_freq_hz > 0.0 {
+            eff_center_hz - visible_span_hz / 2.0
+        } else {
+            -visible_span_hz / 2.0 + self.spectrum_center_offset_hz as f64
+        };
+        (start_freq_hz, start_freq_hz + visible_span_hz, visible_span_hz)
+    }
+
+    /// Busca el pico global absoluto de la traza visible
     pub fn peak_search(&mut self, samples: &[(f32, f32)], sample_rate: u32, center_freq_hz: f64) {
-        if samples.is_empty() {
-            return;
-        }
+        if samples.is_empty() { return; }
         let db_vals = self.compute_current_fft(samples);
-        if db_vals.is_empty() {
-            return;
-        }
-        let mut max_idx = 0;
-        let mut max_pwr = -150.0f32;
-        for (i, &pwr) in db_vals.iter().enumerate() {
-            if pwr > max_pwr {
-                max_pwr = pwr;
-                max_idx = i;
+        self.peak_search_global_db(&db_vals, sample_rate, center_freq_hz);
+    }
+
+    /// Búsqueda de Pico Global Absoluto
+    pub fn peak_search_global(&mut self, samples: &[(f32, f32)], sample_rate: u32, center_freq_hz: f64) {
+        if samples.is_empty() { return; }
+        let db_vals = self.compute_current_fft(samples);
+        self.peak_search_global_db(&db_vals, sample_rate, center_freq_hz);
+    }
+
+    /// Búsqueda de Pico Global Absoluto directamente sobre vector dB
+    pub fn peak_search_global_db(&mut self, db_vals: &[f32], sample_rate: u32, center_freq_hz: f64) {
+        let n = db_vals.len();
+        if n == 0 { return; }
+
+        let full_fs = sample_rate as f64;
+        let full_start = if center_freq_hz > 0.0 { center_freq_hz - full_fs / 2.0 } else { -full_fs / 2.0 };
+        let (vis_start, vis_end, _) = self.get_visible_freq_range(sample_rate, center_freq_hz);
+
+        let mut max_pwr = -200.0f32;
+        let mut best_freq = (vis_start + vis_end) / 2.0;
+
+        for i in 0..n {
+            let f = full_start + (i as f64 / (n - 1) as f64) * full_fs;
+            if f >= vis_start && f <= vis_end {
+                let pwr = db_vals[i];
+                if pwr > max_pwr {
+                    max_pwr = pwr;
+                    best_freq = f;
+                }
             }
         }
-        let n = db_vals.len();
-        let t = max_idx as f64 / (n - 1) as f64;
-        let span_ratio = (self.spectrum_span_ratio as f64).clamp(0.05, 1.0);
-        let span_hz = sample_rate as f64 * span_ratio;
-        let eff_center_hz = center_freq_hz + self.spectrum_center_offset_hz as f64;
-        let start_freq_hz = if center_freq_hz > 0.0 { eff_center_hz - span_hz / 2.0 } else { -span_hz / 2.0 + self.spectrum_center_offset_hz as f64 };
-        let peak_freq = start_freq_hz + t * span_hz;
 
-        // Asignar al marcador activo o a M1
         let idx = self.active_marker_idx.min(5);
         self.spectrum_markers[idx].enabled = true;
-        self.spectrum_markers[idx].freq_hz = peak_freq;
+        self.spectrum_markers[idx].freq_hz = best_freq;
+    }
+
+    /// Búsqueda de Siguiente Pico a la Izquierda (← Pico) respetando Peak Excursion y Peak Threshold
+    pub fn peak_search_next_left(&mut self, samples: &[(f32, f32)], sample_rate: u32, center_freq_hz: f64) {
+        if samples.is_empty() { return; }
+        let db_vals = self.compute_current_fft(samples);
+        self.peak_search_next_left_db(&db_vals, sample_rate, center_freq_hz);
+    }
+
+    /// Búsqueda de Siguiente Pico a la Izquierda directamente sobre vector dB
+    pub fn peak_search_next_left_db(&mut self, db_vals: &[f32], sample_rate: u32, center_freq_hz: f64) {
+        let n = db_vals.len();
+        if n < 3 { return; }
+
+        let full_fs = sample_rate as f64;
+        let full_start = if center_freq_hz > 0.0 { center_freq_hz - full_fs / 2.0 } else { -full_fs / 2.0 };
+        let (vis_start, vis_end, _) = self.get_visible_freq_range(sample_rate, center_freq_hz);
+
+        let idx = self.active_marker_idx.min(5);
+        let cur_freq = if self.spectrum_markers[idx].enabled {
+            self.spectrum_markers[idx].freq_hz
+        } else {
+            vis_end
+        };
+
+        // Identificar picos locales válidos con Peak Excursion a la izquierda de cur_freq
+        let exc = self.peak_excursion_db.max(0.5);
+        let th = self.peak_threshold_db;
+
+        let mut candidate_peaks = Vec::new();
+
+        for i in 1..(n - 1) {
+            let f = full_start + (i as f64 / (n - 1) as f64) * full_fs;
+            if f < vis_start || f >= cur_freq - (full_fs / n as f64 * 0.5) {
+                continue;
+            }
+            let pwr = db_vals[i];
+            if pwr < th {
+                continue;
+            }
+            if pwr >= db_vals[i - 1] && pwr >= db_vals[i + 1] {
+                // Verificar excursión a ambos lados descendiendo hacia los valles
+                let mut min_left = pwr;
+                let mut k = i;
+                while k > 0 && db_vals[k - 1] <= db_vals[k] {
+                    min_left = min_left.min(db_vals[k - 1]);
+                    k -= 1;
+                }
+                let left_drop = pwr - min_left;
+
+                let mut min_right = pwr;
+                let mut k2 = i;
+                while k2 + 1 < n && db_vals[k2 + 1] <= db_vals[k2] {
+                    min_right = min_right.min(db_vals[k2 + 1]);
+                    k2 += 1;
+                }
+                let right_drop = pwr - min_right;
+
+                if left_drop >= exc && right_drop >= exc {
+                    candidate_peaks.push((f, pwr));
+                }
+            }
+        }
+
+        if let Some((target_f, _)) = candidate_peaks.into_iter().rev().next() {
+            self.spectrum_markers[idx].enabled = true;
+            self.spectrum_markers[idx].freq_hz = target_f;
+        }
+    }
+
+    /// Búsqueda de Siguiente Pico a la Derecha (Pico →) respetando Peak Excursion y Peak Threshold
+    pub fn peak_search_next_right(&mut self, samples: &[(f32, f32)], sample_rate: u32, center_freq_hz: f64) {
+        if samples.is_empty() { return; }
+        let db_vals = self.compute_current_fft(samples);
+        self.peak_search_next_right_db(&db_vals, sample_rate, center_freq_hz);
+    }
+
+    /// Búsqueda de Siguiente Pico a la Derecha directamente sobre vector dB
+    pub fn peak_search_next_right_db(&mut self, db_vals: &[f32], sample_rate: u32, center_freq_hz: f64) {
+        let n = db_vals.len();
+        if n < 3 { return; }
+
+        let full_fs = sample_rate as f64;
+        let full_start = if center_freq_hz > 0.0 { center_freq_hz - full_fs / 2.0 } else { -full_fs / 2.0 };
+        let (vis_start, vis_end, _) = self.get_visible_freq_range(sample_rate, center_freq_hz);
+
+        let idx = self.active_marker_idx.min(5);
+        let cur_freq = if self.spectrum_markers[idx].enabled {
+            self.spectrum_markers[idx].freq_hz
+        } else {
+            vis_start
+        };
+
+        let exc = self.peak_excursion_db.max(0.5);
+        let th = self.peak_threshold_db;
+
+        let mut candidate_peaks = Vec::new();
+
+        for i in 1..(n - 1) {
+            let f = full_start + (i as f64 / (n - 1) as f64) * full_fs;
+            if f <= cur_freq + (full_fs / n as f64 * 0.5) || f > vis_end {
+                continue;
+            }
+            let pwr = db_vals[i];
+            if pwr < th {
+                continue;
+            }
+            if pwr >= db_vals[i - 1] && pwr >= db_vals[i + 1] {
+                let mut min_left = pwr;
+                let mut k = i;
+                while k > 0 && db_vals[k - 1] <= db_vals[k] {
+                    min_left = min_left.min(db_vals[k - 1]);
+                    k -= 1;
+                }
+                let left_drop = pwr - min_left;
+
+                let mut min_right = pwr;
+                let mut k2 = i;
+                while k2 + 1 < n && db_vals[k2 + 1] <= db_vals[k2] {
+                    min_right = min_right.min(db_vals[k2 + 1]);
+                    k2 += 1;
+                }
+                let right_drop = pwr - min_right;
+
+                if left_drop >= exc && right_drop >= exc {
+                    candidate_peaks.push((f, pwr));
+                }
+            }
+        }
+
+        if let Some((target_f, _)) = candidate_peaks.into_iter().next() {
+            self.spectrum_markers[idx].enabled = true;
+            self.spectrum_markers[idx].freq_hz = target_f;
+        }
+    }
+
+    /// Búsqueda de Mínimo Global Absoluto (DANL / Notch Dip)
+    pub fn min_search_global(&mut self, samples: &[(f32, f32)], sample_rate: u32, center_freq_hz: f64) {
+        if samples.is_empty() { return; }
+        let db_vals = self.compute_current_fft(samples);
+        self.min_search_global_db(&db_vals, sample_rate, center_freq_hz);
+    }
+
+    /// Búsqueda de Mínimo Global Absoluto directamente sobre vector dB
+    pub fn min_search_global_db(&mut self, db_vals: &[f32], sample_rate: u32, center_freq_hz: f64) {
+        let n = db_vals.len();
+        if n == 0 { return; }
+
+        let full_fs = sample_rate as f64;
+        let full_start = if center_freq_hz > 0.0 { center_freq_hz - full_fs / 2.0 } else { -full_fs / 2.0 };
+        let (vis_start, vis_end, _) = self.get_visible_freq_range(sample_rate, center_freq_hz);
+
+        let mut min_pwr = 100.0f32;
+        let mut best_freq = (vis_start + vis_end) / 2.0;
+
+        for i in 0..n {
+            let f = full_start + (i as f64 / (n - 1) as f64) * full_fs;
+            if f >= vis_start && f <= vis_end {
+                let pwr = db_vals[i];
+                if pwr < min_pwr {
+                    min_pwr = pwr;
+                    best_freq = f;
+                }
+            }
+        }
+
+        let idx = self.active_marker_idx.min(5);
+        self.spectrum_markers[idx].enabled = true;
+        self.spectrum_markers[idx].freq_hz = best_freq;
+    }
+
+    /// Búsqueda de Siguiente Mínimo a la Izquierda (← Mín) con Min Excursion
+    pub fn min_search_next_left(&mut self, samples: &[(f32, f32)], sample_rate: u32, center_freq_hz: f64) {
+        if samples.is_empty() { return; }
+        let db_vals = self.compute_current_fft(samples);
+        self.min_search_next_left_db(&db_vals, sample_rate, center_freq_hz);
+    }
+
+    /// Búsqueda de Siguiente Mínimo a la Izquierda directamente sobre vector dB
+    pub fn min_search_next_left_db(&mut self, db_vals: &[f32], sample_rate: u32, center_freq_hz: f64) {
+        let n = db_vals.len();
+        if n < 3 { return; }
+
+        let full_fs = sample_rate as f64;
+        let full_start = if center_freq_hz > 0.0 { center_freq_hz - full_fs / 2.0 } else { -full_fs / 2.0 };
+        let (vis_start, vis_end, _) = self.get_visible_freq_range(sample_rate, center_freq_hz);
+
+        let idx = self.active_marker_idx.min(5);
+        let cur_freq = if self.spectrum_markers[idx].enabled {
+            self.spectrum_markers[idx].freq_hz
+        } else {
+            vis_end
+        };
+
+        let exc = self.min_excursion_db.max(0.5);
+        let mut candidate_valleys = Vec::new();
+
+        for i in 1..(n - 1) {
+            let f = full_start + (i as f64 / (n - 1) as f64) * full_fs;
+            if f < vis_start || f >= cur_freq - (full_fs / n as f64 * 0.5) {
+                continue;
+            }
+            let pwr = db_vals[i];
+            if pwr <= db_vals[i - 1] && pwr <= db_vals[i + 1] {
+                // Verificar que la señal ascienda al menos 'exc' dB a ambos lados (saliendo del valle)
+                let mut max_left = pwr;
+                let mut k = i;
+                while k > 0 && db_vals[k - 1] >= db_vals[k] {
+                    max_left = max_left.max(db_vals[k - 1]);
+                    k -= 1;
+                }
+                let left_rise = max_left - pwr;
+
+                let mut max_right = pwr;
+                let mut k2 = i;
+                while k2 + 1 < n && db_vals[k2 + 1] >= db_vals[k2] {
+                    max_right = max_right.max(db_vals[k2 + 1]);
+                    k2 += 1;
+                }
+                let right_rise = max_right - pwr;
+
+                if left_rise >= exc && right_rise >= exc {
+                    candidate_valleys.push((f, pwr));
+                }
+            }
+        }
+
+        if let Some((target_f, _)) = candidate_valleys.into_iter().rev().next() {
+            self.spectrum_markers[idx].enabled = true;
+            self.spectrum_markers[idx].freq_hz = target_f;
+        }
+    }
+
+    /// Búsqueda de Siguiente Mínimo a la Derecha (Mín →) con Min Excursion
+    pub fn min_search_next_right(&mut self, samples: &[(f32, f32)], sample_rate: u32, center_freq_hz: f64) {
+        if samples.is_empty() { return; }
+        let db_vals = self.compute_current_fft(samples);
+        self.min_search_next_right_db(&db_vals, sample_rate, center_freq_hz);
+    }
+
+    /// Búsqueda de Siguiente Mínimo a la Derecha directamente sobre vector dB
+    pub fn min_search_next_right_db(&mut self, db_vals: &[f32], sample_rate: u32, center_freq_hz: f64) {
+        let n = db_vals.len();
+        if n < 3 { return; }
+
+        let full_fs = sample_rate as f64;
+        let full_start = if center_freq_hz > 0.0 { center_freq_hz - full_fs / 2.0 } else { -full_fs / 2.0 };
+        let (vis_start, vis_end, _) = self.get_visible_freq_range(sample_rate, center_freq_hz);
+
+        let idx = self.active_marker_idx.min(5);
+        let cur_freq = if self.spectrum_markers[idx].enabled {
+            self.spectrum_markers[idx].freq_hz
+        } else {
+            vis_start
+        };
+
+        let exc = self.min_excursion_db.max(0.5);
+        let mut candidate_valleys = Vec::new();
+
+        for i in 1..(n - 1) {
+            let f = full_start + (i as f64 / (n - 1) as f64) * full_fs;
+            if f <= cur_freq + (full_fs / n as f64 * 0.5) || f > vis_end {
+                continue;
+            }
+            let pwr = db_vals[i];
+            if pwr <= db_vals[i - 1] && pwr <= db_vals[i + 1] {
+                let mut max_left = pwr;
+                let mut k = i;
+                while k > 0 && db_vals[k - 1] >= db_vals[k] {
+                    max_left = max_left.max(db_vals[k - 1]);
+                    k -= 1;
+                }
+                let left_rise = max_left - pwr;
+
+                let mut max_right = pwr;
+                let mut k2 = i;
+                while k2 + 1 < n && db_vals[k2 + 1] >= db_vals[k2] {
+                    max_right = max_right.max(db_vals[k2 + 1]);
+                    k2 += 1;
+                }
+                let right_rise = max_right - pwr;
+
+                if left_rise >= exc && right_rise >= exc {
+                    candidate_valleys.push((f, pwr));
+                }
+            }
+        }
+
+        if let Some((target_f, _)) = candidate_valleys.into_iter().next() {
+            self.spectrum_markers[idx].enabled = true;
+            self.spectrum_markers[idx].freq_hz = target_f;
+        }
     }
 
     /// Ajusta automáticamente los límites dB Mín y dB Máx según los picos y el piso de ruido medidos
@@ -537,14 +922,21 @@ impl VirtualSinkModal {
                             } else {
                                 icons::ICON_SETTINGS.codepoint
                             };
-                            let panel_toggle_btn = egui::Button::new(
+                            let is_compact_header = ui.available_width() < 120.0;
+                            let btn_text = if is_compact_header {
+                                RichText::new(panel_toggle_icon)
+                                    .size(15.0)
+                                    .color(if self.side_panel_open { theme.accent_blue() } else { theme.text_secondary() })
+                            } else {
                                 RichText::new(format!("{} Ajustes", panel_toggle_icon))
                                     .size(12.5)
-                                    .color(if self.side_panel_open { theme.accent_blue() } else { theme.text_secondary() }),
-                            )
-                            .fill(if self.side_panel_open { theme.active_pill() } else { Color32::TRANSPARENT })
-                            .stroke(Stroke::new(1.0, if self.side_panel_open { theme.accent_blue() } else { theme.card_border() }))
-                            .corner_radius(6.0);
+                                    .color(if self.side_panel_open { theme.accent_blue() } else { theme.text_secondary() })
+                            };
+
+                            let panel_toggle_btn = egui::Button::new(btn_text)
+                                .fill(if self.side_panel_open { theme.active_pill() } else { Color32::TRANSPARENT })
+                                .stroke(Stroke::new(1.0, if self.side_panel_open { theme.accent_blue() } else { theme.card_border() }))
+                                .corner_radius(6.0);
 
                             if ui.add(panel_toggle_btn).on_hover_text("Mostrar / Ocultar panel lateral derecho de ajustes y controles").clicked() {
                                 self.side_panel_open = !self.side_panel_open;
@@ -1004,6 +1396,7 @@ impl VirtualSinkModal {
                     SidePanelMenu::ScopeCursors => "Cursores de Tiempo/Tensión",
                     SidePanelMenu::ConstellationSettings => "Ajustes Constelación",
                     SidePanelMenu::WaterfallSettings => "Ajustes Cascada",
+                    SidePanelMenu::PngExportSettings => "Captura y Exportación PNG",
                     SidePanelMenu::SignalInfoTelemetry => "Ficha Técnica Señal",
                 };
 
@@ -1088,6 +1481,10 @@ impl VirtualSinkModal {
                     ui.separator();
                     ui.add_space(8.0);
 
+                    if render_menu_item(ui, "Opciones de Captura PNG", icons::ICON_IMAGE.codepoint) {
+                        self.active_side_menu = SidePanelMenu::PngExportSettings;
+                    }
+                    ui.add_space(4.0);
                     if render_menu_item(ui, "Ficha Técnica & Telemetría", icons::ICON_INFO.codepoint) {
                         self.active_side_menu = SidePanelMenu::SignalInfoTelemetry;
                     }
@@ -1112,7 +1509,26 @@ impl VirtualSinkModal {
                     ui.checkbox(&mut self.show_spectrum_grid, RichText::new("Cuadrícula / Grilla").size(11.5));
                     ui.checkbox(&mut self.show_max_peak, RichText::new("Max Peak Hold").size(11.5).color(Color32::from_rgb(234, 179, 8)));
                     ui.checkbox(&mut self.show_min_peak, RichText::new("Min Peak Hold").size(11.5).color(Color32::from_rgb(236, 72, 153)));
+                    ui.checkbox(&mut self.show_average, RichText::new("Promedio de Traza (Average)").size(11.5).color(Color32::from_rgb(34, 197, 94)));
 
+                    if self.show_average {
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Profundidad:").size(11.0).color(theme.text_secondary()));
+                            egui::ComboBox::from_id_salt("side_avg_depth")
+                                .selected_text(format!("{} trazas", self.average_depth))
+                                .width(110.0)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.average_depth, 4, "4 trazas (Rápido)");
+                                    ui.selectable_value(&mut self.average_depth, 8, "8 trazas (Estándar)");
+                                    ui.selectable_value(&mut self.average_depth, 16, "16 trazas (Medio)");
+                                    ui.selectable_value(&mut self.average_depth, 32, "32 trazas (Firme)");
+                                    ui.selectable_value(&mut self.average_depth, 64, "64 trazas (Laboratorio)");
+                                });
+                        });
+                    }
+
+                    ui.add_space(6.0);
                     if ui.button(RichText::new(format!("{} Limpiar Trazas", icons::ICON_CLEAR_ALL.codepoint)).size(11.0)).clicked() {
                         self.reset_peaks();
                     }
@@ -1185,11 +1601,31 @@ impl VirtualSinkModal {
                     ui.add_space(6.0);
 
                     let idx = self.active_marker_idx.min(5);
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Marcador:").size(11.0).color(theme.text_secondary()));
+                    // Banco de marcadores con wrap fluido para no deformarse en anchos reducidos
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                         for i in 0..6 {
                             let is_sel = self.active_marker_idx == i;
-                            if ui.selectable_label(is_sel, format!("M{}", i + 1)).clicked() {
+                            let is_en = self.spectrum_markers[i].enabled;
+                            let btn_text = if is_en {
+                                format!("M{} ●", i + 1)
+                            } else {
+                                format!("M{}", i + 1)
+                            };
+                            let col = if is_sel {
+                                theme.accent_blue()
+                            } else if is_en {
+                                theme.text_primary()
+                            } else {
+                                theme.text_secondary()
+                            };
+
+                            let btn = egui::Button::new(RichText::new(btn_text).size(11.0).color(col))
+                                .fill(if is_sel { theme.active_pill() } else { theme.card_bg() })
+                                .stroke(Stroke::new(1.0, if is_sel { theme.accent_blue() } else { theme.card_border() }))
+                                .corner_radius(5.0);
+
+                            if ui.add(btn).clicked() {
                                 self.active_marker_idx = i;
                             }
                         }
@@ -1212,16 +1648,57 @@ impl VirtualSinkModal {
                         });
 
                         ui.add_space(6.0);
+                        let (vis_start, vis_end, _) = self.get_visible_freq_range(sample_rate, center_freq_hz);
                         ui.label(RichText::new("Frecuencia sintonizada:").size(11.0).color(theme.text_secondary()));
-                        let span = sample_rate as f64;
-                        let start_f = if center_freq_hz > 0.0 { center_freq_hz - span / 2.0 } else { -span / 2.0 };
-                        let end_f = start_f + span;
-                        ui.add(egui::Slider::new(&mut self.spectrum_markers[idx].freq_hz, start_f..=end_f));
+                        ui.add(egui::Slider::new(&mut self.spectrum_markers[idx].freq_hz, vis_start..=vis_end));
+
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("Búsqueda de Picos y Valles:").size(11.0).strong().color(theme.accent_blue()));
+
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                            if ui.button(RichText::new("Pico Global").size(11.0).strong().color(theme.accent_blue()))
+                                .on_hover_text("Ubica el marcador en el pico más alto de la banda visible").clicked() {
+                                self.peak_search_global(samples, sample_rate, center_freq_hz);
+                            }
+                            if ui.button(RichText::new("← Pico").size(11.0))
+                                .on_hover_text("Busca el siguiente pico local hacia la izquierda cumpliendo Peak Excursion").clicked() {
+                                self.peak_search_next_left(samples, sample_rate, center_freq_hz);
+                            }
+                            if ui.button(RichText::new("Pico →").size(11.0))
+                                .on_hover_text("Busca el siguiente pico local hacia la derecha cumpliendo Peak Excursion").clicked() {
+                                self.peak_search_next_right(samples, sample_rate, center_freq_hz);
+                            }
+                        });
+
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                            if ui.button(RichText::new("Mínimo Global").size(11.0).color(theme.text_secondary()))
+                                .on_hover_text("Ubica el marcador en el punto más bajo del piso de ruido / filtro notch").clicked() {
+                                self.min_search_global(samples, sample_rate, center_freq_hz);
+                            }
+                            if ui.button(RichText::new("← Mín").size(11.0))
+                                .on_hover_text("Busca el siguiente valle local hacia la izquierda cumpliendo Min Excursion").clicked() {
+                                self.min_search_next_left(samples, sample_rate, center_freq_hz);
+                            }
+                            if ui.button(RichText::new("Mín →").size(11.0))
+                                .on_hover_text("Busca el siguiente valle local hacia la derecha cumpliendo Min Excursion").clicked() {
+                                self.min_search_next_right(samples, sample_rate, center_freq_hz);
+                            }
+                        });
 
                         ui.add_space(6.0);
-                        if ui.button(RichText::new("Peak -> M (Buscar Pico)").strong().size(11.5).color(theme.accent_blue())).clicked() {
-                            self.peak_search(samples, sample_rate, center_freq_hz);
-                        }
+                        ui.collapsing("Parámetros de Excursión y Umbral", |ui| {
+                            ui.label(RichText::new("Peak Excursion (dB):").size(10.5).color(theme.text_secondary()));
+                            ui.add(egui::Slider::new(&mut self.peak_excursion_db, 1.0..=20.0).suffix(" dB"));
+
+                            ui.label(RichText::new("Peak Threshold (dBFS):").size(10.5).color(theme.text_secondary()));
+                            ui.add(egui::Slider::new(&mut self.peak_threshold_db, -140.0..=-10.0).suffix(" dBFS"));
+
+                            ui.label(RichText::new("Min Excursion (dB):").size(10.5).color(theme.text_secondary()));
+                            ui.add(egui::Slider::new(&mut self.min_excursion_db, 1.0..=20.0).suffix(" dB"));
+                        });
                     }
 
                     ui.add_space(10.0);
@@ -1402,6 +1879,65 @@ impl VirtualSinkModal {
                     ui.add(egui::Slider::new(&mut self.db_min, -140.0..=-30.0).suffix(" dB Mín"));
                     ui.add(egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB Máx"));
                 }
+                SidePanelMenu::PngExportSettings => {
+                    ui.label(RichText::new("Opciones de Captura PNG:").size(11.5).strong().color(theme.accent_blue()));
+                    ui.add_space(6.0);
+
+                    ui.label(RichText::new("Tema de Exportación:").size(11.0).color(theme.text_secondary()));
+                    egui::ComboBox::from_id_salt("side_png_theme")
+                        .selected_text(match self.png_config.theme_mode {
+                            PngThemeMode::Auto => "Automático (según tema activo)",
+                            PngThemeMode::ForceLight => "Forzar Fondo Blanco (Técnico)",
+                            PngThemeMode::ForceDark => "Forzar Fondo Oscuro (Laboratorio)",
+                        })
+                        .width(ui.available_width() - 10.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.png_config.theme_mode, PngThemeMode::Auto, "Automático (según tema activo)");
+                            ui.selectable_value(&mut self.png_config.theme_mode, PngThemeMode::ForceLight, "Forzar Fondo Blanco (Técnico)");
+                            ui.selectable_value(&mut self.png_config.theme_mode, PngThemeMode::ForceDark, "Forzar Fondo Oscuro (Laboratorio)");
+                        });
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Elementos Generales:").size(11.0).strong().color(theme.text_primary()));
+                    ui.checkbox(&mut self.png_config.include_banner, "Banner superior de metadatos");
+                    ui.checkbox(&mut self.png_config.include_grid, "Cuadrícula y retículas");
+                    ui.checkbox(&mut self.png_config.include_telemetry_box, "Caja de telemetría y diagnóstico");
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(format!("Específico de {}", self.active_tab.name())).size(11.0).strong().color(theme.accent_blue()));
+                    match self.active_tab {
+                        VirtualSinkTab::Spectrum => {
+                            ui.checkbox(&mut self.png_config.spectrum_include_markers, "Dibujar marcadores de espectro (M1..M6)");
+                            ui.checkbox(&mut self.png_config.spectrum_include_peaks, "Incluir curvas Max/Min Peak Hold");
+                            ui.checkbox(&mut self.png_config.spectrum_include_average, "Incluir curva promedio (Average)");
+                        }
+                        VirtualSinkTab::TimeDomain => {
+                            ui.checkbox(&mut self.png_config.scope_include_cursors, "Dibujar cursores de medición X/Y");
+                            ui.checkbox(&mut self.png_config.scope_include_trigger_level, "Línea de umbral Trigger");
+                            ui.checkbox(&mut self.png_config.scope_include_legend, "Leyenda de canales (I, Q, Env)");
+                        }
+                        VirtualSinkTab::Constellation => {
+                            ui.checkbox(&mut self.png_config.constellation_include_circles, "Círculos unitarios (r=0.5, r=1.0)");
+                            ui.checkbox(&mut self.png_config.constellation_include_grid, "Cuadrícula polar / cartesiana");
+                        }
+                        VirtualSinkTab::Waterfall => {
+                            ui.checkbox(&mut self.png_config.waterfall_include_colorbar, "Barra lateral de gradiente y potencia");
+                        }
+                    }
+
+                    ui.add_space(10.0);
+                    let save_btn = egui::Button::new(
+                        RichText::new(format!("{} Guardar Captura PNG Ahora", icons::ICON_SAVE.codepoint))
+                            .strong()
+                            .size(11.5)
+                            .color(Color32::WHITE),
+                    )
+                    .fill(theme.accent_blue())
+                    .corner_radius(6.0);
+                    if ui.add_sized([ui.available_width(), 32.0], save_btn).clicked() {
+                        self.export_active_view_png(samples, sample_rate, center_freq_hz, theme);
+                    }
+                }
                 SidePanelMenu::SignalInfoTelemetry => {
                     self.render_metrics_view(ui, theme, samples, sample_rate, center_freq_hz);
                 }
@@ -1525,12 +2061,12 @@ impl VirtualSinkModal {
             if self.show_marker_table && active_count > 0 {
                 let db_vals = self.compute_current_fft(samples);
                 let n = db_vals.len();
-                let span_hz = sample_rate as f64;
-                let start_freq_hz = if center_freq_hz > 0.0 { center_freq_hz - span_hz / 2.0 } else { -span_hz / 2.0 };
+                let full_span_hz = sample_rate as f64;
+                let full_start_hz = if center_freq_hz > 0.0 { center_freq_hz - full_span_hz / 2.0 } else { -full_span_hz / 2.0 };
 
                 let ref_freq = self.spectrum_markers[0].freq_hz;
                 let ref_pwr = if n > 1 && self.spectrum_markers[0].enabled {
-                    let t = ((ref_freq - start_freq_hz) / span_hz).clamp(0.0, 1.0);
+                    let t = ((ref_freq - full_start_hz) / full_span_hz).clamp(0.0, 1.0);
                     let b = ((t * (n - 1) as f64).round() as usize).min(n - 1);
                     db_vals[b]
                 } else {
@@ -1552,55 +2088,61 @@ impl VirtualSinkModal {
                     .corner_radius(6.0)
                     .inner_margin(egui::Margin::symmetric(8, 6))
                     .show(ui, |ui| {
-                        egui::Grid::new("spectrum_marker_table_grid")
-                            .num_columns(6)
-                            .spacing([14.0, 4.0])
-                            .striped(true)
+                        ui.set_width(ui.available_width());
+                        egui::ScrollArea::horizontal()
+                            .auto_shrink([false, false])
                             .show(ui, |ui| {
-                                // Encabezados de tabla estructurada estilo laboratorio
-                                ui.label(RichText::new("Marcador").strong().size(11.0).color(theme.text_secondary()));
-                                ui.label(RichText::new("Tipo").strong().size(11.0).color(theme.text_secondary()));
-                                ui.label(RichText::new("Frecuencia").strong().size(11.0).color(theme.text_secondary()));
-                                ui.label(RichText::new("Potencia").strong().size(11.0).color(theme.text_secondary()));
-                                ui.label(RichText::new("Δ Frecuencia").strong().size(11.0).color(theme.text_secondary()));
-                                ui.label(RichText::new("Δ Potencia").strong().size(11.0).color(theme.text_secondary()));
-                                ui.end_row();
+                                egui::Grid::new("spectrum_marker_table_grid")
+                                    .num_columns(6)
+                                    .min_col_width(70.0)
+                                    .spacing([18.0, 6.0])
+                                    .striped(true)
+                                    .show(ui, |ui| {
+                                        // Encabezados de tabla estructurada estilo laboratorio
+                                        ui.label(RichText::new("Marcador").strong().size(11.0).color(theme.text_secondary()));
+                                        ui.label(RichText::new("Tipo").strong().size(11.0).color(theme.text_secondary()));
+                                        ui.label(RichText::new("Frecuencia").strong().size(11.0).color(theme.text_secondary()));
+                                        ui.label(RichText::new("Potencia").strong().size(11.0).color(theme.text_secondary()));
+                                        ui.label(RichText::new("Δ Frecuencia").strong().size(11.0).color(theme.text_secondary()));
+                                        ui.label(RichText::new("Δ Potencia").strong().size(11.0).color(theme.text_secondary()));
+                                        ui.end_row();
 
-                                for (i, m) in self.spectrum_markers.iter().enumerate() {
-                                    if !m.enabled { continue; }
-                                    let t = ((m.freq_hz - start_freq_hz) / span_hz).clamp(0.0, 1.0);
-                                    let b = if n > 1 { ((t * (n - 1) as f64).round() as usize).min(n - 1) } else { 0 };
-                                    let pwr = if n > 1 { db_vals[b] } else { -100.0 };
+                                        for (i, m) in self.spectrum_markers.iter().enumerate() {
+                                            if !m.enabled { continue; }
+                                            let t = ((m.freq_hz - full_start_hz) / full_span_hz).clamp(0.0, 1.0);
+                                            let b = if n > 1 { ((t * (n - 1) as f64).round() as usize).min(n - 1) } else { 0 };
+                                            let pwr = if n > 1 { db_vals[b] } else { -100.0 };
 
-                                    let freq_str = if center_freq_hz > 0.0 {
-                                        format!("{:.4} MHz", m.freq_hz / 1e6)
-                                    } else {
-                                        format!("{:+.2} kHz", m.freq_hz / 1e3)
-                                    };
+                                            let freq_str = if center_freq_hz > 0.0 {
+                                                format!("{:.4} MHz", m.freq_hz / 1e6)
+                                            } else {
+                                                format!("{:+.2} kHz", m.freq_hz / 1e3)
+                                            };
 
-                                    let (delta_f_str, delta_pwr_str) = if i > 0 && self.spectrum_markers[0].enabled {
-                                        (
-                                            format!("{:+.2} kHz", (m.freq_hz - ref_freq) / 1e3),
-                                            format!("{:+.2} dB", pwr - ref_pwr),
-                                        )
-                                    } else if i == 0 {
-                                        ("Ref (M1)".to_string(), "0.0 dB".to_string())
-                                    } else {
-                                        ("-".to_string(), "-".to_string())
-                                    };
+                                            let (delta_f_str, delta_pwr_str) = if i > 0 && self.spectrum_markers[0].enabled {
+                                                (
+                                                    format!("{:+.2} kHz", (m.freq_hz - ref_freq) / 1e3),
+                                                    format!("{:+.2} dB", pwr - ref_pwr),
+                                                )
+                                            } else if i == 0 {
+                                                ("Ref (M1)".to_string(), "0.0 dB".to_string())
+                                            } else {
+                                                ("-".to_string(), "-".to_string())
+                                            };
 
-                                    let col = marker_colors[i];
-                                    ui.label(RichText::new(format!("M{}", i + 1)).strong().size(11.0).color(col));
-                                    ui.label(RichText::new(match m.mode {
-                                        SpectrumMarkerMode::Normal => "Normal",
-                                        SpectrumMarkerMode::Delta => "Delta M1",
-                                    }).size(11.0).color(theme.text_secondary()));
-                                    ui.label(RichText::new(freq_str).monospace().size(11.0).color(col));
-                                    ui.label(RichText::new(format!("{:+.1} dBFS", pwr)).monospace().size(11.0).color(theme.text_primary()));
-                                    ui.label(RichText::new(delta_f_str).monospace().size(11.0).color(theme.text_secondary()));
-                                    ui.label(RichText::new(delta_pwr_str).monospace().size(11.0).color(theme.text_secondary()));
-                                    ui.end_row();
-                                }
+                                            let col = marker_colors[i];
+                                            ui.label(RichText::new(format!("M{}", i + 1)).strong().size(11.0).color(col));
+                                            ui.label(RichText::new(match m.mode {
+                                                SpectrumMarkerMode::Normal => "Normal",
+                                                SpectrumMarkerMode::Delta => "Delta M1",
+                                            }).size(11.0).color(theme.text_secondary()));
+                                            ui.label(RichText::new(freq_str).monospace().size(11.0).color(col));
+                                            ui.label(RichText::new(format!("{:+.1} dBFS", pwr)).monospace().size(11.0).color(theme.text_primary()));
+                                            ui.label(RichText::new(delta_f_str).monospace().size(11.0).color(theme.text_secondary()));
+                                            ui.label(RichText::new(delta_pwr_str).monospace().size(11.0).color(theme.text_secondary()));
+                                            ui.end_row();
+                                        }
+                                    });
                             });
                     });
             }
@@ -2454,6 +2996,17 @@ impl VirtualSinkModal {
             }
         }
 
+        // Actualizar Traza de Promedio (Average / Video Filter)
+        if self.average_buffer.len() != n {
+            self.average_buffer = db_vals.clone();
+        } else if self.show_average {
+            let depth = self.average_depth.max(2) as f32;
+            let alpha = 2.0 / (depth + 1.0);
+            for i in 0..n {
+                self.average_buffer[i] = self.average_buffer[i] * (1.0 - alpha) + db_vals[i] * alpha;
+            }
+        }
+
         db_vals
     }
 
@@ -2485,17 +3038,14 @@ impl VirtualSinkModal {
             Pos2::new(rect.max.x - 10.0, rect.max.y - margin_b),
         );
 
-        let span_ratio = (self.spectrum_span_ratio as f64).clamp(0.05, 1.0);
-        let span_hz = sample_rate as f64 * span_ratio;
-        let eff_center_hz = center_freq_hz + self.spectrum_center_offset_hz as f64;
-        let start_freq_hz = if center_freq_hz > 0.0 { eff_center_hz - span_hz / 2.0 } else { -span_hz / 2.0 + self.spectrum_center_offset_hz as f64 };
+        let (vis_start, _, vis_span) = self.get_visible_freq_range(sample_rate, center_freq_hz);
 
         // Arrastre interactivo de marcadores directamente sobre el lienzo
         if resp.dragged() || resp.clicked() {
             if let Some(pos) = resp.interact_pointer_pos() {
                 if plot_rect.contains(pos) && plot_rect.width() > 10.0 {
                     let tx = ((pos.x - plot_rect.min.x) / plot_rect.width()).clamp(0.0, 1.0) as f64;
-                    let freq_at_pointer = start_freq_hz + tx * span_hz;
+                    let freq_at_pointer = vis_start + tx * vis_span;
 
                     // Si hay un marcador activo seleccionado, arrastrarlo a la frecuencia señalada
                     let cur_idx = self.active_marker_idx.min(5);
@@ -2540,7 +3090,7 @@ impl VirtualSinkModal {
                 painter.line_segment([Pos2::new(x, plot_rect.min.y), Pos2::new(x, plot_rect.max.y)], Stroke::new(1.0, grid_col));
             }
 
-            let cur_freq_hz = start_freq_hz + (t as f64) * span_hz;
+            let cur_freq_hz = vis_start + (t as f64) * vis_span;
             let freq_label = if center_freq_hz > 0.0 {
                 let actual_mhz = cur_freq_hz / 1e6;
                 format!("{:.3}", actual_mhz)
@@ -2557,15 +3107,30 @@ impl VirtualSinkModal {
             Stroke::new(1.0, Color32::from_rgb(239, 68, 68).gamma_multiply(0.6)),
         );
 
+        let full_fs = sample_rate as f64;
+        let full_start = if center_freq_hz > 0.0 { center_freq_hz - full_fs / 2.0 } else { -full_fs / 2.0 };
+        let (vis_start, vis_end, vis_span) = self.get_visible_freq_range(sample_rate, center_freq_hz);
+
         if n > 1 {
+            // Helper para proyectar un arreglo de FFT completo hacia el canvas visible
+            let map_trace = |buffer: &[f32]| -> Vec<Pos2> {
+                let mut pts = Vec::with_capacity(n);
+                for i in 0..n {
+                    let f_bin = full_start + (i as f64 / (n - 1) as f64) * full_fs;
+                    if f_bin >= vis_start && f_bin <= vis_end {
+                        let tx = ((f_bin - vis_start) / vis_span).clamp(0.0, 1.0) as f32;
+                        let ty = ((buffer[i] - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
+                        let px = plot_rect.min.x + tx * plot_rect.width();
+                        let py = plot_rect.max.y - ty * plot_rect.height();
+                        pts.push(Pos2::new(px, py));
+                    }
+                }
+                pts
+            };
+
             // 1. Trazado Min Peak Hold (Magenta)
             if self.show_min_peak && self.min_peak_buffer.len() == n {
-                let min_pts: Vec<Pos2> = (0..n).map(|i| {
-                    let tx = i as f32 / (n - 1) as f32;
-                    let ty = ((self.min_peak_buffer[i] - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
-                    Pos2::new(plot_rect.min.x + tx * plot_rect.width(), plot_rect.max.y - ty * plot_rect.height())
-                }).collect();
-
+                let min_pts = map_trace(&self.min_peak_buffer);
                 for w in min_pts.windows(2) {
                     painter.line_segment([w[0], w[1]], Stroke::new(1.0, Color32::from_rgb(236, 72, 153).gamma_multiply(0.85)));
                 }
@@ -2573,24 +3138,22 @@ impl VirtualSinkModal {
 
             // 2. Trazado Max Peak Hold (Amarillo)
             if self.show_max_peak && self.max_peak_buffer.len() == n {
-                let peak_pts: Vec<Pos2> = (0..n).map(|i| {
-                    let tx = i as f32 / (n - 1) as f32;
-                    let ty = ((self.max_peak_buffer[i] - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
-                    Pos2::new(plot_rect.min.x + tx * plot_rect.width(), plot_rect.max.y - ty * plot_rect.height())
-                }).collect();
-
+                let peak_pts = map_trace(&self.max_peak_buffer);
                 for w in peak_pts.windows(2) {
                     painter.line_segment([w[0], w[1]], Stroke::new(1.0, Color32::from_rgb(234, 179, 8).gamma_multiply(0.85)));
                 }
             }
 
-            // 3. Trazado Espectro Activo (Cian brillante)
-            let live_pts: Vec<Pos2> = (0..n).map(|i| {
-                let tx = i as f32 / (n - 1) as f32;
-                let ty = ((db_vals[i] - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
-                Pos2::new(plot_rect.min.x + tx * plot_rect.width(), plot_rect.max.y - ty * plot_rect.height())
-            }).collect();
+            // 3. Trazado Promedio (Average / Video Filter - Verde Esmeralda)
+            if self.show_average && self.average_buffer.len() == n {
+                let avg_pts = map_trace(&self.average_buffer);
+                for w in avg_pts.windows(2) {
+                    painter.line_segment([w[0], w[1]], Stroke::new(1.5, Color32::from_rgb(34, 197, 94)));
+                }
+            }
 
+            // 4. Trazado Espectro Activo (Cian brillante)
+            let live_pts = map_trace(&db_vals);
             for w in live_pts.windows(2) {
                 painter.line_segment([w[0], w[1]], Stroke::new(1.5, Color32::from_rgb(56, 189, 248)));
             }
@@ -2606,21 +3169,17 @@ impl VirtualSinkModal {
             Color32::from_rgb(236, 72, 153),  // M6 Rosa
         ];
 
-        let span_ratio = (self.spectrum_span_ratio as f64).clamp(0.05, 1.0);
-        let span_hz = sample_rate as f64 * span_ratio;
-        let eff_center_hz = center_freq_hz + self.spectrum_center_offset_hz as f64;
-        let start_freq_hz = if center_freq_hz > 0.0 { eff_center_hz - span_hz / 2.0 } else { -span_hz / 2.0 + self.spectrum_center_offset_hz as f64 };
-
         for (m_idx, marker) in self.spectrum_markers.iter().enumerate() {
-            if !marker.enabled {
+            if !marker.enabled || marker.freq_hz < vis_start || marker.freq_hz > vis_end {
                 continue;
             }
             let col = marker_colors[m_idx % marker_colors.len()];
-            let t_pos = ((marker.freq_hz - start_freq_hz) / span_hz).clamp(0.0, 1.0) as f32;
+            let t_pos = ((marker.freq_hz - vis_start) / vis_span).clamp(0.0, 1.0) as f32;
             let mx = plot_rect.min.x + t_pos * plot_rect.width();
 
-            // Interpolación de potencia en el bin correspondiente
-            let bin_idx = ((t_pos * (n - 1) as f32).round() as usize).min(n - 1);
+            // Mapear frecuencia del marcador al bin exacto del espectro general
+            let bin_t = ((marker.freq_hz - full_start) / full_fs).clamp(0.0, 1.0);
+            let bin_idx = ((bin_t * (n - 1) as f64).round() as usize).min(n - 1);
             let my_db = db_vals[bin_idx];
             let ty = ((my_db - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
             let my = plot_rect.max.y - ty * plot_rect.height();
@@ -3631,7 +4190,11 @@ impl VirtualSinkModal {
         center_freq_hz: f64,
         theme: &AppTheme,
     ) -> image::RgbaImage {
-        let is_dark = *theme == AppTheme::Dark;
+        let is_dark = match self.png_config.theme_mode {
+            PngThemeMode::Auto => *theme == AppTheme::Dark,
+            PngThemeMode::ForceLight => false,
+            PngThemeMode::ForceDark => true,
+        };
         let w = 900u32;
         let h = 960u32;
         let bg_col = if is_dark { [8, 12, 18, 255] } else { [255, 255, 255, 255] };
@@ -3851,7 +4414,12 @@ impl VirtualSinkModal {
         center_freq_hz: f64,
         theme: &AppTheme,
     ) -> image::RgbaImage {
-        let is_dark = *theme == AppTheme::Dark;
+        let is_dark = match self.png_config.theme_mode {
+            PngThemeMode::Auto => *theme == AppTheme::Dark,
+            PngThemeMode::ForceLight => false,
+            PngThemeMode::ForceDark => true,
+        };
+
         let w = 1280u32;
         let h = 720u32;
         let bg_col = if is_dark { [6, 10, 16, 255] } else { [255, 255, 255, 255] };
@@ -3866,61 +4434,79 @@ impl VirtualSinkModal {
 
         let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba(bg_col));
 
-        // 1. Banner superior contextual
-        draw_rect_filled(&mut img, 0, 0, w, 85, banner_bg);
-        draw_line_horizontal(&mut img, 0, w, 85, border_col);
+        let full_fs = sample_rate as f64;
+        let full_start = if center_freq_hz > 0.0 { center_freq_hz - full_fs / 2.0 } else { -full_fs / 2.0 };
+        let (vis_start, vis_end, vis_span) = self.get_visible_freq_range(sample_rate, center_freq_hz);
 
-        draw_text_on_image(
-            &mut img,
-            24,
-            16,
-            "SIGNALS SDR - ESPECTRO DE FRECUENCIA RF",
-            title_col,
-            2,
-        );
-
-        let fc_str = if center_freq_hz > 0.0 {
-            format!("{:.3} MHz", center_freq_hz / 1e6)
-        } else {
-            "Banda Base I/Q".to_string()
-        };
-        let fs_str = if sample_rate >= 1_000_000 {
-            format!("{:.3} MSPS", sample_rate as f64 / 1e6)
-        } else {
-            format!("{:.1} kSPS", sample_rate as f64 / 1e3)
-        };
-        let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
-        let meta_line = format!("Fc: {} | Fs: {} | FFT: {} bins ({}) | {}", fc_str, fs_str, self.fft_size, self.fft_window.name(), now_str);
-        draw_text_on_image(&mut img, 24, 46, &meta_line, text_sec, 1);
-
-        // 2. Área del Espectro
         let margin_l = 80u32;
-        let margin_t = 110u32;
+        let margin_t = if self.png_config.include_banner { 110u32 } else { 30u32 };
         let margin_r = 30u32;
         let margin_b = 60u32;
         let plot_w = w - margin_l - margin_r;
         let plot_h = h - margin_t - margin_b;
 
+        // 1. Banner superior contextual
+        if self.png_config.include_banner {
+            draw_rect_filled(&mut img, 0, 0, w, 85, banner_bg);
+            draw_line_horizontal(&mut img, 0, w, 85, border_col);
+
+            draw_text_on_image(
+                &mut img,
+                24,
+                16,
+                "SIGNALS SDR - ESPECTRO DE FRECUENCIA RF",
+                title_col,
+                2,
+            );
+
+            let fc_str = if center_freq_hz > 0.0 {
+                format!("{:.3} MHz", center_freq_hz / 1e6)
+            } else {
+                "Banda Base I/Q".to_string()
+            };
+            let fs_str = if sample_rate >= 1_000_000 {
+                format!("{:.3} MSPS", sample_rate as f64 / 1e6)
+            } else {
+                format!("{:.1} kSPS", sample_rate as f64 / 1e3)
+            };
+            let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+            let meta_line = format!(
+                "Fc: {} | Fs: {} | Span: {:.1} kHz ({:.0}%) | FFT: {} bins ({}) | {}",
+                fc_str,
+                fs_str,
+                vis_span / 1e3,
+                self.spectrum_span_ratio * 100.0,
+                self.fft_size,
+                self.fft_window.name(),
+                now_str
+            );
+            draw_text_on_image(&mut img, 24, 46, &meta_line, text_sec, 1);
+        }
+
+        // 2. Área del Espectro
         draw_rect_filled(&mut img, margin_l, margin_t, plot_w, plot_h, plot_bg);
         draw_rect_outline(&mut img, margin_l, margin_t, plot_w, plot_h, plot_border);
 
         // Ejes verticales y cuadrícula de dB
-        for &db in &[-80.0f32, -60.0, -40.0, -20.0, 0.0] {
-            let t = ((db - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
+        let db_step = if (self.db_max - self.db_min) > 80.0 { 20.0 } else { 10.0 };
+        let mut cur_db = (self.db_max / db_step).floor() * db_step;
+        while cur_db >= self.db_min - 0.1 {
+            let t = ((cur_db - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
             let y = margin_t + plot_h - (t * plot_h as f32).round() as u32;
-            draw_dashed_line_horizontal(&mut img, margin_l, margin_l + plot_w, y, grid_line_col);
-            let label = format!("{:>4.0} dB", db);
+            if self.png_config.include_grid {
+                draw_dashed_line_horizontal(&mut img, margin_l, margin_l + plot_w, y, grid_line_col);
+            }
+            let label = format!("{:>4.0} dB", cur_db);
             draw_text_on_image(&mut img, 14, y - 4, &label, text_sec, 1);
+            cur_db -= db_step;
         }
 
         // Marcas de frecuencia en el eje horizontal X
         let freq_steps = 5;
-        let span = sample_rate as f64;
-        let start_f = center_freq_hz - span / 2.0;
         for i in 0..=freq_steps {
             let tx = i as f32 / freq_steps as f32;
             let px = margin_l + (tx * plot_w as f32).round() as u32;
-            let f = start_f + (tx as f64) * span;
+            let f = vis_start + (tx as f64) * vis_span;
             let f_str = if f.abs() >= 1e6 {
                 format!("{:.3}M", f / 1e6)
             } else {
@@ -3931,58 +4517,128 @@ impl VirtualSinkModal {
         }
         draw_text_on_image(&mut img, margin_l + plot_w / 2 - 50, h - 22, "FRECUENCIA (Hz)", title_col, 1);
 
-        // Trazar curva FFT
+        // Trazar curva FFT recortada al Span visible
         let db_vals = self.compute_current_fft(samples);
         let n = db_vals.len();
         if n > 1 {
-            let mut peak_val = -200.0f32;
-            let mut peak_idx = 0;
-            let mut sum_db = 0.0f32;
-
-            let pts: Vec<(i32, i32)> = (0..n).map(|i| {
-                let tx = i as f32 / (n - 1) as f32;
-                let val = db_vals[i];
-                if val > peak_val {
-                    peak_val = val;
-                    peak_idx = i;
+            let map_trace_img = |buffer: &[f32]| -> Vec<(i32, i32)> {
+                let mut pts = Vec::with_capacity(n);
+                for i in 0..n {
+                    let f_bin = full_start + (i as f64 / (n - 1) as f64) * full_fs;
+                    if f_bin >= vis_start && f_bin <= vis_end {
+                        let tx = ((f_bin - vis_start) / vis_span).clamp(0.0, 1.0) as f32;
+                        let ty = ((buffer[i] - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
+                        let px = (margin_l as f32 + tx * plot_w as f32).round() as i32;
+                        let py = (margin_t as f32 + (1.0 - ty) * plot_h as f32).round() as i32;
+                        pts.push((px, py));
+                    }
                 }
-                sum_db += val;
-                let ty = ((val - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
-                (
-                    (margin_l as f32 + tx * plot_w as f32).round() as i32,
-                    (margin_t as f32 + (1.0 - ty) * plot_h as f32).round() as i32,
-                )
-            }).collect();
+                pts
+            };
 
-            for window in pts.windows(2) {
+            // Curva Min Peak Hold si está activa
+            if self.png_config.spectrum_include_peaks && self.show_min_peak && self.min_peak_buffer.len() == n {
+                let pts_min = map_trace_img(&self.min_peak_buffer);
+                for window in pts_min.windows(2) {
+                    draw_line_segment(&mut img, window[0].0, window[0].1, window[1].0, window[1].1, [236, 72, 153, 200]);
+                }
+            }
+
+            // Curva Max Peak Hold si está activa
+            if self.png_config.spectrum_include_peaks && self.show_max_peak && self.max_peak_buffer.len() == n {
+                let pts_peak = map_trace_img(&self.max_peak_buffer);
+                for window in pts_peak.windows(2) {
+                    draw_line_segment(&mut img, window[0].0, window[0].1, window[1].0, window[1].1, [234, 179, 8, 200]);
+                }
+            }
+
+            // Curva Promedio (Average) si está activa
+            if self.png_config.spectrum_include_average && self.show_average && self.average_buffer.len() == n {
+                let pts_avg = map_trace_img(&self.average_buffer);
+                for window in pts_avg.windows(2) {
+                    draw_line_segment(&mut img, window[0].0, window[0].1, window[1].0, window[1].1, [34, 197, 94, 255]);
+                }
+            }
+
+            // Curva Espectro Activo
+            let live_pts = map_trace_img(&db_vals);
+            for window in live_pts.windows(2) {
                 draw_line_segment(&mut img, window[0].0, window[0].1, window[1].0, window[1].1, trace_col);
             }
 
-            // Resumen de Telemetría Espectral (esquina superior derecha)
-            let linear_pwr: Vec<f32> = db_vals.iter().map(|&db| 10.0f32.powf(db / 10.0)).collect();
-            let total_pwr: f32 = linear_pwr.iter().sum();
-            let mut sorted_pwr = linear_pwr.clone();
-            sorted_pwr.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-            let n0_bin = sorted_pwr[n / 4].max(1e-15);
-            let noise_pwr = n0_bin * n as f32;
-            let n0_db = 10.0 * n0_bin.log10();
-            let snr_str = if total_pwr > noise_pwr {
-                let snr_calc = 10.0 * ((total_pwr - noise_pwr) / noise_pwr).log10();
-                if snr_calc >= 45.0 {
-                    "> 45 dB (Ideal)".to_string()
-                } else {
-                    format!("{:.1} dB", snr_calc.max(0.0))
-                }
-            } else {
-                "0.0 dB".to_string()
-            };
-            let peak_freq = start_f + (peak_idx as f64 / (n - 1) as f64) * span;
+            // 3. Dibujar Marcadores de Laboratorio (M1..M6) sobre la imagen guardada
+            if self.png_config.spectrum_include_markers {
+                let marker_img_colors = [
+                    [239, 68, 68, 255],   // M1 Rojo
+                    [59, 130, 246, 255],  // M2 Azul
+                    [16, 185, 129, 255],  // M3 Verde
+                    [245, 158, 11, 255],  // M4 Amarillo
+                    [168, 85, 247, 255],  // M5 Violeta
+                    [236, 72, 153, 255],  // M6 Rosa
+                ];
 
-            draw_rect_filled(&mut img, w - 380, margin_t + 15, 340, 65, [14, 20, 30, 240]);
-            draw_rect_outline(&mut img, w - 380, margin_t + 15, 340, 65, [56, 189, 248, 120]);
-            draw_text_on_image(&mut img, w - 365, margin_t + 25, "MEDICION ESPECTRAL EN VIVO", [56, 189, 248, 255], 1);
-            draw_text_on_image(&mut img, w - 365, margin_t + 42, &format!("Pico Max: {:.1} dBFS @ {:.3} MHz", peak_val, peak_freq / 1e6), [203, 213, 225, 255], 1);
-            draw_text_on_image(&mut img, w - 365, margin_t + 58, &format!("SNR Estimado: {} | Piso: {:.0} dBFS", snr_str, n0_db), [34, 197, 94, 255], 1);
+                for (m_idx, marker) in self.spectrum_markers.iter().enumerate() {
+                    if !marker.enabled || marker.freq_hz < vis_start || marker.freq_hz > vis_end {
+                        continue;
+                    }
+                    let col = marker_img_colors[m_idx % marker_img_colors.len()];
+                    let tx = ((marker.freq_hz - vis_start) / vis_span).clamp(0.0, 1.0) as f32;
+                    let mx = margin_l + (tx * plot_w as f32).round() as u32;
+
+                    let bin_t = ((marker.freq_hz - full_start) / full_fs).clamp(0.0, 1.0);
+                    let bin_idx = ((bin_t * (n - 1) as f64).round() as usize).min(n - 1);
+                    let my_db = db_vals[bin_idx];
+                    let ty = ((my_db - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
+                    let my = margin_t + plot_h - (ty * plot_h as f32).round() as u32;
+
+                    // Línea vertical punteada
+                    draw_dashed_line_vertical(&mut img, mx, margin_t, margin_t + plot_h, [col[0], col[1], col[2], 120]);
+
+                    // Puntero y distintivo M1..M6
+                    let tag = format!("M{}", m_idx + 1);
+                    draw_rect_filled(&mut img, mx.saturating_sub(10), my.saturating_sub(18), 20, 14, col);
+                    draw_text_on_image(&mut img, mx.saturating_sub(6), my.saturating_sub(16), &tag, [255, 255, 255, 255], 1);
+                }
+            }
+
+            // 4. Resumen de Telemetría Espectral (esquina superior derecha)
+            if self.png_config.include_telemetry_box {
+                let mut peak_val = -200.0f32;
+                let mut peak_freq = vis_start;
+                for i in 0..n {
+                    let f = full_start + (i as f64 / (n - 1) as f64) * full_fs;
+                    if f >= vis_start && f <= vis_end && db_vals[i] > peak_val {
+                        peak_val = db_vals[i];
+                        peak_freq = f;
+                    }
+                }
+
+                let linear_pwr: Vec<f32> = db_vals.iter().map(|&db| 10.0f32.powf(db / 10.0)).collect();
+                let total_pwr: f32 = linear_pwr.iter().sum();
+                let mut sorted_pwr = linear_pwr.clone();
+                sorted_pwr.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                let n0_bin = sorted_pwr[n / 4].max(1e-15);
+                let noise_pwr = n0_bin * n as f32;
+                let n0_db = 10.0 * n0_bin.log10();
+                let snr_str = if total_pwr > noise_pwr {
+                    let snr_calc = 10.0 * ((total_pwr - noise_pwr) / noise_pwr).log10();
+                    if snr_calc >= 45.0 {
+                        "> 45 dB (Ideal)".to_string()
+                    } else {
+                        format!("{:.1} dB", snr_calc.max(0.0))
+                    }
+                } else {
+                    "0.0 dB".to_string()
+                };
+
+                let box_bg = if is_dark { [14, 20, 30, 240] } else { [245, 247, 250, 240] };
+                let box_border = if is_dark { [56, 189, 248, 120] } else { [37, 99, 235, 120] };
+                draw_rect_filled(&mut img, w - 380, margin_t + 15, 340, 65, box_bg);
+                draw_rect_outline(&mut img, w - 380, margin_t + 15, 340, 65, box_border);
+                draw_text_on_image(&mut img, w - 365, margin_t + 25, "MEDICION ESPECTRAL EN VIVO", title_col, 1);
+                draw_text_on_image(&mut img, w - 365, margin_t + 42, &format!("Pico: {:.1} dBFS @ {:.3} MHz", peak_val, peak_freq / 1e6), text_sec, 1);
+                draw_text_on_image(&mut img, w - 365, margin_t + 58, &format!("SNR Estimado: {} | DANL: {:.0} dBFS", snr_str, n0_db), [34, 197, 94, 255], 1);
+            }
         }
 
         img
@@ -3994,7 +4650,11 @@ impl VirtualSinkModal {
         center_freq_hz: f64,
         theme: &AppTheme,
     ) -> image::RgbaImage {
-        let is_dark = *theme == AppTheme::Dark;
+        let is_dark = match self.png_config.theme_mode {
+            PngThemeMode::Auto => *theme == AppTheme::Dark,
+            PngThemeMode::ForceLight => false,
+            PngThemeMode::ForceDark => true,
+        };
         let w = 1280u32;
         let h = 720u32;
         let bg_col = if is_dark { [6, 10, 16, 255] } else { [255, 255, 255, 255] };
@@ -4094,7 +4754,11 @@ impl VirtualSinkModal {
         _center_freq_hz: f64,
         theme: &AppTheme,
     ) -> image::RgbaImage {
-        let is_dark = *theme == AppTheme::Dark;
+        let is_dark = match self.png_config.theme_mode {
+            PngThemeMode::Auto => *theme == AppTheme::Dark,
+            PngThemeMode::ForceLight => false,
+            PngThemeMode::ForceDark => true,
+        };
         let w = 1280u32;
         let h = 720u32;
         let bg_col = if is_dark { [6, 10, 16, 255] } else { [255, 255, 255, 255] };
@@ -4109,35 +4773,37 @@ impl VirtualSinkModal {
         let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba(bg_col));
 
         // 1. Banner superior contextual
-        draw_rect_filled(&mut img, 0, 0, w, 85, banner_bg);
-        draw_line_horizontal(&mut img, 0, w, 85, border_col);
-
-        draw_text_on_image(
-            &mut img,
-            24,
-            16,
-            "SIGNALS SDR - SEÑAL EN DOMINIO DEL TIEMPO (I/Q)",
-            title_col,
-            2,
-        );
-
-        let fs_str = if sample_rate >= 1_000_000 {
-            format!("{:.3} MSPS", sample_rate as f64 / 1e6)
-        } else {
-            format!("{:.1} kSPS", sample_rate as f64 / 1e3)
-        };
-        let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
-        let meta_line = format!("Fs: {} | Ventana: {} muestras | {}", fs_str, self.time_window_samples, now_str);
-        draw_text_on_image(&mut img, 24, 46, &meta_line, text_sec, 1);
-
-        // 2. Área del Osciloscopio
         let margin_l = 80u32;
-        let margin_t = 110u32;
+        let margin_t = if self.png_config.include_banner { 110u32 } else { 30u32 };
         let margin_r = 30u32;
         let margin_b = 60u32;
         let plot_w = w - margin_l - margin_r;
         let plot_h = h - margin_t - margin_b;
 
+        if self.png_config.include_banner {
+            draw_rect_filled(&mut img, 0, 0, w, 85, banner_bg);
+            draw_line_horizontal(&mut img, 0, w, 85, border_col);
+
+            draw_text_on_image(
+                &mut img,
+                24,
+                16,
+                "SIGNALS SDR - SEÑAL EN DOMINIO DEL TIEMPO (I/Q)",
+                title_col,
+                2,
+            );
+
+            let fs_str = if sample_rate >= 1_000_000 {
+                format!("{:.3} MSPS", sample_rate as f64 / 1e6)
+            } else {
+                format!("{:.1} kSPS", sample_rate as f64 / 1e3)
+            };
+            let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+            let meta_line = format!("Fs: {} | Ventana: {} muestras | {}", fs_str, self.time_window_samples, now_str);
+            draw_text_on_image(&mut img, 24, 46, &meta_line, text_sec, 1);
+        }
+
+        // 2. Área del Osciloscopio
         draw_rect_filled(&mut img, margin_l, margin_t, plot_w, plot_h, plot_bg);
         draw_rect_outline(&mut img, margin_l, margin_t, plot_w, plot_h, plot_border);
 
@@ -4147,7 +4813,9 @@ impl VirtualSinkModal {
         // Marcas verticales y etiquetas de amplitud
         for &amp in &[-1.0f32, -0.5, 0.0, 0.5, 1.0] {
             let py = (center_y as f32 - (amp * 0.40 * plot_h as f32)).round() as u32;
-            draw_dashed_line_horizontal(&mut img, margin_l, margin_l + plot_w, py, grid_line_col);
+            if self.png_config.include_grid {
+                draw_dashed_line_horizontal(&mut img, margin_l, margin_l + plot_w, py, grid_line_col);
+            }
             let label = format!("{:>4.1}", amp);
             draw_text_on_image(&mut img, 20, py - 4, &label, text_sec, 1);
         }
@@ -4187,17 +4855,21 @@ impl VirtualSinkModal {
             }
         }
 
-        // Leyenda en la esquina superior derecha
+        // Leyenda en la esquina superior derecha con tema adaptativo
         let leg_x = w - 300;
         let leg_y = margin_t + 16;
-        draw_rect_filled(&mut img, leg_x, leg_y, 270, 75, [14, 20, 30, 230]);
-        draw_rect_outline(&mut img, leg_x, leg_y, 270, 75, [70, 90, 120, 255]);
+        let leg_bg = if is_dark { [14, 20, 30, 230] } else { [245, 247, 250, 240] };
+        let leg_border = if is_dark { [70, 90, 120, 255] } else { [180, 195, 210, 255] };
+        let leg_text = if is_dark { [203, 213, 225, 255] } else { [30, 41, 59, 255] };
+
+        draw_rect_filled(&mut img, leg_x, leg_y, 270, 75, leg_bg);
+        draw_rect_outline(&mut img, leg_x, leg_y, 270, 75, leg_border);
         draw_line_horizontal(&mut img, leg_x + 12, leg_x + 36, leg_y + 18, [59, 130, 246, 255]);
-        draw_text_on_image(&mut img, leg_x + 44, leg_y + 14, "Canal I (En fase)", [203, 213, 225, 255], 1);
+        draw_text_on_image(&mut img, leg_x + 44, leg_y + 14, "Canal I (En fase)", leg_text, 1);
         draw_line_horizontal(&mut img, leg_x + 12, leg_x + 36, leg_y + 38, [16, 185, 129, 255]);
-        draw_text_on_image(&mut img, leg_x + 44, leg_y + 34, "Canal Q (Cuadratura)", [203, 213, 225, 255], 1);
+        draw_text_on_image(&mut img, leg_x + 44, leg_y + 34, "Canal Q (Cuadratura)", leg_text, 1);
         draw_line_horizontal(&mut img, leg_x + 12, leg_x + 36, leg_y + 58, [245, 158, 11, 255]);
-        draw_text_on_image(&mut img, leg_x + 44, leg_y + 54, "Envolvente |IQ|", [203, 213, 225, 255], 1);
+        draw_text_on_image(&mut img, leg_x + 44, leg_y + 54, "Envolvente |IQ|", leg_text, 1);
 
         img
     }
@@ -4629,5 +5301,113 @@ mod tests {
                 assert!(v.is_finite());
             }
         }
+    }
+
+    #[test]
+    fn test_peak_search_and_excursion() {
+        let mut sink = VirtualSinkModal::new();
+        sink.peak_excursion_db = 4.0;
+        sink.peak_threshold_db = -60.0;
+
+        // Generar un espectro con ruido de fondo a -70 dB, un pico menor que no supera umbral,
+        // y dos picos notorios que cumplen con la excursión requerida
+        let mut db_vals = vec![-70.0f32; 100];
+        // Ruido menor a -62 dB (por debajo del threshold de -60 dB)
+        db_vals[15] = -62.0;
+
+        // Pico 1 en índice 30: valor -30 dB (cumple threshold y excursión > 4 dB con valles a -70 dB)
+        db_vals[29] = -45.0;
+        db_vals[30] = -30.0;
+        db_vals[31] = -45.0;
+
+        // Fluctuación pequeña en índice 50 (sube a -35 dB pero los valles adyacentes son -36 dB: excursión 1 dB < 4 dB)
+        // Para que la búsqueda de valle no continúe descendiendo al piso de ruido, delimitamos los hombros
+        db_vals[48] = -34.0;
+        db_vals[49] = -36.0;
+        db_vals[50] = -35.0;
+        db_vals[51] = -36.0;
+        db_vals[52] = -34.0;
+
+        // Pico 2 (Pico Global) en índice 70: valor -10 dB (cumple threshold y excursión > 4 dB con valles a -70 dB)
+        db_vals[69] = -25.0;
+        db_vals[70] = -10.0;
+        db_vals[71] = -25.0;
+
+        let sample_rate = 100_000;
+        let center_freq = 0.0; // Banda Base I/Q para que full_start sea -Fs/2
+        let (vis_start, _vis_end, vis_span) = sink.get_visible_freq_range(sample_rate, center_freq);
+
+        // 1. Búsqueda de Pico Global
+        sink.peak_search_global_db(&db_vals, sample_rate, center_freq);
+        let m1_freq = sink.spectrum_markers[0].freq_hz;
+        let expected_p2_freq = vis_start + (70.0 / 99.0) * vis_span;
+        assert!((m1_freq - expected_p2_freq).abs() < 500.0, "El pico global debe ser Pico 2 en idx 70");
+
+        // 2. Búsqueda de Pico hacia la izquierda (Next Left) desde Pico 2 -> debe saltar la fluctuación y encontrar Pico 1 en idx 30
+        sink.peak_search_next_left_db(&db_vals, sample_rate, center_freq);
+        let m1_left_freq = sink.spectrum_markers[0].freq_hz;
+        let expected_p1_freq = vis_start + (30.0 / 99.0) * vis_span;
+        assert!(
+            (m1_left_freq - expected_p1_freq).abs() < 500.0,
+            "Pico hacia la izquierda debe ubicar Pico 1 ignorando fluctuaciones. m1_left_freq={}, expected={}",
+            m1_left_freq,
+            expected_p1_freq
+        );
+
+        // 3. Búsqueda de Pico hacia la derecha (Next Right) desde Pico 1 -> debe volver a Pico 2
+        sink.peak_search_next_right_db(&db_vals, sample_rate, center_freq);
+        let m1_right_freq = sink.spectrum_markers[0].freq_hz;
+        assert!((m1_right_freq - expected_p2_freq).abs() < 500.0, "Pico hacia la derecha debe ubicar Pico 2");
+    }
+
+    #[test]
+    fn test_min_search_and_excursion() {
+        let mut sink = VirtualSinkModal::new();
+        sink.min_excursion_db = 4.0;
+
+        // Generar traza con valles (notch filter / atenuación)
+        let mut db_vals = vec![-20.0f32; 100];
+        // Valle 1 en idx 25: cae a -50 dB
+        db_vals[25] = -50.0;
+        // Valle 2 (Mínimo Global) en idx 75: cae a -85 dB
+        db_vals[75] = -85.0;
+
+        let sample_rate = 100_000;
+        let center_freq = 100_000.0;
+        let (vis_start, _vis_end, vis_span) = sink.get_visible_freq_range(sample_rate, center_freq);
+
+        sink.min_search_global_db(&db_vals, sample_rate, center_freq);
+        let m1_freq = sink.spectrum_markers[0].freq_hz;
+        let expected_min_freq = vis_start + (75.0 / 99.0) * vis_span;
+        assert!((m1_freq - expected_min_freq).abs() < 500.0, "Mínimo global debe caer en idx 75");
+
+        sink.min_search_next_left_db(&db_vals, sample_rate, center_freq);
+        let m1_left_freq = sink.spectrum_markers[0].freq_hz;
+        let expected_valle1_freq = vis_start + (25.0 / 99.0) * vis_span;
+        assert!((m1_left_freq - expected_valle1_freq).abs() < 500.0, "Mínimo a la izquierda debe hallar Valle 1");
+    }
+
+    #[test]
+    fn test_visible_freq_range_and_span_zoom() {
+        let mut sink = VirtualSinkModal::new();
+        let fs = 100_000;
+        let fc = 140_000_000.0;
+
+        // Span 100% (1.0), offset 0.0
+        sink.spectrum_span_ratio = 1.0;
+        sink.spectrum_center_offset_hz = 0.0;
+        let (v_start, v_end, v_span) = sink.get_visible_freq_range(fs, fc);
+        assert!((v_span - 100_000.0).abs() < 1e-3);
+        assert!((v_start - 139_950_000.0).abs() < 1e-3);
+        assert!((v_end - 140_050_000.0).abs() < 1e-3);
+
+        // Span 50% (0.5), offset +10 kHz
+        sink.spectrum_span_ratio = 0.5;
+        sink.spectrum_center_offset_hz = 10_000.0;
+        let (v_start50, v_end50, v_span50) = sink.get_visible_freq_range(fs, fc);
+        assert!((v_span50 - 50_000.0).abs() < 1e-3);
+        let expected_center = fc + 10_000.0;
+        assert!((v_start50 - (expected_center - 25_000.0)).abs() < 1e-3);
+        assert!((v_end50 - (expected_center + 25_000.0)).abs() < 1e-3);
     }
 }

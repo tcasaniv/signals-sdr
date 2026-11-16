@@ -366,21 +366,34 @@ pub fn render_m3_chip(
     let (rect, response) = ui.allocate_exact_size(desired_size, Sense::click());
 
     if ui.is_rect_visible(rect) {
+        let is_dark = *theme == AppTheme::Dark;
         let bg_color = if is_selected {
             theme.active_pill()
         } else if response.hovered() {
             theme.surface_container_high()
-        } else {
+        } else if is_dark {
             theme.card_bg()
+        } else {
+            Color32::from_rgb(255, 255, 255)
         };
+
         let stroke = Stroke::new(
             1.0_f32,
-            if is_selected { theme.accent_blue() } else { theme.card_border() },
+            if is_selected {
+                theme.accent_blue()
+            } else if is_dark {
+                theme.card_border()
+            } else {
+                Color32::from_rgb(203, 213, 225)
+            },
         );
+
         let text_color = if is_selected {
             theme.accent_blue()
-        } else {
+        } else if is_dark {
             theme.text_secondary()
+        } else {
+            Color32::from_rgb(51, 65, 85)
         };
 
         ui.painter().rect(rect, 12.0, bg_color, stroke, egui::StrokeKind::Inside);
