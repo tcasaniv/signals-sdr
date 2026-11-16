@@ -148,6 +148,29 @@ pub enum ScopeCursorMode {
     BothXY,   // Ambos simultáneos
 }
 
+/// Tipos de filtro conformador / adaptado para modulaciones digitales VSA
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PulseFilterType {
+    #[default]
+    RootRaisedCosine,
+    RaisedCosine,
+    HalfSine,
+    Rectangular,
+    None,
+}
+
+impl PulseFilterType {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::RootRaisedCosine => "Root Raised Cosine (RRC)",
+            Self::RaisedCosine => "Raised Cosine (RC Nyquist)",
+            Self::HalfSine => "Medio Seno (Half-Sine MSK)",
+            Self::Rectangular => "Rectangular (Integrate & Dump)",
+            Self::None => "Bypass (Sin Filtrado)",
+        }
+    }
+}
+
 /// Menú activo dentro del panel lateral derecho de ajustes
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SidePanelMenu {
@@ -324,6 +347,14 @@ pub struct VirtualSinkModal {
     pub pipeline_slug: String,
     pub auto_detected_sps: Option<usize>,
     pub export_status_message: Option<(String, bool)>,
+    // VSA DSP Cadena de Recepción (Filtro Adaptado & Costas PLL)
+    pub vsa_filter_type: PulseFilterType,
+    pub vsa_rrc_alpha: f32,
+    pub vsa_filter_span: usize,
+    pub costas_pll_enabled: bool,
+    pub costas_loop_bw: f32,
+    pub costas_estimated_freq_offset_hz: f32,
+    pub costas_locked: bool,
 }
 
 impl Default for VirtualSinkModal {
@@ -402,6 +433,13 @@ impl Default for VirtualSinkModal {
             pipeline_slug: String::new(),
             auto_detected_sps: None,
             export_status_message: None,
+            vsa_filter_type: PulseFilterType::RootRaisedCosine,
+            vsa_rrc_alpha: 0.6,
+            vsa_filter_span: 6,
+            costas_pll_enabled: true,
+            costas_loop_bw: 0.015,
+            costas_estimated_freq_offset_hz: 0.0,
+            costas_locked: false,
         }
     }
 }
@@ -415,6 +453,75 @@ impl VirtualSinkModal {
         self.max_peak_buffer.clear();
         self.min_peak_buffer.clear();
         self.average_buffer.clear();
+    }
+
+    /// Procesa la cadena VSA completa: filtro adaptado FIR, sincronización de símbolo y bucle de Costas PLL
+    pub fn process_vsa_symbols(
+        &mut self,
+        samples: &[(f32, f32)],
+        n_symbols_requested: usize,
+        sample_rate: u32,
+    ) -> (Vec<(f32, f32)>, f32, bool) {
+        if samples.is_empty() {
+            return (Vec::new(), 0.0, false);
+        }
+        let total_samples = samples.len();
+        let sps = self.constellation_sps.max(1);
+        let timing_phase = self.constellation_timing_phase % sps;
+        let oqpsk_delay = if self.constellation_oqpsk_deoffset && sps >= 2 { sps / 2 } else { 0 };
+        let aligned_start = (self.sample_cursor / sps) * sps;
+
+        let n_symbols = n_symbols_requested.min(total_samples / sps).max(1);
+        let taps = design_pulse_filter(self.vsa_filter_type, sps, self.vsa_rrc_alpha, self.vsa_filter_span);
+        let span_samples = taps.len();
+        let needed_samples = n_symbols * sps + span_samples + oqpsk_delay;
+
+        // Extraer ventana de muestras para filtrado
+        let mut window = Vec::with_capacity(needed_samples);
+        for i in 0..needed_samples {
+            let idx = (aligned_start + i) % total_samples;
+            window.push(samples[idx]);
+        }
+
+        let filtered = if self.vsa_filter_type != PulseFilterType::None {
+            apply_fir_filter(&window, &taps)
+        } else {
+            window
+        };
+
+        // Decimar símbolos en fase óptima
+        let mut raw_symbols = Vec::with_capacity(n_symbols);
+        for i in 0..n_symbols {
+            let s_idx = (i * sps + timing_phase) % filtered.len();
+            let q_idx = (s_idx + oqpsk_delay) % filtered.len();
+            raw_symbols.push((filtered[s_idx].0, filtered[q_idx].1));
+        }
+
+        let is_qpsk = !self.pipeline_slug.contains("morse") && !self.pipeline_slug.contains("cw") && self.pipeline_slug != "noaa_hrpt";
+
+        if self.costas_pll_enabled {
+            let (corrected, freq_hz, locked) = run_costas_loop_pll(
+                &raw_symbols,
+                self.costas_loop_bw,
+                is_qpsk,
+                self.constellation_carrier_phase_deg,
+                sample_rate,
+                sps,
+            );
+            self.costas_estimated_freq_offset_hz = freq_hz;
+            self.costas_locked = locked;
+            (corrected, freq_hz, locked)
+        } else {
+            let rot_rad = self.constellation_carrier_phase_deg.to_radians();
+            let (cos_rot, sin_rot) = (rot_rad.cos(), rot_rad.sin());
+            let mut rotated = Vec::with_capacity(n_symbols);
+            for &(i, q) in &raw_symbols {
+                rotated.push((i * cos_rot - q * sin_rot, i * sin_rot + q * cos_rot));
+            }
+            self.costas_estimated_freq_offset_hz = 0.0;
+            self.costas_locked = false;
+            (rotated, 0.0, false)
+        }
     }
 
     /// Calcula los límites de frecuencia visibles según el Span y desplazamiento activo
@@ -1169,7 +1276,7 @@ impl VirtualSinkModal {
                             self.render_time_domain_view(ui, theme, samples, sample_rate, avail_size);
                         }
                         VirtualSinkTab::Constellation => {
-                            self.render_constellation_view(ui, theme, samples, avail_size);
+                            self.render_constellation_view(ui, theme, samples, sample_rate, avail_size);
                         }
                     }
                 });
@@ -3989,6 +4096,7 @@ impl VirtualSinkModal {
         ui: &mut Ui,
         theme: &AppTheme,
         samples: &[(f32, f32)],
+        sample_rate: u32,
         size: Vec2,
     ) {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -4132,74 +4240,56 @@ impl VirtualSinkModal {
         }
 
         let total_samples = samples.len();
-        let sps = self.constellation_sps.max(1);
-        let timing_phase = self.constellation_timing_phase % sps;
-        let oqpsk_delay = if self.constellation_oqpsk_deoffset && sps >= 2 {
-            sps / 2
-        } else {
-            0
-        };
 
-        let rot_rad = self.constellation_carrier_phase_deg.to_radians();
-        let (cos_rot, sin_rot) = (rot_rad.cos(), rot_rad.sin());
+        if self.constellation_vsa_mode {
+            let (vsa_symbols, freq_hz, locked) = self.process_vsa_symbols(samples, self.constellation_points, sample_rate);
+            let n_symbols = vsa_symbols.len();
 
-        // Bloqueo de fase de símbolo: alinear el cursor a múltiplos exactos de SPS
-        // Esto previene que el avance continuo del cursor a 60 FPS desplace la fase de muestreo entre frames,
-        // eliminando por completo la alternancia/parpadeo entre el ojo óptimo y las transiciones de símbolo.
-        let aligned_start = (self.sample_cursor / sps) * sps;
+            // Distintivo de enganche de Costas PLL al lado del badge de norma
+            if self.costas_pll_enabled {
+                let pll_txt = if locked {
+                    format!("PLL: BLOQ ({:+.1} Hz)", freq_hz)
+                } else {
+                    "PLL: BUSCANDO...".to_string()
+                };
+                let pll_col = if locked { Color32::from_rgb(34, 197, 94) } else { Color32::from_rgb(234, 179, 8) };
+                painter.text(
+                    Pos2::new(badge_rect.max.x + 10.0, badge_rect.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    pll_txt,
+                    egui::FontId::monospace(10.0),
+                    pll_col,
+                );
+            }
 
-        // Normalización automática de símbolo en modo VSA: alinea la constelación con el círculo unitario (r=1.0)
-        let vsa_norm_gain = if self.constellation_vsa_mode {
-            let n_meas = 256.min(total_samples / sps);
             let mut sum_mag = 0.0f32;
             let mut count = 0usize;
-            for i in 0..n_meas {
-                let sample_idx = (aligned_start + i * sps + timing_phase) % total_samples;
-                let q_idx = (sample_idx + oqpsk_delay) % total_samples;
-                let m = (samples[sample_idx].0.powi(2) + samples[q_idx].1.powi(2)).sqrt();
+            for &(i_s, q_s) in &vsa_symbols {
+                let m = (i_s * i_s + q_s * q_s).sqrt();
                 if m > 1e-4 {
                     sum_mag += m;
                     count += 1;
                 }
             }
-            if count > 0 {
+            let vsa_norm_gain = if count > 0 {
                 let avg_m = sum_mag / count as f32;
                 if avg_m > 1e-4 { 1.0 / avg_m } else { 1.0 }
             } else {
                 1.0
-            }
-        } else {
-            1.0
-        };
+            };
+            let display_scale = effective_scale * vsa_norm_gain;
 
-        let display_scale = effective_scale * vsa_norm_gain;
-
-        if self.constellation_vsa_mode {
-            // Modo Símbolos VSA: 1 muestra por símbolo decimado en la fase óptima del ojo
-            let n_symbols = self.constellation_points.min(total_samples / sps);
-            for i in 0..n_symbols {
-                let sample_idx = (aligned_start + i * sps + timing_phase) % total_samples;
-                let raw_i = samples[sample_idx].0;
-
-                // Si OQPSK está activo, alinear el canal Q retardado Ts/2
-                let q_idx = (sample_idx + oqpsk_delay) % total_samples;
-                let raw_q = samples[q_idx].1;
-
-                // Rotación de portadora (desrotación de fase)
-                let i_rot = raw_i * cos_rot - raw_q * sin_rot;
-                let q_rot = raw_i * sin_rot + raw_q * cos_rot;
-
+            for (i, &(i_rot, q_rot)) in vsa_symbols.iter().enumerate() {
                 let pt = Pos2::new(center.x + i_rot * display_scale, center.y - q_rot * display_scale);
-
                 let age_factor = i as f32 / n_symbols.max(1) as f32;
-                let alpha = (90.0 + age_factor * 165.0) as u8;
+                let alpha = (120.0 + age_factor * 135.0) as u8;
                 let dot_col = Color32::from_rgba_premultiplied(56, 189, 248, alpha);
-
-                // Dibujar símbolo de decisión nítido
                 painter.circle_filled(pt, 2.5, dot_col);
             }
         } else {
             // Modo Trayectoria Cruda: Muestra continua con persistencia fósforo
+            let rot_rad = self.constellation_carrier_phase_deg.to_radians();
+            let (cos_rot, sin_rot) = (rot_rad.cos(), rot_rad.sin());
             let n = self.constellation_points.min(total_samples);
             let start = self.sample_cursor;
             for i in 0..n {
@@ -4209,7 +4299,7 @@ impl VirtualSinkModal {
                 let i_rot = raw_i * cos_rot - raw_q * sin_rot;
                 let q_rot = raw_i * sin_rot + raw_q * cos_rot;
 
-                let pt = Pos2::new(center.x + i_rot * display_scale, center.y - q_rot * display_scale);
+                let pt = Pos2::new(center.x + i_rot * effective_scale, center.y - q_rot * effective_scale);
 
                 let age_factor = i as f32 / n as f32;
                 let alpha = (50.0 + age_factor * 180.0) as u8;
@@ -5579,6 +5669,183 @@ pub fn find_trigger_index(
     }
 
     None
+}
+
+/// Diseña los coeficientes normalizados para un filtro conformador / adaptado VSA
+pub fn design_pulse_filter(filter_type: PulseFilterType, sps: usize, alpha: f32, span_symbols: usize) -> Vec<f32> {
+    let sps = sps.max(1);
+    match filter_type {
+        PulseFilterType::None => vec![1.0],
+        PulseFilterType::Rectangular => {
+            let val = 1.0 / (sps as f32).sqrt();
+            vec![val; sps]
+        }
+        PulseFilterType::HalfSine => {
+            let mut taps = Vec::with_capacity(sps);
+            for n in 0..sps {
+                let angle = std::f32::consts::PI * (n as f32 + 0.5) / (sps as f32);
+                taps.push(angle.sin());
+            }
+            let energy: f32 = taps.iter().map(|&x| x * x).sum();
+            let norm = energy.sqrt();
+            if norm > 1e-6 {
+                for t in &mut taps {
+                    *t /= norm;
+                }
+            }
+            taps
+        }
+        PulseFilterType::RootRaisedCosine => {
+            let num_taps = (span_symbols * sps + 1).max(3);
+            let mut taps = Vec::with_capacity(num_taps);
+            let half = (num_taps / 2) as i32;
+            let alpha = alpha.clamp(0.01, 1.0);
+            for i in -half..=half {
+                let t = (i as f32) / (sps as f32);
+                let val = if t.abs() < 1e-6 {
+                    1.0 - alpha + (4.0 * alpha / std::f32::consts::PI)
+                } else if ((4.0 * alpha * t).abs() - 1.0).abs() < 1e-3 {
+                    (alpha / (2.0f32.sqrt())) * (
+                        (1.0 + 2.0 / std::f32::consts::PI) * (std::f32::consts::PI / (4.0 * alpha)).sin() +
+                        (1.0 - 2.0 / std::f32::consts::PI) * (std::f32::consts::PI / (4.0 * alpha)).cos()
+                    )
+                } else {
+                    let num = (std::f32::consts::PI * t * (1.0 - alpha)).sin() + 4.0 * alpha * t * (std::f32::consts::PI * t * (1.0 + alpha)).cos();
+                    let den = std::f32::consts::PI * t * (1.0 - (4.0 * alpha * t).powi(2));
+                    num / den
+                };
+                taps.push(val);
+            }
+            let energy: f32 = taps.iter().map(|&x| x * x).sum();
+            let norm = energy.sqrt();
+            if norm > 1e-6 {
+                for t in &mut taps {
+                    *t /= norm;
+                }
+            }
+            taps
+        }
+        PulseFilterType::RaisedCosine => {
+            let num_taps = (span_symbols * sps + 1).max(3);
+            let mut taps = Vec::with_capacity(num_taps);
+            let half = (num_taps / 2) as i32;
+            let alpha = alpha.clamp(0.01, 1.0);
+            for i in -half..=half {
+                let t = (i as f32) / (sps as f32);
+                let val = if t.abs() < 1e-6 {
+                    1.0
+                } else if ((2.0 * alpha * t).abs() - 1.0).abs() < 1e-3 {
+                    (std::f32::consts::PI / 4.0) * (std::f32::consts::PI / (2.0 * alpha)).sin() / (std::f32::consts::PI / (2.0 * alpha))
+                } else {
+                    let sinc = (std::f32::consts::PI * t).sin() / (std::f32::consts::PI * t);
+                    let cos_part = (std::f32::consts::PI * alpha * t).cos();
+                    let den = 1.0 - (2.0 * alpha * t).powi(2);
+                    sinc * cos_part / den
+                };
+                taps.push(val);
+            }
+            let energy: f32 = taps.iter().map(|&x| x * x).sum();
+            let norm = energy.sqrt();
+            if norm > 1e-6 {
+                for t in &mut taps {
+                    *t /= norm;
+                }
+            }
+            taps
+        }
+    }
+}
+
+/// Aplica convolución FIR circular/periódica a una ventana de muestras complejas I/Q
+pub fn apply_fir_filter(samples: &[(f32, f32)], taps: &[f32]) -> Vec<(f32, f32)> {
+    if taps.len() <= 1 || samples.is_empty() {
+        return samples.to_vec();
+    }
+    let n_samples = samples.len();
+    let n_taps = taps.len();
+    let half = n_taps / 2;
+    let mut out = Vec::with_capacity(n_samples);
+
+    for n in 0..n_samples {
+        let mut sum_i = 0.0f32;
+        let mut sum_q = 0.0f32;
+        for (k, &tap) in taps.iter().enumerate() {
+            let idx = (n as isize + half as isize - k as isize).rem_euclid(n_samples as isize) as usize;
+            sum_i += tap * samples[idx].0;
+            sum_q += tap * samples[idx].1;
+        }
+        out.push((sum_i, sum_q));
+    }
+    out
+}
+
+/// Bucle de Costas Digital de 2º Orden para corrección de fase y frecuencia portadora residual
+pub fn run_costas_loop_pll(
+    symbols: &[(f32, f32)],
+    loop_bw: f32,
+    is_qpsk: bool,
+    manual_phase_deg: f32,
+    sample_rate: u32,
+    sps: usize,
+) -> (Vec<(f32, f32)>, f32, bool) {
+    if symbols.is_empty() {
+        return (Vec::new(), 0.0, false);
+    }
+    let n = symbols.len();
+    let mut out = Vec::with_capacity(n);
+
+    // Parámetros de bucle PLL de 2º orden
+    let bw = loop_bw.clamp(0.001, 0.1);
+    let damping = std::f32::consts::FRAC_1_SQRT_2; // 0.707
+    let theta_n = (4.0 * damping / (1.0 + 2.0 * damping + damping * damping)) * bw;
+    let kp = (4.0 * damping * theta_n) / (1.0 + 2.0 * damping * theta_n + theta_n * theta_n);
+    let ki = (4.0 * theta_n * theta_n) / (1.0 + 2.0 * damping * theta_n + theta_n * theta_n);
+
+    let mut phase = manual_phase_deg.to_radians();
+    let mut freq = 0.0f32;
+    let mut abs_error_sum = 0.0f32;
+
+    for &(raw_i, raw_q) in symbols {
+        // Desrotación por la fase estimada actual
+        let cos_p = phase.cos();
+        let sin_p = phase.sin();
+        let rot_i = raw_i * cos_p + raw_q * sin_p;
+        let rot_q = -raw_i * sin_p + raw_q * cos_p;
+        out.push((rot_i, rot_q));
+
+        // Detector de Error de Fase (PED)
+        let err = if is_qpsk {
+            let sign_i = if rot_i >= 0.0 { 1.0 } else { -1.0 };
+            let sign_q = if rot_q >= 0.0 { 1.0 } else { -1.0 };
+            let mag = (rot_i * rot_i + rot_q * rot_q).max(1e-4);
+            (sign_i * rot_q - sign_q * rot_i) / mag
+        } else {
+            // BPSK Costas: e = I * Q
+            let mag = (rot_i * rot_i + rot_q * rot_q).max(1e-4);
+            (rot_i * rot_q) / mag
+        };
+
+        abs_error_sum += err.abs();
+
+        // Filtro de lazo proporcional-integral
+        freq += ki * err;
+        freq = freq.clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
+        phase += freq + kp * err;
+        // Mantener fase en [-pi, pi]
+        if phase > std::f32::consts::PI {
+            phase -= 2.0 * std::f32::consts::PI;
+        } else if phase < -std::f32::consts::PI {
+            phase += 2.0 * std::f32::consts::PI;
+        }
+    }
+
+    // Frecuencia residual estimada en Hz: freq * baud_rate / (2 * pi)
+    let baud_rate = (sample_rate as f32) / (sps.max(1) as f32);
+    let estimated_freq_offset_hz = freq * baud_rate / (2.0 * std::f32::consts::PI);
+    let avg_error = abs_error_sum / (n as f32);
+    let is_locked = avg_error < 0.35;
+
+    (out, estimated_freq_offset_hz, is_locked)
 }
 
 /// Encuentra la fase de muestreo óptima del ojo para maximizar la apertura de constelación
