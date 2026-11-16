@@ -10,6 +10,24 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ## [0.5.0] - 2026-11-14
 
 ### Añadido (Features)
+- **Suite Profesional de Cascada Espectral (Waterfall / Espectrograma)**:
+  - **Ejes Calibrados de Tiempo y Frecuencia**:
+    - Eje vertical izquierdo con marcas de tiempo transcurrido en segundos (`-0.0s`, `-1.0s`, `-2.0s`) o minutos (`-1.0m`, `-2.0m`).
+    - Eje horizontal inferior con frecuencia calibrada en MHz / kHz.
+  - **Líneas de Intervalo Temporal Configurables**:
+    - Retícula horizontal sobre la cascada con intervalo seleccionable por el usuario (0.5 s, 1.0 s, 2.0 s, 5.0 s, 10.0 s, 30.0 s, 1.0 min, 2.0 min, 5.0 min).
+  - **Sincronización de Span y Marcadores con Espectro RF**:
+    - Opción para heredar el zoom (Span) y desviación de frecuencia del analizador de espectro, o ajuste independiente.
+    - Proyección visual de los marcadores activos $M_1 \dots M_6$ superpuestos verticalmente en la cascada con distintivos identificadores de color.
+  - **Autoescala Dinámica de Colores (Auto dB)**:
+    - Botón de cálculo automático de límites `dB Mín` y `dB Máx` según percentiles reales del piso de ruido y picos de señal en memoria.
+  - **Exportación PNG Enriquecida de Cascada**:
+    - Capturas en PNG que incluyen marcas temporales, frecuencia calibrada, retícula y proyección de marcadores activos.
+- **Iconografía 100% Vectorial con `egui_icons`**:
+  - Reemplazo integral de emojis y flechas de texto crudo (`->`, `←`, `→`) en botones de navegación, transiciones de flujo y marcadores de laboratorio por iconos tipográficos vectoriales de Google Material Icons (`ICON_ARROW_FORWARD`, `ICON_ARROW_BACK`, `ICON_CHEVRON_LEFT`, `ICON_CHEVRON_RIGHT`, `ICON_AUTO_AWESOME`, `ICON_QUERY_STATS`, etc.).
+- **Corrección de Geometría y Contraste en Instrumento Virtual**:
+  - **Ajuste de Margen y Ancho del Drawer**: Cálculo estricto de padding y ancho máximo del panel lateral de ajustes para evitar cualquier desbordamiento o corte hacia el borde derecho de la pantalla.
+  - **Leyendas y Badges Adaptativos**: El distintivo de norma ("RF" en constelación), la leyenda de canales del osciloscopio y el título de la cascada ahora emplean colores y superficies de alto contraste calibradas tanto para Modo Claro como Modo Oscuro.
 - **Suite de Instrumentación de Laboratorio y Panel Flexible de Control**:
   - **Zoom Físico de Span Espectral y Desplazamiento en Tiempo Real**:
     - Mapeo físico exacto de los bins FFT hacia las coordenadas de pantalla interactiva y generador de capturas PNG con recorte estricto al rango de frecuencia visible $[f_{\text{start}}, f_{\text{end}}]$, logrando que reducir el Span (100%, 50%, 25%, 10%, 5%) expanda físicamente el trazado espectral y que el slider de desplazamiento central traslade la traza con suavidad en frecuencia.

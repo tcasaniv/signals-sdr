@@ -277,10 +277,20 @@ pub struct VirtualSinkModal {
     pub active_marker_idx: usize,
     pub show_marker_table: bool,
     pub png_config: PngExportConfig,
-    // Cascada Waterfall
+    // Cascada Waterfall Avanzada
     pub waterfall_history: VecDeque<Vec<f32>>,
+    pub waterfall_timestamps: VecDeque<f32>,
+    pub waterfall_elapsed_time: f32,
     pub max_waterfall_rows: usize,
     pub waterfall_resolution_mode: usize, // 0=64, 1=128, 2=256, 3=512, 4=Nativa
+    pub waterfall_show_freq_axis: bool,
+    pub waterfall_show_time_axis: bool,
+    pub waterfall_show_time_grid: bool,
+    pub waterfall_time_grid_interval_secs: f32,
+    pub waterfall_sync_span: bool,
+    pub waterfall_span_ratio: f32,
+    pub waterfall_center_offset_hz: f32,
+    pub waterfall_show_markers: bool,
     // Dominio del tiempo (Osciloscopio con Trigger)
     pub show_i: bool,
     pub show_q: bool,
@@ -349,8 +359,18 @@ impl Default for VirtualSinkModal {
             show_marker_table: false,
             png_config: PngExportConfig::default(),
             waterfall_history: VecDeque::new(),
+            waterfall_timestamps: VecDeque::new(),
+            waterfall_elapsed_time: 0.0,
             max_waterfall_rows: 80,
             waterfall_resolution_mode: 2, // 256 columnas (Alta)
+            waterfall_show_freq_axis: true,
+            waterfall_show_time_axis: true,
+            waterfall_show_time_grid: true,
+            waterfall_time_grid_interval_secs: 1.0,
+            waterfall_sync_span: true,
+            waterfall_span_ratio: 1.0,
+            waterfall_center_offset_hz: 0.0,
+            waterfall_show_markers: true,
             show_i: true,
             show_q: true,
             show_envelope: true,
@@ -765,6 +785,33 @@ impl VirtualSinkModal {
         self.db_min = ((min_val - 10.0).floor()).clamp(-160.0, self.db_max - 20.0);
     }
 
+    /// Autoescala adaptativa para la paleta de colores de la Cascada (Waterfall)
+    /// Calcula percentiles del piso de ruido y de los picos para maximizar el rango dinámico visual.
+    pub fn autoscale_waterfall_db(&mut self, samples: &[(f32, f32)]) {
+        let mut vals = Vec::new();
+        if !self.waterfall_history.is_empty() {
+            for row in self.waterfall_history.iter().take(8) {
+                vals.extend_from_slice(row);
+            }
+        } else if !samples.is_empty() {
+            vals = self.compute_current_fft(samples);
+        }
+
+        if vals.is_empty() {
+            return;
+        }
+
+        vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let len = vals.len();
+        let p10_idx = ((len as f32 * 0.10) as usize).min(len - 1);
+        let p98_idx = ((len as f32 * 0.98) as usize).min(len - 1);
+        let floor_db = vals[p10_idx];
+        let peak_db = vals[p98_idx];
+
+        self.db_min = ((floor_db - 3.0).floor()).clamp(-150.0, 10.0);
+        self.db_max = ((peak_db + 6.0).ceil()).clamp(self.db_min + 12.0, 40.0);
+    }
+
     /// Autoset inteligente para osciloscopio: analiza la señal y configura escala V, base de tiempo y trigger
     pub fn auto_set_scope(&mut self, samples: &[(f32, f32)], sample_rate: u32) {
         if samples.is_empty() {
@@ -982,13 +1029,16 @@ impl VirtualSinkModal {
         let total_w = ui.available_width();
         let show_side_panel = self.side_panel_open;
         let is_wide = total_w >= 820.0;
-        let side_panel_w = 300.0f32.min(total_w * 0.40).max(260.0);
+        let side_panel_outer_w = 280.0f32.min(total_w * 0.36).max(250.0);
+        let spacing = 8.0;
+        let margin_h = 10.0;
+        let side_panel_inner_w = side_panel_outer_w - (2.0 * margin_h) - 2.0;
 
         if is_wide {
             // Layout Escritorio: Canvas principal a la izquierda y Panel lateral flexible a la derecha
             if show_side_panel {
                 ui.horizontal_top(|ui| {
-                    let main_area_w = (total_w - side_panel_w - 12.0).max(320.0);
+                    let main_area_w = (total_w - side_panel_outer_w - spacing).max(320.0);
                     ui.allocate_ui_with_layout(
                         Vec2::new(main_area_w, ui.available_height()),
                         egui::Layout::top_down(egui::Align::Min),
@@ -997,16 +1047,17 @@ impl VirtualSinkModal {
                         },
                     );
 
-                    ui.add_space(8.0);
+                    ui.add_space(spacing);
 
-                    // Panel lateral derecho vertical de menús y submenús
+                    // Panel lateral derecho vertical de menús y submenús (ajustado para no desbordar)
                     Frame::new()
                         .fill(if *theme == AppTheme::Dark { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
                         .stroke(Stroke::new(1.0, theme.card_border()))
                         .corner_radius(8.0)
-                        .inner_margin(egui::Margin::symmetric(10, 8))
+                        .inner_margin(egui::Margin::symmetric(margin_h as i8, 8))
                         .show(ui, |ui| {
-                            ui.set_width(side_panel_w);
+                            ui.set_width(side_panel_inner_w);
+                            ui.set_max_width(side_panel_inner_w);
                             self.render_vertical_side_panel(ui, theme, samples, sample_rate, center_freq_hz);
                         });
                 });
@@ -1372,18 +1423,19 @@ impl VirtualSinkModal {
         center_freq_hz: f64,
     ) {
         ui.vertical(|ui| {
-            // Encabezado de navegación con botón atrás [<-] si está en submenú y [X] para cerrar panel
+            // Encabezado de navegación con botón atrás de Material Icons si está en submenú y botón cerrar
             ui.horizontal(|ui| {
                 if self.active_side_menu != SidePanelMenu::Root {
-                    let (back_rect, back_resp) = ui.allocate_exact_size(Vec2::new(26.0, 26.0), Sense::click());
-                    if back_resp.clicked() {
+                    let back_btn = egui::Button::new(
+                        RichText::new(icons::ICON_ARROW_BACK.codepoint)
+                            .size(15.0)
+                            .color(theme.accent_blue()),
+                    )
+                    .frame(false);
+                    if ui.add(back_btn).on_hover_text("Volver al menú principal de ajustes").clicked() {
                         self.active_side_menu = SidePanelMenu::Root;
                     }
-                    if back_resp.hovered() {
-                        ui.painter().rect_filled(back_rect, 13.0, theme.surface_container_high());
-                    }
-                    icons::draw_back_arrow(ui, back_rect, theme.accent_blue());
-                    ui.add_space(4.0);
+                    ui.add_space(2.0);
                 }
 
                 let title = match self.active_side_menu {
@@ -1657,15 +1709,20 @@ impl VirtualSinkModal {
 
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                            if ui.button(RichText::new("Pico Global").size(11.0).strong().color(theme.accent_blue()))
+                            let peak_global_text = format!("{} Pico Global", icons::ICON_QUERY_STATS.codepoint);
+                            if ui.button(RichText::new(peak_global_text).size(11.0).strong().color(theme.accent_blue()))
                                 .on_hover_text("Ubica el marcador en el pico más alto de la banda visible").clicked() {
                                 self.peak_search_global(samples, sample_rate, center_freq_hz);
                             }
-                            if ui.button(RichText::new("← Pico").size(11.0))
+
+                            let peak_prev_text = format!("{} Pico", icons::ICON_CHEVRON_LEFT.codepoint);
+                            if ui.button(RichText::new(peak_prev_text).size(11.0))
                                 .on_hover_text("Busca el siguiente pico local hacia la izquierda cumpliendo Peak Excursion").clicked() {
                                 self.peak_search_next_left(samples, sample_rate, center_freq_hz);
                             }
-                            if ui.button(RichText::new("Pico →").size(11.0))
+
+                            let peak_next_text = format!("Pico {}", icons::ICON_CHEVRON_RIGHT.codepoint);
+                            if ui.button(RichText::new(peak_next_text).size(11.0))
                                 .on_hover_text("Busca el siguiente pico local hacia la derecha cumpliendo Peak Excursion").clicked() {
                                 self.peak_search_next_right(samples, sample_rate, center_freq_hz);
                             }
@@ -1674,15 +1731,20 @@ impl VirtualSinkModal {
                         ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                            if ui.button(RichText::new("Mínimo Global").size(11.0).color(theme.text_secondary()))
+                            let min_global_text = format!("{} Mínimo Global", icons::ICON_EXPAND_MORE.codepoint);
+                            if ui.button(RichText::new(min_global_text).size(11.0).color(theme.text_secondary()))
                                 .on_hover_text("Ubica el marcador en el punto más bajo del piso de ruido / filtro notch").clicked() {
                                 self.min_search_global(samples, sample_rate, center_freq_hz);
                             }
-                            if ui.button(RichText::new("← Mín").size(11.0))
+
+                            let min_prev_text = format!("{} Mín", icons::ICON_CHEVRON_LEFT.codepoint);
+                            if ui.button(RichText::new(min_prev_text).size(11.0))
                                 .on_hover_text("Busca el siguiente valle local hacia la izquierda cumpliendo Min Excursion").clicked() {
                                 self.min_search_next_left(samples, sample_rate, center_freq_hz);
                             }
-                            if ui.button(RichText::new("Mín →").size(11.0))
+
+                            let min_next_text = format!("Mín {}", icons::ICON_CHEVRON_RIGHT.codepoint);
+                            if ui.button(RichText::new(min_next_text).size(11.0))
                                 .on_hover_text("Busca el siguiente valle local hacia la derecha cumpliendo Min Excursion").clicked() {
                                 self.min_search_next_right(samples, sample_rate, center_freq_hz);
                             }
@@ -1856,7 +1918,30 @@ impl VirtualSinkModal {
                     ui.add(egui::Slider::new(&mut self.constellation_points, 256..=4096));
                 }
                 SidePanelMenu::WaterfallSettings => {
-                    ui.label(RichText::new("Resolución de Columnas:").size(11.5).strong().color(theme.accent_blue()));
+                    // Botón Autoescala de Colores (Auto dB)
+                    let autoscale_btn = egui::Button::new(
+                        RichText::new(format!("{} Autoescala de Colores (Auto dB)", icons::ICON_AUTO_AWESOME.codepoint))
+                            .size(11.5)
+                            .strong()
+                            .color(Color32::WHITE),
+                    )
+                    .fill(theme.accent_blue())
+                    .corner_radius(6.0)
+                    .min_size(Vec2::new(ui.available_width() - 4.0, 28.0));
+                    if ui.add(autoscale_btn).on_hover_text("Calcula automáticamente los límites dB Mín y dB Máx según los percentiles de piso de ruido y picos").clicked() {
+                        self.autoscale_waterfall_db(samples);
+                    }
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Límites Dinámicos de Color (dB):").size(11.0).color(theme.text_secondary()));
+                    ui.add(egui::Slider::new(&mut self.db_min, -160.0..=-20.0).suffix(" dB Mín"));
+                    ui.add(egui::Slider::new(&mut self.db_max, -40.0..=40.0).suffix(" dB Máx"));
+
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+
+                    ui.label(RichText::new("Resolución y Buffer:").size(11.5).strong().color(theme.accent_blue()));
                     egui::ComboBox::from_id_salt("side_waterfall_res")
                         .selected_text(match self.waterfall_resolution_mode {
                             0 => "Baja (64 columnas)",
@@ -1874,10 +1959,109 @@ impl VirtualSinkModal {
                             ui.selectable_value(&mut self.waterfall_resolution_mode, 4, "Nativa (FFT completa)");
                         });
 
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("Tramas en Historia:").size(11.0).color(theme.text_secondary()));
+                    ui.add(egui::Slider::new(&mut self.max_waterfall_rows, 30..=300).suffix(" tramas"));
+
                     ui.add_space(8.0);
-                    ui.label(RichText::new("Límites de Color (dB):").size(11.0).color(theme.text_secondary()));
-                    ui.add(egui::Slider::new(&mut self.db_min, -140.0..=-30.0).suffix(" dB Mín"));
-                    ui.add(egui::Slider::new(&mut self.db_max, -30.0..=30.0).suffix(" dB Máx"));
+                    ui.separator();
+                    ui.add_space(6.0);
+
+                    // Ejes y Retículas Temporales
+                    ui.label(RichText::new("Ejes y Retículas de Tiempo:").size(11.5).strong().color(theme.accent_blue()));
+                    ui.checkbox(&mut self.waterfall_show_time_axis, RichText::new("Mostrar Eje de Tiempo (s)").size(11.0))
+                        .on_hover_text("Muestra el eje vertical calibrado con marcas de tiempo transcurrido");
+                    ui.checkbox(&mut self.waterfall_show_time_grid, RichText::new("Líneas de Intervalo Temporal").size(11.0))
+                        .on_hover_text("Dibuja líneas horizontales en la cascada en múltiplos de segundos/minutos");
+
+                    if self.waterfall_show_time_grid || self.waterfall_show_time_axis {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Intervalo:").size(11.0).color(theme.text_secondary()));
+                            let cur_interval_str = if self.waterfall_time_grid_interval_secs >= 60.0 {
+                                format!("{:.0} min", self.waterfall_time_grid_interval_secs / 60.0)
+                            } else {
+                                format!("{:.1} s", self.waterfall_time_grid_interval_secs)
+                            };
+                            egui::ComboBox::from_id_salt("side_waterfall_interval")
+                                .selected_text(cur_interval_str)
+                                .width(ui.available_width() - 10.0)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 0.5, "0.5 s");
+                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 1.0, "1.0 s");
+                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 2.0, "2.0 s");
+                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 5.0, "5.0 s");
+                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 10.0, "10.0 s");
+                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 30.0, "30.0 s");
+                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 60.0, "1.0 min (60 s)");
+                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 120.0, "2.0 min (120 s)");
+                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 300.0, "5.0 min (300 s)");
+                                });
+                        });
+                    }
+
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+
+                    // Ejes de Frecuencia y Zoom (Span)
+                    ui.label(RichText::new("Frecuencia, Span y Marcadores:").size(11.5).strong().color(theme.accent_blue()));
+                    ui.checkbox(&mut self.waterfall_show_freq_axis, RichText::new("Mostrar Eje de Frecuencia").size(11.0));
+                    ui.checkbox(&mut self.waterfall_sync_span, RichText::new("Sincronizar Span con Espectro").size(11.0))
+                        .on_hover_text("Hereda el zoom (span) y desplazamiento de frecuencia configurados en la pestaña de Espectro RF");
+
+                    if !self.waterfall_sync_span {
+                        ui.label(RichText::new("Span de Cascada (Zoom):").size(10.5).color(theme.text_secondary()));
+                        let span_str = match (self.waterfall_span_ratio * 100.0).round() as i32 {
+                            100 => "100% (Span Completo)",
+                            50 => "50% (Zoom 2x)",
+                            25 => "25% (Zoom 4x)",
+                            10 => "10% (Zoom 10x)",
+                            _ => "5% (Zoom 20x)",
+                        };
+                        egui::ComboBox::from_id_salt("side_waterfall_span_sel")
+                            .selected_text(span_str)
+                            .width(ui.available_width() - 10.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.waterfall_span_ratio, 1.0, "100% (Span Completo)");
+                                ui.selectable_value(&mut self.waterfall_span_ratio, 0.5, "50% (Zoom 2x)");
+                                ui.selectable_value(&mut self.waterfall_span_ratio, 0.25, "25% (Zoom 4x)");
+                                ui.selectable_value(&mut self.waterfall_span_ratio, 0.10, "10% (Zoom 10x)");
+                                ui.selectable_value(&mut self.waterfall_span_ratio, 0.05, "5% (Zoom 20x)");
+                            });
+
+                        let max_offset = (sample_rate as f32 * 0.45).max(100.0);
+                        ui.label(RichText::new("Desviación de Centro (Hz):").size(10.5).color(theme.text_secondary()));
+                        ui.add(egui::Slider::new(&mut self.waterfall_center_offset_hz, -max_offset..=max_offset).suffix(" Hz"));
+                    }
+
+                    ui.checkbox(&mut self.waterfall_show_markers, RichText::new("Proyectar Marcadores M1..M6").size(11.0))
+                        .on_hover_text("Muestra los marcadores activos de frecuencia superpuestos en la cascada");
+
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+
+                    // Configuración FFT compartida
+                    ui.label(RichText::new("Transformada FFT y Ventana:").size(11.5).strong().color(theme.accent_blue()));
+                    egui::ComboBox::from_id_salt("side_waterfall_fft_bins")
+                        .selected_text(format!("{} Bins FFT", self.fft_size))
+                        .width(ui.available_width() - 10.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.fft_size, 512, "512 Bins (Rápido)");
+                            ui.selectable_value(&mut self.fft_size, 1024, "1024 Bins (Estándar)");
+                            ui.selectable_value(&mut self.fft_size, 2048, "2048 Bins (Alta resolución)");
+                            ui.selectable_value(&mut self.fft_size, 4096, "4096 Bins (Ultra)");
+                        });
+
+                    egui::ComboBox::from_id_salt("side_waterfall_fft_win")
+                        .selected_text(self.fft_window.name())
+                        .width(ui.available_width() - 10.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.fft_window, FftWindowType::Hann, "Hann (General)");
+                            ui.selectable_value(&mut self.fft_window, FftWindowType::Hamming, "Hamming");
+                            ui.selectable_value(&mut self.fft_window, FftWindowType::BlackmanHarris, "Blackman-Harris");
+                            ui.selectable_value(&mut self.fft_window, FftWindowType::Rectangular, "Rectangular");
+                        });
                 }
                 SidePanelMenu::PngExportSettings => {
                     ui.label(RichText::new("Opciones de Captura PNG:").size(11.5).strong().color(theme.accent_blue()));
@@ -2042,7 +2226,8 @@ impl VirtualSinkModal {
                     }
                 }
 
-                if ui.button(RichText::new("Peak -> M").strong().size(10.5).color(theme.accent_blue())).on_hover_text("Coloca el marcador activo en el pico absoluto de la señal").clicked() {
+                let peak_to_m_label = format!("Peak {} M", icons::ICON_ARROW_FORWARD.codepoint);
+                if ui.button(RichText::new(peak_to_m_label).strong().size(10.5).color(theme.accent_blue())).on_hover_text("Coloca el marcador activo en el pico absoluto de la señal").clicked() {
                     self.peak_search(samples, sample_rate, center_freq_hz);
                 }
 
@@ -3264,70 +3449,265 @@ impl VirtualSinkModal {
         ui: &mut Ui,
         theme: &AppTheme,
         samples: &[(f32, f32)],
-        _sample_rate: u32,
-        _center_freq_hz: f64,
+        sample_rate: u32,
+        center_freq_hz: f64,
         size: Vec2,
     ) {
         let db_vals = self.compute_current_fft(samples);
 
-        // Agregar fila a la historia de la cascada
+        // Agregar fila a la historia de la cascada con tiempo transcurrido
+        let now = Instant::now();
         if self.is_playing {
+            let dt = if let Some(prev) = self.last_tick {
+                now.duration_since(prev).as_secs_f32() * self.playback_speed
+            } else {
+                0.016
+            };
+            self.waterfall_elapsed_time += dt;
             self.waterfall_history.push_front(db_vals);
-            if self.waterfall_history.len() > self.max_waterfall_rows {
+            self.waterfall_timestamps.push_front(self.waterfall_elapsed_time);
+
+            while self.waterfall_history.len() > self.max_waterfall_rows {
                 self.waterfall_history.pop_back();
+            }
+            while self.waterfall_timestamps.len() > self.max_waterfall_rows {
+                self.waterfall_timestamps.pop_back();
             }
         }
 
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 4.0, Color32::from_rgb(4, 6, 10));
+
+        // Fondo oscuro de laboratorio
+        painter.rect_filled(rect, 4.0, if *theme == AppTheme::Dark { Color32::from_rgb(6, 10, 16) } else { Color32::from_rgb(245, 247, 250) });
 
         let rows = self.waterfall_history.len();
         if rows == 0 {
             return;
         }
 
-        let row_height = rect.height() / self.max_waterfall_rows as f32;
-
-        for (r_idx, row_db) in self.waterfall_history.iter().enumerate() {
-            let y0 = rect.min.y + r_idx as f32 * row_height;
-            let y1 = y0 + row_height.max(1.0);
-            let n_cols = row_db.len();
-
-            let target_cols = match self.waterfall_resolution_mode {
-                0 => 64,
-                1 => 128,
-                2 => 256,
-                3 => 512,
-                _ => n_cols,
-            };
-            let col_step = if self.waterfall_resolution_mode >= 4 {
-                1
+        // Rango de frecuencia visible (sincronizado con espectro o independiente)
+        let (vis_start, vis_end, vis_span) = if self.waterfall_sync_span {
+            self.get_visible_freq_range(sample_rate, center_freq_hz)
+        } else {
+            let span_ratio = (self.waterfall_span_ratio as f64).clamp(0.05, 1.0);
+            let full_span_hz = sample_rate as f64;
+            let visible_span_hz = full_span_hz * span_ratio;
+            let eff_center_hz = center_freq_hz + self.waterfall_center_offset_hz as f64;
+            let start_freq_hz = if center_freq_hz > 0.0 {
+                eff_center_hz - visible_span_hz / 2.0
             } else {
-                (n_cols / target_cols).max(1)
+                -visible_span_hz / 2.0 + self.waterfall_center_offset_hz as f64
             };
+            (start_freq_hz, start_freq_hz + visible_span_hz, visible_span_hz)
+        };
 
-            for c in (0..n_cols).step_by(col_step) {
-                let t_x0 = c as f32 / n_cols as f32;
-                let t_x1 = (c + col_step).min(n_cols) as f32 / n_cols as f32;
-                let x0 = rect.min.x + t_x0 * rect.width();
-                let x1 = rect.min.x + t_x1 * rect.width();
+        // Márgenes calibrados para alojar los ejes de tiempo y frecuencia
+        let margin_l = if self.waterfall_show_time_axis { 52.0 } else { 10.0 };
+        let margin_b = if self.waterfall_show_freq_axis { 24.0 } else { 10.0 };
+        let margin_t = 10.0;
+        let margin_r = 12.0;
 
-                let db = row_db[c];
-                let norm = ((db - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
+        let plot_rect = Rect::from_min_max(
+            Pos2::new(rect.min.x + margin_l, rect.min.y + margin_t),
+            Pos2::new(rect.max.x - margin_r, rect.max.y - margin_b),
+        );
+
+        if plot_rect.width() <= 10.0 || plot_rect.height() <= 10.0 {
+            return;
+        }
+
+        let full_start_f = if center_freq_hz > 0.0 {
+            center_freq_hz - (sample_rate as f64) / 2.0
+        } else {
+            -(sample_rate as f64) / 2.0
+        };
+        let full_span_hz = sample_rate as f64;
+
+        let target_cols = match self.waterfall_resolution_mode {
+            0 => 64,
+            1 => 128,
+            2 => 256,
+            3 => 512,
+            _ => 1024,
+        };
+        let n_slices = target_cols.min(plot_rect.width() as usize).max(32);
+        let row_height = plot_rect.height() / rows as f32;
+
+        // Renderizado de la matriz de cascada
+        for (r_idx, row_db) in self.waterfall_history.iter().enumerate() {
+            let y0 = plot_rect.min.y + r_idx as f32 * row_height;
+            let y1 = (y0 + row_height).min(plot_rect.max.y);
+            let n_cols = row_db.len();
+            if n_cols == 0 {
+                continue;
+            }
+
+            for s in 0..n_slices {
+                let u0 = s as f32 / n_slices as f32;
+                let u1 = (s + 1) as f32 / n_slices as f32;
+                let x0 = plot_rect.min.x + u0 * plot_rect.width();
+                let x1 = plot_rect.min.x + u1 * plot_rect.width();
+
+                let u_mid = (u0 + u1) as f64 * 0.5;
+                let f_mid = vis_start + u_mid * vis_span;
+                let t_fft = (f_mid - full_start_f) / full_span_hz;
+
+                let db = if t_fft >= 0.0 && t_fft <= 1.0 {
+                    let bin = ((t_fft * (n_cols - 1) as f64).round() as usize).min(n_cols - 1);
+                    row_db[bin]
+                } else {
+                    self.db_min
+                };
+
+                let norm = ((db - self.db_min) / (self.db_max - self.db_min).max(1.0)).clamp(0.0, 1.0);
                 let col = waterfall_colormap(norm);
 
                 painter.rect_filled(Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1)), 0.0, col);
             }
         }
 
-        // Título discreto de ayuda
+        // Borde nítido del lienzo de la cascada
+        painter.rect_stroke(plot_rect, 2.0, Stroke::new(1.0, theme.card_border()), egui::StrokeKind::Inside);
+
+        let axis_text_col = if *theme == AppTheme::Dark { Color32::from_rgb(160, 175, 195) } else { Color32::from_rgb(70, 85, 105) };
+        let grid_line_col = Color32::from_white_alpha(45);
+
+        // 1. Eje de Tiempo y Retícula Horizontal (Intervalos en segundos/minutos)
+        let t_newest = self.waterfall_timestamps.front().copied().unwrap_or(0.0);
+        let t_oldest = self.waterfall_timestamps.back().copied().unwrap_or(0.0);
+        let total_time_span = (t_newest - t_oldest).max(0.1);
+        let interval_secs = self.waterfall_time_grid_interval_secs.max(0.1);
+
+        if self.waterfall_show_time_axis || self.waterfall_show_time_grid {
+            let max_k = (total_time_span / interval_secs).ceil() as usize;
+            for k in 0..=max_k.min(50) {
+                let target_dt = k as f32 * interval_secs;
+                if target_dt > total_time_span * 1.02 {
+                    break;
+                }
+                let frac_y = (target_dt / total_time_span).clamp(0.0, 1.0);
+                let y_k = plot_rect.min.y + frac_y * plot_rect.height();
+
+                // Línea de cuadrícula horizontal
+                if self.waterfall_show_time_grid && k > 0 && y_k < plot_rect.max.y - 2.0 {
+                    painter.line_segment(
+                        [Pos2::new(plot_rect.min.x, y_k), Pos2::new(plot_rect.max.x, y_k)],
+                        Stroke::new(1.0, grid_line_col),
+                    );
+                }
+
+                // Marca y etiqueta del eje vertical izquierdo
+                if self.waterfall_show_time_axis {
+                    painter.line_segment(
+                        [Pos2::new(plot_rect.min.x - 4.0, y_k), Pos2::new(plot_rect.min.x, y_k)],
+                        Stroke::new(1.0, axis_text_col),
+                    );
+
+                    let t_str = if k == 0 {
+                        "0.0s".to_string()
+                    } else if interval_secs >= 60.0 {
+                        format!("-{:.1}m", target_dt / 60.0)
+                    } else {
+                        format!("-{:.1}s", target_dt)
+                    };
+
+                    painter.text(
+                        Pos2::new(plot_rect.min.x - 6.0, y_k),
+                        egui::Align2::RIGHT_CENTER,
+                        t_str,
+                        egui::FontId::monospace(9.5),
+                        axis_text_col,
+                    );
+                }
+            }
+        }
+
+        // 2. Eje de Frecuencia Horizontal y Retícula Vertical
+        if self.waterfall_show_freq_axis {
+            let n_ticks = 5;
+            for i in 0..=n_ticks {
+                let tx = i as f32 / n_ticks as f32;
+                let px = plot_rect.min.x + tx * plot_rect.width();
+                let freq = vis_start + (tx as f64) * vis_span;
+
+                // Línea de división vertical tenue
+                if self.waterfall_show_time_grid && i > 0 && i < n_ticks {
+                    painter.line_segment(
+                        [Pos2::new(px, plot_rect.min.y), Pos2::new(px, plot_rect.max.y)],
+                        Stroke::new(1.0, Color32::from_white_alpha(30)),
+                    );
+                }
+
+                painter.line_segment(
+                    [Pos2::new(px, plot_rect.max.y), Pos2::new(px, plot_rect.max.y + 4.0)],
+                    Stroke::new(1.0, axis_text_col),
+                );
+
+                let f_str = if freq.abs() >= 1e6 {
+                    format!("{:.3} MHz", freq / 1e6)
+                } else {
+                    format!("{:+.1} kHz", freq / 1e3)
+                };
+
+                painter.text(
+                    Pos2::new(px, plot_rect.max.y + 6.0),
+                    egui::Align2::CENTER_TOP,
+                    f_str,
+                    egui::FontId::monospace(9.5),
+                    axis_text_col,
+                );
+            }
+        }
+
+        // 3. Proyección de Marcadores M1..M6 sobre la Cascada
+        if self.waterfall_show_markers {
+            let marker_colors = [
+                Color32::from_rgb(239, 68, 68),
+                Color32::from_rgb(59, 130, 246),
+                Color32::from_rgb(16, 185, 129),
+                Color32::from_rgb(245, 158, 11),
+                Color32::from_rgb(168, 85, 247),
+                Color32::from_rgb(236, 72, 153),
+            ];
+
+            for (m_idx, marker) in self.spectrum_markers.iter().enumerate() {
+                if marker.enabled && marker.freq_hz >= vis_start && marker.freq_hz <= vis_end {
+                    let tx = ((marker.freq_hz - vis_start) / vis_span) as f32;
+                    let mx = plot_rect.min.x + tx * plot_rect.width();
+                    let col = marker_colors[m_idx % marker_colors.len()];
+
+                    // Traza vertical discontinua o translúcida del marcador
+                    painter.line_segment(
+                        [Pos2::new(mx, plot_rect.min.y), Pos2::new(mx, plot_rect.max.y)],
+                        Stroke::new(1.5, col.gamma_multiply(0.8)),
+                    );
+
+                    // Badge identificador del marcador en la parte superior
+                    let tag_rect = Rect::from_center_size(Pos2::new(mx, plot_rect.min.y + 10.0), Vec2::new(22.0, 14.0));
+                    painter.rect_filled(tag_rect, 3.0, Color32::from_black_alpha(210));
+                    painter.rect_stroke(tag_rect, 3.0, Stroke::new(1.0, col), egui::StrokeKind::Inside);
+                    painter.text(
+                        tag_rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        format!("M{}", m_idx + 1),
+                        egui::FontId::monospace(9.0),
+                        col,
+                    );
+                }
+            }
+        }
+
+        // 4. Distintivo superior de información de Cascada (High-Contrast Pill)
+        let info_rect = Rect::from_min_size(Pos2::new(plot_rect.min.x + 8.0, plot_rect.min.y + 8.0), Vec2::new(230.0, 20.0));
+        painter.rect_filled(info_rect, 4.0, Color32::from_black_alpha(190));
+        painter.rect_stroke(info_rect, 4.0, Stroke::new(1.0, Color32::from_white_alpha(40)), egui::StrokeKind::Inside);
         painter.text(
-            Pos2::new(rect.min.x + 12.0, rect.min.y + 12.0),
-            egui::Align2::LEFT_TOP,
-            format!("Cascada Temporal ({}/{} tramas)", rows, self.max_waterfall_rows),
-            egui::FontId::monospace(11.0),
-            theme.text_secondary(),
+            Pos2::new(info_rect.min.x + 8.0, info_rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            format!("Cascada Temporal ({} tramas) | Span: {:.1} kHz", rows, vis_span / 1e3),
+            egui::FontId::monospace(10.0),
+            Color32::WHITE,
         );
     }
 
@@ -3551,13 +3931,20 @@ impl VirtualSinkModal {
 
         // Leyenda
         let legend_pos = Pos2::new(plot_rect.max.x - 170.0, plot_rect.min.y + 12.0);
-        painter.rect_filled(Rect::from_min_size(legend_pos, Vec2::new(160.0, 48.0)), 4.0, Color32::from_black_alpha(170));
+        let legend_rect = Rect::from_min_size(legend_pos, Vec2::new(160.0, 48.0));
+        let (leg_bg, leg_stroke, leg_text) = if *theme == AppTheme::Dark {
+            (Color32::from_black_alpha(190), Stroke::new(1.0, Color32::from_white_alpha(30)), Color32::WHITE)
+        } else {
+            (Color32::from_rgb(243, 246, 250), Stroke::new(1.0, theme.card_border()), Color32::from_rgb(30, 41, 59))
+        };
+        painter.rect_filled(legend_rect, 4.0, leg_bg);
+        painter.rect_stroke(legend_rect, 4.0, leg_stroke, egui::StrokeKind::Inside);
         painter.circle_filled(legend_pos + Vec2::new(12.0, 12.0), 4.0, Color32::from_rgb(59, 130, 246));
-        painter.text(legend_pos + Vec2::new(22.0, 12.0), egui::Align2::LEFT_CENTER, "En fase: I(t)", egui::FontId::proportional(11.0), Color32::WHITE);
+        painter.text(legend_pos + Vec2::new(22.0, 12.0), egui::Align2::LEFT_CENTER, "En fase: I(t)", egui::FontId::proportional(11.0), leg_text);
         painter.circle_filled(legend_pos + Vec2::new(12.0, 24.0), 4.0, Color32::from_rgb(16, 185, 129));
-        painter.text(legend_pos + Vec2::new(22.0, 24.0), egui::Align2::LEFT_CENTER, "Cuadratura: Q(t)", egui::FontId::proportional(11.0), Color32::WHITE);
+        painter.text(legend_pos + Vec2::new(22.0, 24.0), egui::Align2::LEFT_CENTER, "Cuadratura: Q(t)", egui::FontId::proportional(11.0), leg_text);
         painter.circle_filled(legend_pos + Vec2::new(12.0, 36.0), 4.0, Color32::from_rgb(245, 158, 11));
-        painter.text(legend_pos + Vec2::new(22.0, 36.0), egui::Align2::LEFT_CENTER, "Envolvente |IQ|", egui::FontId::proportional(11.0), Color32::WHITE);
+        painter.text(legend_pos + Vec2::new(22.0, 36.0), egui::Align2::LEFT_CENTER, "Envolvente |IQ|", egui::FontId::proportional(11.0), leg_text);
     }
 
     // ==========================================
@@ -3691,14 +4078,19 @@ impl VirtualSinkModal {
             }
         };
         let badge_rect = Rect::from_min_size(Pos2::new(plot_rect.min.x + 8.0, plot_rect.min.y + 8.0), Vec2::new(badge_w, 20.0));
-        painter.rect_filled(badge_rect, 4.0, Color32::from_black_alpha(180));
-        painter.rect_stroke(badge_rect, 4.0, Stroke::new(1.0, theme.accent_blue().gamma_multiply(0.35)), egui::StrokeKind::Inside);
+        let (badge_bg, badge_stroke, badge_text_col) = if *theme == AppTheme::Dark {
+            (Color32::from_black_alpha(190), Stroke::new(1.0, theme.accent_blue().gamma_multiply(0.4)), theme.accent_blue())
+        } else {
+            (Color32::from_rgb(238, 242, 248), Stroke::new(1.0, theme.accent_blue().gamma_multiply(0.5)), theme.accent_blue())
+        };
+        painter.rect_filled(badge_rect, 4.0, badge_bg);
+        painter.rect_stroke(badge_rect, 4.0, badge_stroke, egui::StrokeKind::Inside);
         painter.text(
             badge_rect.center(),
             egui::Align2::CENTER_CENTER,
             badge_text,
             egui::FontId::monospace(if is_compact_plot { 9.5 } else { 10.5 }),
-            theme.accent_blue(),
+            badge_text_col,
         );
 
         if samples.is_empty() {
@@ -4700,21 +5092,96 @@ impl VirtualSinkModal {
 
         draw_rect_outline(&mut img, margin_l, margin_t, plot_w, plot_h, border_col);
 
+        let (vis_start, vis_end, vis_span) = if self.waterfall_sync_span {
+            self.get_visible_freq_range(sample_rate, center_freq_hz)
+        } else {
+            let span_ratio = (self.waterfall_span_ratio as f64).clamp(0.05, 1.0);
+            let full_span_hz = sample_rate as f64;
+            let visible_span_hz = full_span_hz * span_ratio;
+            let eff_center_hz = center_freq_hz + self.waterfall_center_offset_hz as f64;
+            let start_freq_hz = if center_freq_hz > 0.0 {
+                eff_center_hz - visible_span_hz / 2.0
+            } else {
+                -visible_span_hz / 2.0 + self.waterfall_center_offset_hz as f64
+            };
+            (start_freq_hz, start_freq_hz + visible_span_hz, visible_span_hz)
+        };
+        let full_fs = sample_rate as f64;
+        let full_start = if center_freq_hz > 0.0 { center_freq_hz - full_fs / 2.0 } else { -full_fs / 2.0 };
+
         let rows = self.waterfall_history.len();
         if rows > 0 {
+            let n_slices = 512.min(plot_w);
             for (r, row_db) in self.waterfall_history.iter().enumerate() {
                 let y0 = margin_t + (r as f32 / rows as f32 * plot_h as f32) as u32;
                 let y1 = margin_t + ((r + 1) as f32 / rows as f32 * plot_h as f32) as u32;
                 let n_cols = row_db.len();
                 if n_cols > 0 {
-                    for c in 0..n_cols {
-                        let x0 = margin_l + (c as f32 / n_cols as f32 * plot_w as f32) as u32;
-                        let x1 = margin_l + ((c + 1) as f32 / n_cols as f32 * plot_w as f32) as u32;
-                        let db = row_db[c];
-                        let norm = ((db - self.db_min) / (self.db_max - self.db_min)).clamp(0.0, 1.0);
+                    for s in 0..n_slices {
+                        let u0 = s as f32 / n_slices as f32;
+                        let u1 = (s + 1) as f32 / n_slices as f32;
+                        let x0 = margin_l + (u0 * plot_w as f32) as u32;
+                        let x1 = margin_l + (u1 * plot_w as f32) as u32;
+
+                        let u_mid = (u0 + u1) as f64 * 0.5;
+                        let f_mid = vis_start + u_mid * vis_span;
+                        let t_fft = (f_mid - full_start) / full_fs;
+
+                        let db = if t_fft >= 0.0 && t_fft <= 1.0 {
+                            let bin = ((t_fft * (n_cols - 1) as f64).round() as usize).min(n_cols - 1);
+                            row_db[bin]
+                        } else {
+                            self.db_min
+                        };
+
+                        let norm = ((db - self.db_min) / (self.db_max - self.db_min).max(1.0)).clamp(0.0, 1.0);
                         let col = waterfall_colormap(norm);
                         draw_rect_filled(&mut img, x0, y0, (x1 - x0).max(1), (y1 - y0).max(1), [col.r(), col.g(), col.b(), 255]);
                     }
+                }
+            }
+        }
+
+        // Líneas de intervalo temporal y marcas de tiempo
+        let t_newest = self.waterfall_timestamps.front().copied().unwrap_or(0.0);
+        let t_oldest = self.waterfall_timestamps.back().copied().unwrap_or(0.0);
+        let total_time_span = (t_newest - t_oldest).max(0.1);
+        let interval_secs = self.waterfall_time_grid_interval_secs.max(0.1);
+
+        if self.waterfall_show_time_axis || self.waterfall_show_time_grid {
+            let max_k = (total_time_span / interval_secs).ceil() as usize;
+            for k in 0..=max_k.min(50) {
+                let target_dt = k as f32 * interval_secs;
+                if target_dt > total_time_span * 1.02 { break; }
+                let frac_y = (target_dt / total_time_span).clamp(0.0, 1.0);
+                let y_k = margin_t + (frac_y * plot_h as f32) as u32;
+
+                if self.waterfall_show_time_grid && k > 0 && y_k < margin_t + plot_h {
+                    draw_line_horizontal(&mut img, margin_l, margin_l + plot_w, y_k, [255, 255, 255, 40]);
+                }
+
+                if self.waterfall_show_time_axis {
+                    let t_str = if k == 0 { "0.0s".to_string() } else if interval_secs >= 60.0 { format!("-{:.1}m", target_dt / 60.0) } else { format!("-{:.1}s", target_dt) };
+                    draw_text_on_image(&mut img, margin_l.saturating_sub(44), y_k.saturating_sub(4), &t_str, text_sec, 1);
+                }
+            }
+        }
+
+        // Proyectar marcadores M1..M6 si están activos
+        if self.waterfall_show_markers {
+            let marker_img_colors = [
+                [239, 68, 68, 255], [59, 130, 246, 255], [16, 185, 129, 255],
+                [245, 158, 11, 255], [168, 85, 247, 255], [236, 72, 153, 255],
+            ];
+            for (m_idx, marker) in self.spectrum_markers.iter().enumerate() {
+                if marker.enabled && marker.freq_hz >= vis_start && marker.freq_hz <= vis_end {
+                    let tx = ((marker.freq_hz - vis_start) / vis_span).clamp(0.0, 1.0) as f32;
+                    let mx = margin_l + (tx * plot_w as f32).round() as u32;
+                    let col = marker_img_colors[m_idx % marker_img_colors.len()];
+                    draw_dashed_line_vertical(&mut img, mx, margin_t, margin_t + plot_h, [col[0], col[1], col[2], 160]);
+                    let tag = format!("M{}", m_idx + 1);
+                    draw_rect_filled(&mut img, mx.saturating_sub(10), margin_t + 4, 20, 14, col);
+                    draw_text_on_image(&mut img, mx.saturating_sub(6), margin_t + 6, &tag, [255, 255, 255, 255], 1);
                 }
             }
         }
@@ -4733,12 +5200,10 @@ impl VirtualSinkModal {
         draw_text_on_image(&mut img, bar_x + 26, margin_t + plot_h - 12, &format!("{:.0} dB", self.db_min), text_sec, 1);
 
         // Eje de frecuencia en la base
-        let span = sample_rate as f64;
-        let start_f = center_freq_hz - span / 2.0;
         for i in 0..=4 {
             let tx = i as f32 / 4.0;
             let px = margin_l + (tx * plot_w as f32).round() as u32;
-            let f = start_f + (tx as f64) * span;
+            let f = vis_start + (tx as f64) * vis_span;
             let f_str = if f.abs() >= 1e6 { format!("{:.3}M", f / 1e6) } else { format!("{:.1}k", f / 1e3) };
             draw_text_on_image(&mut img, px.saturating_sub(20), margin_t + plot_h + 8, &f_str, text_sec, 1);
         }
@@ -5409,5 +5874,26 @@ mod tests {
         let expected_center = fc + 10_000.0;
         assert!((v_start50 - (expected_center - 25_000.0)).abs() < 1e-3);
         assert!((v_end50 - (expected_center + 25_000.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_waterfall_autoscale_and_history() {
+        let mut sink = VirtualSinkModal::new();
+        assert!(sink.waterfall_show_freq_axis);
+        assert!(sink.waterfall_show_time_axis);
+        assert!(sink.waterfall_show_time_grid);
+        assert_eq!(sink.waterfall_time_grid_interval_secs, 1.0);
+        assert!(sink.waterfall_sync_span);
+
+        // Poblar historia con valores sintéticos de prueba
+        let row1 = vec![-90.0, -85.0, -50.0, -10.0, -50.0, -88.0];
+        let row2 = vec![-92.0, -87.0, -48.0, -8.0, -52.0, -89.0];
+        sink.waterfall_history.push_front(row1);
+        sink.waterfall_history.push_front(row2);
+
+        sink.autoscale_waterfall_db(&[]);
+        assert!(sink.db_min <= -85.0, "db_min debe adaptarse al piso de ruido: got {}", sink.db_min);
+        assert!(sink.db_max >= -5.0, "db_max debe adaptarse al pico: got {}", sink.db_max);
+        assert!(sink.db_max > sink.db_min + 12.0);
     }
 }
