@@ -7,7 +7,7 @@ use crate::ui::components::{accordion_section, dip_switch_8bit, info_card, step_
 use crate::ui::transmission::{render_transmission_tab, TransmissionTabState};
 use ask_modulator::{modulate_ask, modulate_ook, AskConfig, AskMode};
 use fsk_modulator::{modulate_2fsk, modulate_4fsk, FskConfig, FskMode};
-use psk_modulator::{modulate_bpsk, modulate_qpsk, PskConfig, PskMode, PulseShapingFilter};
+use psk_modulator::{map_bits_to_bpsk, map_bits_to_qpsk};
 use signal_generator::{generate_sawtooth, generate_sine, generate_square, generate_triangle, WaveformConfig, WaveformType};
 use egui::{Frame, RichText, Stroke, Ui, Vec2};
 
@@ -57,6 +57,7 @@ pub struct DigitalModPipeline {
     pub fsk_deviation: f32,
     pub rrc_alpha: f32,
     pub use_rrc_filter: bool,
+    pub pulse_filter: crate::ui::virtual_sink::PulseFilterType,
     pub if_offset_hz: f32,
     pub iq_samples: Vec<(f32, f32)>,
     pub status_message: String,
@@ -81,6 +82,7 @@ impl Default for DigitalModPipeline {
             fsk_deviation: 1000.0,
             rrc_alpha: 0.35,
             use_rrc_filter: true,
+            pulse_filter: crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine,
             if_offset_hz: 0.0,
             iq_samples: Vec::new(),
             status_message: "Listo para modular datos digitales.".to_string(),
@@ -155,6 +157,11 @@ impl DigitalModPipeline {
 
                 let expected_sps = (self.sdr_sample_rate as f32 / self.baud_rate as f32).round() as usize;
                 self.transmission_state.virtual_sink.auto_detected_sps = Some(expected_sps.max(1));
+                self.transmission_state.virtual_sink.vsa_filter_type = self.pulse_filter;
+                self.transmission_state.virtual_sink.vsa_rrc_alpha = self.rrc_alpha;
+                self.transmission_state.virtual_sink.tab_eye_diagram_visible = true;
+                self.transmission_state.virtual_sink.tab_constellation_visible = true;
+                self.transmission_state.virtual_sink.costas_pll_enabled = true;
 
                 render_transmission_tab(
                     ui,
@@ -263,13 +270,26 @@ impl DigitalModPipeline {
                             });
                         }
                         DigitalModScheme::Bpsk | DigitalModScheme::Qpsk => {
-                            ui.horizontal(|ui| {
-                                if ui.checkbox(&mut self.use_rrc_filter, "Filtro Conformador RRC").changed() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Filtro Conformador:");
+                                let mut filter_changed = false;
+                                egui::ComboBox::from_id_salt("digital_mod_pulse_filter_sel")
+                                    .selected_text(self.pulse_filter.name())
+                                    .show_ui(ui, |ui| {
+                                        filter_changed |= ui.selectable_value(&mut self.pulse_filter, crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine, crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine.name()).changed();
+                                        filter_changed |= ui.selectable_value(&mut self.pulse_filter, crate::ui::virtual_sink::PulseFilterType::RaisedCosine, crate::ui::virtual_sink::PulseFilterType::RaisedCosine.name()).changed();
+                                        filter_changed |= ui.selectable_value(&mut self.pulse_filter, crate::ui::virtual_sink::PulseFilterType::HalfSine, crate::ui::virtual_sink::PulseFilterType::HalfSine.name()).changed();
+                                        filter_changed |= ui.selectable_value(&mut self.pulse_filter, crate::ui::virtual_sink::PulseFilterType::Rectangular, crate::ui::virtual_sink::PulseFilterType::Rectangular.name()).changed();
+                                        filter_changed |= ui.selectable_value(&mut self.pulse_filter, crate::ui::virtual_sink::PulseFilterType::None, crate::ui::virtual_sink::PulseFilterType::None.name()).changed();
+                                    });
+
+                                if filter_changed {
                                     self.modulate_signal();
                                 }
-                                if self.use_rrc_filter {
+
+                                if self.pulse_filter == crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine || self.pulse_filter == crate::ui::virtual_sink::PulseFilterType::RaisedCosine {
                                     ui.label("Roll-off Alpha (α):");
-                                    if ui.add(egui::Slider::new(&mut self.rrc_alpha, 0.1..=1.0)).changed() {
+                                    if ui.add(egui::Slider::new(&mut self.rrc_alpha, 0.05..=1.0).step_by(0.05)).changed() {
                                         self.modulate_signal();
                                     }
                                 }
@@ -339,6 +359,41 @@ impl DigitalModPipeline {
                     ui.painter().circle_filled(egui::pos2(px, py), 2.2, dot_color);
                 }
             }
+        }
+    }
+
+    fn shape_psk_symbols(&self, symbols: &[(f32, f32)]) -> Vec<(f32, f32)> {
+        let sps = ((self.sdr_sample_rate as f32 / self.baud_rate as f32).round() as usize).max(1);
+        let mut upsampled = Vec::with_capacity(symbols.len() * sps);
+        for &(i, q) in symbols {
+            upsampled.push((i, q));
+            for _ in 1..sps {
+                upsampled.push((0.0, 0.0));
+            }
+        }
+
+        let filtered = if self.pulse_filter != crate::ui::virtual_sink::PulseFilterType::None {
+            let taps = crate::ui::virtual_sink::design_pulse_filter(self.pulse_filter, sps, self.rrc_alpha, 6);
+            crate::ui::virtual_sink::apply_fir_filter(&upsampled, &taps)
+        } else {
+            upsampled
+        };
+
+        if self.if_offset_hz.abs() > 1e-3 {
+            let dt = 1.0 / self.sdr_sample_rate as f32;
+            let omega = 2.0 * std::f32::consts::PI * self.if_offset_hz;
+            filtered
+                .into_iter()
+                .enumerate()
+                .map(|(n, (i, q))| {
+                    let phase = omega * (n as f32) * dt;
+                    let cos_p = phase.cos();
+                    let sin_p = phase.sin();
+                    (i * cos_p - q * sin_p, i * sin_p + q * cos_p)
+                })
+                .collect()
+        } else {
+            filtered
         }
     }
 
@@ -426,40 +481,12 @@ impl DigitalModPipeline {
                 modulate_4fsk(&bits, &cfg)
             }
             DigitalModScheme::Bpsk => {
-                let filter = if self.use_rrc_filter {
-                    PulseShapingFilter::RootRaisedCosine {
-                        alpha: self.rrc_alpha,
-                        filter_span_symbols: 6,
-                    }
-                } else {
-                    PulseShapingFilter::None
-                };
-                let cfg = PskConfig {
-                    baud_rate: self.baud_rate,
-                    sample_rate: self.sdr_sample_rate,
-                    mode: PskMode::Bpsk,
-                    filter,
-                    center_freq_hz: self.if_offset_hz,
-                };
-                modulate_bpsk(&bits, &cfg)
+                let symbols = map_bits_to_bpsk(&bits);
+                self.shape_psk_symbols(&symbols)
             }
             DigitalModScheme::Qpsk => {
-                let filter = if self.use_rrc_filter {
-                    PulseShapingFilter::RootRaisedCosine {
-                        alpha: self.rrc_alpha,
-                        filter_span_symbols: 6,
-                    }
-                } else {
-                    PulseShapingFilter::None
-                };
-                let cfg = PskConfig {
-                    baud_rate: self.baud_rate,
-                    sample_rate: self.sdr_sample_rate,
-                    mode: PskMode::Qpsk,
-                    filter,
-                    center_freq_hz: self.if_offset_hz,
-                };
-                modulate_qpsk(&bits, &cfg)
+                let symbols = map_bits_to_qpsk(&bits);
+                self.shape_psk_symbols(&symbols)
             }
         };
     }

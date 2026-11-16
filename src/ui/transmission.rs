@@ -72,6 +72,7 @@ pub struct TransmissionTabState {
     pub network_controller: NetworkTxController,
     // Instrumento Virtual
     pub virtual_sink: crate::ui::virtual_sink::VirtualSinkModal,
+    pub configured_for_pipeline: Option<String>,
     // Estado de Remuestreo SDR / Archivo
     pub target_sample_rate: u32,
     pub resampled_samples: Option<Vec<(f32, f32)>>,
@@ -108,6 +109,7 @@ impl Default for TransmissionTabState {
             rtl_tcp_error: None,
             network_controller: NetworkTxController::new(),
             virtual_sink: crate::ui::virtual_sink::VirtualSinkModal::default(),
+            configured_for_pipeline: None,
             target_sample_rate: 2_000_000,
             resampled_samples: None,
             resampled_rate: 0,
@@ -148,6 +150,20 @@ pub fn render_transmission_tab(
 ) {
     state.ensure_devices_probed();
     state.virtual_sink.pipeline_slug = pipeline_slug.to_string();
+
+    if state.configured_for_pipeline.as_deref() != Some(pipeline_slug) {
+        let is_digital = matches!(pipeline_slug, "meteor_lrpt" | "noaa_hrpt" | "digital_mod" | "generic_iq");
+        if !is_digital {
+            state.virtual_sink.tab_eye_diagram_visible = false;
+            state.virtual_sink.tab_constellation_visible = false;
+            state.virtual_sink.constellation_vsa_mode = false;
+        } else {
+            state.virtual_sink.tab_eye_diagram_visible = true;
+            state.virtual_sink.tab_constellation_visible = true;
+        }
+        state.virtual_sink.ensure_active_tab_valid();
+        state.configured_for_pipeline = Some(pipeline_slug.to_string());
+    }
 
     // Invalida el caché si cambió la cantidad de muestras de entrada
     if state.last_input_len != samples.len() {

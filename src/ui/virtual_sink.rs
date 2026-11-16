@@ -1261,7 +1261,8 @@ impl VirtualSinkModal {
             // Layout Escritorio: Canvas principal a la izquierda y Panel lateral flexible a la derecha
             if show_side_panel {
                 ui.horizontal_top(|ui| {
-                    let main_area_w = (total_w - side_panel_outer_w - spacing).max(320.0);
+                    ui.spacing_mut().item_spacing.x = spacing;
+                    let main_area_w = (ui.available_width() - side_panel_outer_w - spacing).max(320.0);
                     ui.allocate_ui_with_layout(
                         Vec2::new(main_area_w, ui.available_height()),
                         egui::Layout::top_down(egui::Align::Min),
@@ -1269,8 +1270,6 @@ impl VirtualSinkModal {
                             self.render_main_instrument_area(ui, theme, samples, sample_rate, center_freq_hz);
                         },
                     );
-
-                    ui.add_space(spacing);
 
                     // Panel lateral derecho vertical de menús y submenús (ajustado para no desbordar)
                     Frame::new()

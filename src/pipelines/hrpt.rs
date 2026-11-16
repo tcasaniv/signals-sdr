@@ -89,6 +89,13 @@ impl HrptPipeline {
                     &self.channel_effects_state.processed_iq,
                 );
 
+                self.transmission_state.virtual_sink.auto_detected_sps = Some(4);
+                self.transmission_state.virtual_sink.vsa_filter_type = crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine;
+                self.transmission_state.virtual_sink.vsa_rrc_alpha = 0.5;
+                self.transmission_state.virtual_sink.costas_pll_enabled = true;
+                self.transmission_state.virtual_sink.tab_eye_diagram_visible = true;
+                self.transmission_state.virtual_sink.tab_constellation_visible = true;
+
                 render_transmission_tab(
                     ui,
                     theme,
