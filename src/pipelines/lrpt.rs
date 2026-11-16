@@ -10,6 +10,21 @@ use lrpt_encoder::{
     ccsds, compression, convolutional, differential, imaging, modulation, MCUS_PER_ROW,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LrptAsyncPhase {
+    Phase1Compress,
+    Phase2CcsdsFec,
+    Phase3ModulateOqpsk,
+    AllPhases,
+}
+
+pub enum LrptTaskOutput {
+    Phase1 { mcu_rows: usize, packets: Vec<Vec<u8>> },
+    Phase2 { vcdu_count: usize, cadus: Vec<Vec<u8>> },
+    Phase3 { samples: Vec<(f32, f32)> },
+    AllPhases { mcu_rows: usize, packets: Vec<Vec<u8>>, vcdu_count: usize, cadus: Vec<Vec<u8>>, samples: Vec<(f32, f32)> },
+}
+
 pub struct LrptPipeline {
     pub current_step: usize,
     pub num_channels: usize,
@@ -24,8 +39,8 @@ pub struct LrptPipeline {
     pub vcdu_count: usize,
     pub encoded_cadus: Vec<Vec<u8>>,
     pub iq_samples: Vec<(f32, f32)>,
-    pub is_processing_pipeline: bool,
-    pub pipeline_thread_result: Option<std::sync::Arc<std::sync::Mutex<Option<Vec<(f32, f32)>>>>>,
+    pub active_async_phase: Option<LrptAsyncPhase>,
+    pub task_thread_result: Option<std::sync::Arc<std::sync::Mutex<Option<LrptTaskOutput>>>>,
     pub status_message: String,
     pub spectrogram_state: crate::ui::spectrogram::SpectrogramState,
     pub channel_effects_state: ChannelEffectsState,
@@ -51,8 +66,8 @@ impl Default for LrptPipeline {
             vcdu_count: 0,
             encoded_cadus: Vec::new(),
             iq_samples: Vec::new(),
-            is_processing_pipeline: false,
-            pipeline_thread_result: None,
+            active_async_phase: None,
+            task_thread_result: None,
             status_message: "Listo para seleccionar imágenes de canales meteorológicos.".to_string(),
             spectrogram_state: crate::ui::spectrogram::SpectrogramState::default(),
             channel_effects_state: ChannelEffectsState::new_for_pipeline("meteor_lrpt", 137.9),
@@ -88,29 +103,69 @@ impl LrptPipeline {
         config: &AppConfig,
         sdr_controller: &mut SdrTransmissionController,
     ) {
-        // Verificar si la ejecución en background del pipeline completo ya terminó
-        if self.is_processing_pipeline {
+        // Verificar si la tarea asíncrona de procesamiento finalizó
+        if self.active_async_phase.is_some() {
             let mut finished = false;
-            if let Some(ref res_arc) = self.pipeline_thread_result {
+            if let Some(ref res_arc) = self.task_thread_result {
                 if let Ok(mut guard) = res_arc.try_lock() {
-                    if let Some(samples) = guard.take() {
-                        self.iq_samples = samples;
-                        self.phase1_ready = true;
-                        self.phase2_ready = true;
-                        self.channel_effects_state.is_dirty = true;
-                        self.channel_effects_state.processed_iq.clear();
-                        self.current_step = 3;
-                        self.status_message = format!(
-                            "Pipeline completo generado con éxito ({} muestras I/Q). ¡Transmisión lista!",
-                            self.iq_samples.len()
-                        );
+                    if let Some(output) = guard.take() {
+                        match output {
+                            LrptTaskOutput::Phase1 { mcu_rows, packets } => {
+                                self.mcu_rows_count = mcu_rows;
+                                self.source_packets = packets;
+                                self.phase1_ready = true;
+                                self.status_message = format!(
+                                    "Fase 1 completada: {} paquetes de segmentos MCU JPEG comprimidos (Factor Q={}).",
+                                    self.source_packets.len(),
+                                    self.quality
+                                );
+                            }
+                            LrptTaskOutput::Phase2 { vcdu_count, cadus } => {
+                                self.vcdu_count = vcdu_count;
+                                self.encoded_cadus = cadus;
+                                self.phase2_ready = true;
+                                self.status_message = format!(
+                                    "Fase 2 completada: {} tramas VCDU multiplexadas y {} tramas CADU con FEC.",
+                                    self.vcdu_count,
+                                    self.encoded_cadus.len()
+                                );
+                            }
+                            LrptTaskOutput::Phase3 { samples } => {
+                                self.iq_samples = samples;
+                                self.channel_effects_state.is_dirty = true;
+                                self.channel_effects_state.processed_iq.clear();
+                                self.status_message = format!(
+                                    "Fase 3 completada: Modulación digital OQPSK a {} kHz generada con éxito ({} muestras I/Q).",
+                                    self.sdr_sample_rate / 1000,
+                                    self.iq_samples.len()
+                                );
+                            }
+                            LrptTaskOutput::AllPhases { mcu_rows, packets, vcdu_count, cadus, samples } => {
+                                self.mcu_rows_count = mcu_rows;
+                                self.source_packets = packets;
+                                self.phase1_ready = true;
+                                self.vcdu_count = vcdu_count;
+                                self.encoded_cadus = cadus;
+                                self.phase2_ready = true;
+                                self.iq_samples = samples;
+                                self.channel_effects_state.is_dirty = true;
+                                self.channel_effects_state.processed_iq.clear();
+                                // IMPORTANTE: PERMANECE en el paso actual (Paso 2. Codificar) sin saltar automáticamente a Transmisión
+                                self.status_message = format!(
+                                    "Codificación completa finalizada con éxito ({} muestras I/Q). ¡Listo para continuar!",
+                                    self.iq_samples.len()
+                                );
+                            }
+                        }
                         finished = true;
                     }
                 }
             }
             if finished {
-                self.is_processing_pipeline = false;
-                self.pipeline_thread_result = None;
+                self.active_async_phase = None;
+                self.task_thread_result = None;
+            } else {
+                ui.ctx().request_repaint();
             }
         }
 
@@ -325,24 +380,27 @@ impl LrptPipeline {
                 .inner_margin(14.0)
                 .show(ui, |ui| {
                     let is_narrow_flujo = ui.available_width() < 500.0;
+                    let is_busy = self.active_async_phase.is_some();
+                    let is_running_all = self.active_async_phase == Some(LrptAsyncPhase::AllPhases);
+
                     if is_narrow_flujo {
                         ui.vertical(|ui| {
                             ui.label(RichText::new("Flujo Didáctico Paso a Paso Meteor LRPT").strong().size(14.5).color(theme.accent_blue()));
                             ui.add_space(4.0);
-                            if self.is_processing_pipeline {
+                            if is_running_all {
                                 ui.horizontal(|ui| {
                                     ui.spinner();
-                                    ui.label(RichText::new("Procesando pipeline Meteor LRPT...").strong().color(theme.accent_blue()));
+                                    ui.label(RichText::new("Procesando codificación completa Meteor LRPT...").strong().color(theme.accent_blue()));
                                 });
                             } else {
                                 let auto_btn = egui::Button::new(
-                                    RichText::new("Ejecutar Todo el Pipeline en un Clic").strong().color(Color32::WHITE),
+                                    RichText::new("Procesar Todo").strong().color(Color32::WHITE),
                                 )
-                                .fill(theme.accent_blue())
+                                .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
                                 .corner_radius(8.0)
                                 .min_size(Vec2::new(0.0, 32.0));
 
-                                if ui.add(auto_btn).clicked() {
+                                if ui.add_enabled(!is_busy, auto_btn).clicked() {
                                     self.execute_pipeline();
                                 }
                             }
@@ -351,20 +409,20 @@ impl LrptPipeline {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new("Flujo Didáctico Paso a Paso Meteor LRPT").strong().size(15.0).color(theme.accent_blue()));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if self.is_processing_pipeline {
+                                if is_running_all {
                                     ui.horizontal(|ui| {
                                         ui.spinner();
-                                        ui.label(RichText::new("Procesando pipeline Meteor LRPT...").strong().color(theme.accent_blue()));
+                                        ui.label(RichText::new("Procesando codificación completa Meteor LRPT...").strong().color(theme.accent_blue()));
                                     });
                                 } else {
                                     let auto_btn = egui::Button::new(
-                                        RichText::new("Ejecutar Todo el Pipeline en un Clic").strong().color(Color32::WHITE),
+                                        RichText::new("Procesar Todo").strong().color(Color32::WHITE),
                                     )
-                                    .fill(theme.accent_blue())
+                                    .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
                                     .corner_radius(8.0)
                                     .min_size(Vec2::new(0.0, 32.0));
 
-                                    if ui.add(auto_btn).clicked() {
+                                    if ui.add_enabled(!is_busy, auto_btn).clicked() {
                                         self.execute_pipeline();
                                     }
                                 }
@@ -380,7 +438,12 @@ impl LrptPipeline {
             // ==========================================
             // FASE 1: COMPRESIÓN JPEG DE CANALES MCU
             // ==========================================
-            let (badge_text_1, badge_color_1) = if self.phase1_ready {
+            let is_p1_active = self.active_async_phase == Some(LrptAsyncPhase::Phase1Compress)
+                || self.active_async_phase == Some(LrptAsyncPhase::AllPhases) && !self.phase1_ready;
+
+            let (badge_text_1, badge_color_1) = if is_p1_active {
+                ("PROCESANDO", Color32::from_rgb(59, 130, 246))
+            } else if self.phase1_ready {
                 ("LISTO", Color32::from_rgb(34, 197, 94))
             } else {
                 ("PENDIENTE", Color32::from_rgb(156, 163, 175))
@@ -408,15 +471,25 @@ impl LrptPipeline {
 
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
-                        let btn1 = egui::Button::new(
-                            RichText::new("1. Comprimir Canales en Bloques JPEG MCU").strong().color(Color32::WHITE),
-                        )
-                        .fill(theme.accent_blue())
-                        .corner_radius(8.0)
-                        .min_size(Vec2::new(0.0, 34.0));
+                        let is_busy = self.active_async_phase.is_some();
+                        let is_this_p1 = self.active_async_phase == Some(LrptAsyncPhase::Phase1Compress);
 
-                        if ui.add(btn1).clicked() {
-                            self.step_1_compress_mcus();
+                        if is_this_p1 {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(RichText::new("Comprimiendo canales en bloques JPEG MCU...").strong().color(theme.accent_blue()));
+                            });
+                        } else {
+                            let btn1 = egui::Button::new(
+                                RichText::new("1. Comprimir Canales en Bloques JPEG MCU").strong().color(Color32::WHITE),
+                            )
+                            .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
+                            .corner_radius(8.0)
+                            .min_size(Vec2::new(0.0, 34.0));
+
+                            if ui.add_enabled(!is_busy, btn1).clicked() {
+                                self.step_1_compress_mcus();
+                            }
                         }
                     });
 
@@ -440,7 +513,12 @@ impl LrptPipeline {
             // ==========================================
             // FASE 2: TRAMAS CCSDS (VCDU) Y FEC
             // ==========================================
-            let (badge_text_2, badge_color_2) = if self.phase2_ready {
+            let is_p2_active = self.active_async_phase == Some(LrptAsyncPhase::Phase2CcsdsFec)
+                || self.active_async_phase == Some(LrptAsyncPhase::AllPhases) && self.phase1_ready && !self.phase2_ready;
+
+            let (badge_text_2, badge_color_2) = if is_p2_active {
+                ("PROCESANDO", Color32::from_rgb(59, 130, 246))
+            } else if self.phase2_ready {
                 ("LISTO", Color32::from_rgb(34, 197, 94))
             } else {
                 ("PENDIENTE", Color32::from_rgb(156, 163, 175))
@@ -462,20 +540,30 @@ impl LrptPipeline {
                     ui.add_space(8.0);
 
                     ui.horizontal_wrapped(|ui| {
-                        let can_fase2 = self.phase1_ready || self.img1.is_some();
-                        let btn2 = egui::Button::new(
-                            RichText::new("2. Estructurar Tramas CCSDS (VCDU) y FEC").strong().color(Color32::WHITE),
-                        )
-                        .fill(if can_fase2 { theme.accent_blue() } else { theme.surface_subtle() })
-                        .corner_radius(8.0)
-                        .min_size(Vec2::new(0.0, 34.0));
+                        let is_busy = self.active_async_phase.is_some();
+                        let is_this_p2 = self.active_async_phase == Some(LrptAsyncPhase::Phase2CcsdsFec);
+                        let can_fase2 = (self.phase1_ready || self.img1.is_some()) && !is_busy;
 
-                        if ui.add_enabled(can_fase2, btn2).clicked() {
-                            self.step_2_build_ccsds_fec();
-                        }
+                        if is_this_p2 {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(RichText::new("Estructurando tramas CCSDS (VCDU) y FEC...").strong().color(theme.accent_blue()));
+                            });
+                        } else {
+                            let btn2 = egui::Button::new(
+                                RichText::new("2. Estructurar Tramas CCSDS (VCDU) y FEC").strong().color(Color32::WHITE),
+                            )
+                            .fill(if can_fase2 { theme.accent_blue() } else { theme.surface_subtle() })
+                            .corner_radius(8.0)
+                            .min_size(Vec2::new(0.0, 34.0));
 
-                        if !can_fase2 {
-                            ui.label(RichText::new("(Primero ejecuta la compresión de la Fase 1)").size(11.5).color(theme.text_secondary()));
+                            if ui.add_enabled(can_fase2, btn2).clicked() {
+                                self.step_2_build_ccsds_fec();
+                            }
+
+                            if !can_fase2 && !is_busy {
+                                ui.label(RichText::new("(Primero ejecuta la compresión de la Fase 1)").size(11.5).color(theme.text_secondary()));
+                            }
                         }
                     });
 
@@ -499,7 +587,12 @@ impl LrptPipeline {
             // ==========================================
             // FASE 3: MODULACIÓN DIGITAL OQPSK (288 kHz)
             // ==========================================
-            let (badge_text_3, badge_color_3) = if !self.iq_samples.is_empty() {
+            let is_p3_active = self.active_async_phase == Some(LrptAsyncPhase::Phase3ModulateOqpsk)
+                || self.active_async_phase == Some(LrptAsyncPhase::AllPhases) && self.phase2_ready && self.iq_samples.is_empty();
+
+            let (badge_text_3, badge_color_3) = if is_p3_active {
+                ("PROCESANDO", Color32::from_rgb(59, 130, 246))
+            } else if !self.iq_samples.is_empty() {
                 ("LISTO", Color32::from_rgb(34, 197, 94))
             } else {
                 ("PENDIENTE", Color32::from_rgb(156, 163, 175))
@@ -538,20 +631,30 @@ impl LrptPipeline {
 
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
-                        let can_fase3 = self.phase2_ready || self.phase1_ready || self.img1.is_some();
+                        let is_busy = self.active_async_phase.is_some();
+                        let is_this_p3 = self.active_async_phase == Some(LrptAsyncPhase::Phase3ModulateOqpsk);
+                        let can_fase3 = (self.phase2_ready || self.phase1_ready || self.img1.is_some()) && !is_busy;
                         let btn_label = format!("3. Modular Señal Digital OQPSK ({} kHz)", self.sdr_sample_rate / 1000);
-                        let btn3 = egui::Button::new(
-                            RichText::new(btn_label).strong().color(Color32::WHITE),
-                        )
-                        .fill(if can_fase3 { theme.accent_blue() } else { theme.surface_subtle() })
-                        .corner_radius(8.0)
-                        .min_size(Vec2::new(0.0, 34.0));
 
-                        if ui.add_enabled(can_fase3, btn3).clicked() {
-                            self.step_3_modulate_oqpsk();
+                        if is_this_p3 {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(RichText::new(format!("Modulando OQPSK a {} kHz...", self.sdr_sample_rate / 1000)).strong().color(theme.accent_blue()));
+                            });
+                        } else {
+                            let btn3 = egui::Button::new(
+                                RichText::new(btn_label).strong().color(Color32::WHITE),
+                            )
+                            .fill(if can_fase3 { theme.accent_blue() } else { theme.surface_subtle() })
+                            .corner_radius(8.0)
+                            .min_size(Vec2::new(0.0, 34.0));
+
+                            if ui.add_enabled(can_fase3, btn3).clicked() {
+                                self.step_3_modulate_oqpsk();
+                            }
                         }
 
-                        if !self.iq_samples.is_empty() {
+                        if !self.iq_samples.is_empty() && !is_busy {
                             let tx_btn = egui::Button::new(
                                 RichText::new("Continuar a Efectos de Canal ->").strong().size(13.5).color(Color32::WHITE),
                             )
@@ -635,151 +738,389 @@ impl LrptPipeline {
 
     /// Paso 1: Extracción de MCU y compresión JPEG
     pub fn step_1_compress_mcus(&mut self) {
-        let channels = self.get_channels_matrix();
-        let apids = [64u16, 65, 66];
-        let height = channels[0].len();
-        let num_mcu_rows = imaging::mcu_row_count(height);
-        self.mcu_rows_count = num_mcu_rows;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
+            self.task_thread_result = Some(res_arc.clone());
+            self.active_async_phase = Some(LrptAsyncPhase::Phase1Compress);
+            self.status_message = "Comprimiendo canales en bloques JPEG MCU en segundo plano...".to_string();
 
-        let day = 24938u16;
-        let ms_of_day = 43200000u32;
-        let mut all_source_packets: Vec<Vec<u8>> = Vec::new();
-        let mut seq_count: u16 = 0;
-        let segments_per_line: usize = 14;
-        let mcus_per_segment: usize = MCUS_PER_ROW / segments_per_line;
+            let channels = self.get_channels_matrix();
+            let quality = self.quality;
 
-        for mcu_row_idx in 0..num_mcu_rows {
-            let timestamp = ms_of_day.wrapping_add((mcu_row_idx as u32).wrapping_mul(500)) % 86_400_000;
-            for ch in 0..3 {
-                let mcus = imaging::extract_mcu_row(&channels[ch], mcu_row_idx);
-                for seg_idx in 0..segments_per_line {
-                    let start = seg_idx * mcus_per_segment;
-                    let end = start + mcus_per_segment;
-                    let compressed = compression::compress_mcu_row(&mcus[start..end], self.quality);
-                    let packet = ccsds::build_msumr_segment_packet(
-                        apids[ch],
+            std::thread::spawn(move || {
+                let apids = [64u16, 65, 66];
+                let height = channels[0].len();
+                let num_mcu_rows = imaging::mcu_row_count(height);
+
+                let day = 24938u16;
+                let ms_of_day = 43200000u32;
+                let mut all_source_packets: Vec<Vec<u8>> = Vec::new();
+                let mut seq_count: u16 = 0;
+                let segments_per_line: usize = 14;
+                let mcus_per_segment: usize = MCUS_PER_ROW / segments_per_line;
+
+                for mcu_row_idx in 0..num_mcu_rows {
+                    let timestamp = ms_of_day.wrapping_add((mcu_row_idx as u32).wrapping_mul(500)) % 86_400_000;
+                    for ch in 0..3 {
+                        let mcus = imaging::extract_mcu_row(&channels[ch], mcu_row_idx);
+                        for seg_idx in 0..segments_per_line {
+                            let start = seg_idx * mcus_per_segment;
+                            let end = start + mcus_per_segment;
+                            let compressed = compression::compress_mcu_row(&mcus[start..end], quality);
+                            let packet = ccsds::build_msumr_segment_packet(
+                                apids[ch],
+                                seq_count,
+                                day,
+                                timestamp,
+                                start as u8,
+                                quality,
+                                &compressed,
+                            );
+                            all_source_packets.push(packet);
+                            seq_count = (seq_count + 1) & 0x3FFF;
+                        }
+                    }
+                    let telemetry = ccsds::build_msumr_telemetry_packet(
                         seq_count,
                         day,
                         timestamp,
-                        start as u8,
-                        self.quality,
-                        &compressed,
+                        4,
+                        None,
                     );
-                    all_source_packets.push(packet);
+                    all_source_packets.push(telemetry);
                     seq_count = (seq_count + 1) & 0x3FFF;
                 }
-            }
-            let telemetry = ccsds::build_msumr_telemetry_packet(
-                seq_count,
-                day,
-                timestamp,
-                4,
-                None,
-            );
-            all_source_packets.push(telemetry);
-            seq_count = (seq_count + 1) & 0x3FFF;
-        }
 
-        self.source_packets = all_source_packets;
-        self.phase1_ready = true;
-        self.status_message = format!(
-            "Fase 1 completada: {} paquetes de segmentos MCU JPEG comprimidos (Factor Q={}).",
-            self.source_packets.len(),
-            self.quality
-        );
+                if let Ok(mut g) = res_arc.lock() {
+                    *g = Some(LrptTaskOutput::Phase1 {
+                        mcu_rows: num_mcu_rows,
+                        packets: all_source_packets,
+                    });
+                }
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let channels = self.get_channels_matrix();
+            let apids = [64u16, 65, 66];
+            let height = channels[0].len();
+            let num_mcu_rows = imaging::mcu_row_count(height);
+            self.mcu_rows_count = num_mcu_rows;
+
+            let day = 24938u16;
+            let ms_of_day = 43200000u32;
+            let mut all_source_packets: Vec<Vec<u8>> = Vec::new();
+            let mut seq_count: u16 = 0;
+            let segments_per_line: usize = 14;
+            let mcus_per_segment: usize = MCUS_PER_ROW / segments_per_line;
+
+            for mcu_row_idx in 0..num_mcu_rows {
+                let timestamp = ms_of_day.wrapping_add((mcu_row_idx as u32).wrapping_mul(500)) % 86_400_000;
+                for ch in 0..3 {
+                    let mcus = imaging::extract_mcu_row(&channels[ch], mcu_row_idx);
+                    for seg_idx in 0..segments_per_line {
+                        let start = seg_idx * mcus_per_segment;
+                        let end = start + mcus_per_segment;
+                        let compressed = compression::compress_mcu_row(&mcus[start..end], self.quality);
+                        let packet = ccsds::build_msumr_segment_packet(
+                            apids[ch],
+                            seq_count,
+                            day,
+                            timestamp,
+                            start as u8,
+                            self.quality,
+                            &compressed,
+                        );
+                        all_source_packets.push(packet);
+                        seq_count = (seq_count + 1) & 0x3FFF;
+                    }
+                }
+                let telemetry = ccsds::build_msumr_telemetry_packet(
+                    seq_count,
+                    day,
+                    timestamp,
+                    4,
+                    None,
+                );
+                all_source_packets.push(telemetry);
+                seq_count = (seq_count + 1) & 0x3FFF;
+            }
+
+            self.source_packets = all_source_packets;
+            self.phase1_ready = true;
+            self.status_message = format!(
+                "Fase 1 completada: {} paquetes de segmentos MCU JPEG comprimidos (Factor Q={}).",
+                self.source_packets.len(),
+                self.quality
+            );
+        }
     }
 
     /// Paso 2: Multiplexado VCDU, Reed-Solomon y codificación convolucional
     pub fn step_2_build_ccsds_fec(&mut self) {
-        if !self.phase1_ready {
-            self.step_1_compress_mcus();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
+            self.task_thread_result = Some(res_arc.clone());
+            self.active_async_phase = Some(LrptAsyncPhase::Phase2CcsdsFec);
+            self.status_message = "Estructurando tramas CCSDS (VCDU) y FEC en segundo plano...".to_string();
+
+            let channels = self.get_channels_matrix();
+            let quality = self.quality;
+            let existing_packets = self.source_packets.clone();
+            let phase1_ready = self.phase1_ready;
+
+            std::thread::spawn(move || {
+                let packets = if phase1_ready && !existing_packets.is_empty() {
+                    existing_packets
+                } else {
+                    let apids = [64u16, 65, 66];
+                    let height = channels[0].len();
+                    let num_mcu_rows = imaging::mcu_row_count(height);
+                    let day = 24938u16;
+                    let ms_of_day = 43200000u32;
+                    let mut pkts: Vec<Vec<u8>> = Vec::new();
+                    let mut seq_count: u16 = 0;
+                    let segments_per_line: usize = 14;
+                    let mcus_per_segment: usize = MCUS_PER_ROW / segments_per_line;
+
+                    for mcu_row_idx in 0..num_mcu_rows {
+                        let timestamp = ms_of_day.wrapping_add((mcu_row_idx as u32).wrapping_mul(500)) % 86_400_000;
+                        for ch in 0..3 {
+                            let mcus = imaging::extract_mcu_row(&channels[ch], mcu_row_idx);
+                            for seg_idx in 0..segments_per_line {
+                                let start = seg_idx * mcus_per_segment;
+                                let end = start + mcus_per_segment;
+                                let compressed = compression::compress_mcu_row(&mcus[start..end], quality);
+                                let packet = ccsds::build_msumr_segment_packet(
+                                    apids[ch],
+                                    seq_count,
+                                    day,
+                                    timestamp,
+                                    start as u8,
+                                    quality,
+                                    &compressed,
+                                );
+                                pkts.push(packet);
+                                seq_count = (seq_count + 1) & 0x3FFF;
+                            }
+                        }
+                        let telemetry = ccsds::build_msumr_telemetry_packet(
+                            seq_count,
+                            day,
+                            timestamp,
+                            4,
+                            None,
+                        );
+                        pkts.push(telemetry);
+                        seq_count = (seq_count + 1) & 0x3FFF;
+                    }
+                    pkts
+                };
+
+                let mut vcdu_builder = ccsds::VcduBuilder::new(57, 5);
+                let vcdus = vcdu_builder.multiplex(&packets);
+
+                let mut encoded_cadus: Vec<Vec<u8>> = Vec::with_capacity(vcdus.len());
+                let mut conv_state: u8 = 0;
+                let mut nrzm_last_bit: u8 = 0;
+
+                for vcdu in &vcdus {
+                    let raw_cadu = ccsds::build_cadu(vcdu);
+                    let diff_cadu = differential::nrzm_encode_bits(&raw_cadu, &mut nrzm_last_bit);
+                    encoded_cadus.push(convolutional::encode_with_state(
+                        &diff_cadu,
+                        &mut conv_state,
+                    ));
+                }
+
+                if let Ok(mut g) = res_arc.lock() {
+                    *g = Some(LrptTaskOutput::Phase2 {
+                        vcdu_count: vcdus.len(),
+                        cadus: encoded_cadus,
+                    });
+                }
+            });
         }
+        #[cfg(target_arch = "wasm32")]
+        {
+            if !self.phase1_ready {
+                self.step_1_compress_mcus();
+            }
 
-        let mut vcdu_builder = ccsds::VcduBuilder::new(57, 5);
-        let vcdus = vcdu_builder.multiplex(&self.source_packets);
+            let mut vcdu_builder = ccsds::VcduBuilder::new(57, 5);
+            let vcdus = vcdu_builder.multiplex(&self.source_packets);
 
-        let mut encoded_cadus: Vec<Vec<u8>> = Vec::with_capacity(vcdus.len());
-        let mut conv_state: u8 = 0;
-        let mut nrzm_last_bit: u8 = 0;
+            let mut encoded_cadus: Vec<Vec<u8>> = Vec::with_capacity(vcdus.len());
+            let mut conv_state: u8 = 0;
+            let mut nrzm_last_bit: u8 = 0;
 
-        for vcdu in &vcdus {
-            let raw_cadu = ccsds::build_cadu(vcdu);
-            let diff_cadu = differential::nrzm_encode_bits(&raw_cadu, &mut nrzm_last_bit);
-            encoded_cadus.push(convolutional::encode_with_state(
-                &diff_cadu,
-                &mut conv_state,
-            ));
+            for vcdu in &vcdus {
+                let raw_cadu = ccsds::build_cadu(vcdu);
+                let diff_cadu = differential::nrzm_encode_bits(&raw_cadu, &mut nrzm_last_bit);
+                encoded_cadus.push(convolutional::encode_with_state(
+                    &diff_cadu,
+                    &mut conv_state,
+                ));
+            }
+
+            self.vcdu_count = vcdus.len();
+            self.encoded_cadus = encoded_cadus;
+            self.phase2_ready = true;
+            self.status_message = format!(
+                "Fase 2 completada: {} tramas VCDU multiplexadas y {} tramas CADU codificadas con FEC.",
+                self.vcdu_count,
+                self.encoded_cadus.len()
+            );
         }
-
-        self.vcdu_count = vcdus.len();
-        self.encoded_cadus = encoded_cadus;
-        self.phase2_ready = true;
-        self.status_message = format!(
-            "Fase 2 completada: {} tramas VCDU multiplexadas y {} tramas CADU codificadas con FEC (Reed-Solomon + Convolucional R=1/2).",
-            self.vcdu_count,
-            self.encoded_cadus.len()
-        );
     }
 
     /// Paso 3: Modulación digital OQPSK a 72 ksps con tasa de muestreo SDR seleccionada
     pub fn step_3_modulate_oqpsk(&mut self) {
-        if !self.phase2_ready {
-            self.step_2_build_ccsds_fec();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
+            self.task_thread_result = Some(res_arc.clone());
+            self.active_async_phase = Some(LrptAsyncPhase::Phase3ModulateOqpsk);
+            self.status_message = format!("Modulando señal digital OQPSK a {} kHz en segundo plano...", self.sdr_sample_rate / 1000);
+
+            let encoded_cadus = self.encoded_cadus.clone();
+            let sdr_rate = self.sdr_sample_rate;
+            let channels = self.get_channels_matrix();
+            let quality = self.quality;
+            let phase2_ready = self.phase2_ready;
+
+            std::thread::spawn(move || {
+                let cadus = if phase2_ready && !encoded_cadus.is_empty() {
+                    encoded_cadus
+                } else {
+                    let apids = [64u16, 65, 66];
+                    let height = channels[0].len();
+                    let num_mcu_rows = imaging::mcu_row_count(height);
+                    let day = 24938u16;
+                    let ms_of_day = 43200000u32;
+                    let mut pkts: Vec<Vec<u8>> = Vec::new();
+                    let mut seq_count: u16 = 0;
+                    let segments_per_line: usize = 14;
+                    let mcus_per_segment: usize = MCUS_PER_ROW / segments_per_line;
+
+                    for mcu_row_idx in 0..num_mcu_rows {
+                        let timestamp = ms_of_day.wrapping_add((mcu_row_idx as u32).wrapping_mul(500)) % 86_400_000;
+                        for ch in 0..3 {
+                            let mcus = imaging::extract_mcu_row(&channels[ch], mcu_row_idx);
+                            for seg_idx in 0..segments_per_line {
+                                let start = seg_idx * mcus_per_segment;
+                                let end = start + mcus_per_segment;
+                                let compressed = compression::compress_mcu_row(&mcus[start..end], quality);
+                                let packet = ccsds::build_msumr_segment_packet(
+                                    apids[ch],
+                                    seq_count,
+                                    day,
+                                    timestamp,
+                                    start as u8,
+                                    quality,
+                                    &compressed,
+                                );
+                                pkts.push(packet);
+                                seq_count = (seq_count + 1) & 0x3FFF;
+                            }
+                        }
+                    }
+
+                    let mut vcdu_builder = ccsds::VcduBuilder::new(57, 5);
+                    let vcdus = vcdu_builder.multiplex(&pkts);
+
+                    let mut enc_cadus: Vec<Vec<u8>> = Vec::with_capacity(vcdus.len());
+                    let mut conv_state: u8 = 0;
+                    let mut nrzm_last_bit: u8 = 0;
+
+                    for vcdu in &vcdus {
+                        let raw_cadu = ccsds::build_cadu(vcdu);
+                        let diff_cadu = differential::nrzm_encode_bits(&raw_cadu, &mut nrzm_last_bit);
+                        enc_cadus.push(convolutional::encode_with_state(
+                            &diff_cadu,
+                            &mut conv_state,
+                        ));
+                    }
+                    enc_cadus
+                };
+
+                let mut base_iq = modulation::modulate_cadu_stream(&cadus);
+
+                let mut max_mag = 0.0f32;
+                for &(i, q) in &base_iq {
+                    let m = (i * i + q * q).sqrt();
+                    if m > max_mag {
+                        max_mag = m;
+                    }
+                }
+                if max_mag > 1e-4 {
+                    let scale_factor = 0.95 / max_mag;
+                    for sample in &mut base_iq {
+                        sample.0 *= scale_factor;
+                        sample.1 *= scale_factor;
+                    }
+                }
+
+                let samples = if sdr_rate == 288_000 {
+                    base_iq
+                } else {
+                    resample_iq(&base_iq, 288_000, sdr_rate)
+                };
+
+                if let Ok(mut g) = res_arc.lock() {
+                    *g = Some(LrptTaskOutput::Phase3 { samples });
+                }
+            });
         }
-
-        let mut base_iq = modulation::modulate_cadu_stream(&self.encoded_cadus);
-
-        // Normalizar amplitud de la señal OQPSK para óptimo aprovechamiento del rango dinámico del DAC (pico a 0.95)
-        let mut max_mag = 0.0f32;
-        for &(i, q) in &base_iq {
-            let m = (i * i + q * q).sqrt();
-            if m > max_mag {
-                max_mag = m;
+        #[cfg(target_arch = "wasm32")]
+        {
+            if !self.phase2_ready {
+                self.step_2_build_ccsds_fec();
             }
-        }
-        if max_mag > 1e-4 {
-            let scale_factor = 0.95 / max_mag;
-            for sample in &mut base_iq {
-                sample.0 *= scale_factor;
-                sample.1 *= scale_factor;
+
+            let mut base_iq = modulation::modulate_cadu_stream(&self.encoded_cadus);
+
+            let mut max_mag = 0.0f32;
+            for &(i, q) in &base_iq {
+                let m = (i * i + q * q).sqrt();
+                if m > max_mag {
+                    max_mag = m;
+                }
             }
+            if max_mag > 1e-4 {
+                let scale_factor = 0.95 / max_mag;
+                for sample in &mut base_iq {
+                    sample.0 *= scale_factor;
+                    sample.1 *= scale_factor;
+                }
+            }
+
+            if self.sdr_sample_rate == 288_000 {
+                self.iq_samples = base_iq;
+            } else {
+                self.iq_samples = resample_iq(&base_iq, 288_000, self.sdr_sample_rate);
+            }
+
+            self.channel_effects_state.is_dirty = true;
+            self.channel_effects_state.processed_iq.clear();
+
+            self.status_message = format!(
+                "Fase 3 completada: Modulación digital OQPSK a {} kHz generada con éxito ({} muestras I/Q). ¡Listo para transmitir!",
+                self.sdr_sample_rate / 1000,
+                self.iq_samples.len()
+            );
         }
-
-        if self.sdr_sample_rate == 288_000 {
-            self.iq_samples = base_iq;
-        } else {
-            self.iq_samples = resample_iq(&base_iq, 288_000, self.sdr_sample_rate);
-        }
-
-        self.channel_effects_state.is_dirty = true;
-        self.channel_effects_state.processed_iq.clear();
-
-        if let Ok(wav_bytes) = crate::export::export_iq_to_memory(
-            &self.iq_samples,
-            self.sdr_sample_rate,
-            crate::export::IqExportFormat::WavIq16,
-        ) {
-            self.output_files_modal.push_file(crate::ui::output_files_modal::OutputFile::audio(
-                "senal_iq_meteor_lrpt.wav",
-                wav_bytes,
-                format!("Señal I/Q modulada OQPSK ({} Hz)", self.sdr_sample_rate),
-            ));
-        }
-
-        self.status_message = format!(
-            "Fase 3 completada: Modulación digital OQPSK a {} kHz generada con éxito ({} muestras I/Q). ¡Listo para transmitir!",
-            self.sdr_sample_rate / 1000,
-            self.iq_samples.len()
-        );
     }
 
     pub fn execute_pipeline(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
-            self.pipeline_thread_result = Some(res_arc.clone());
-            self.is_processing_pipeline = true;
-            self.status_message = "Procesando pipeline Meteor LRPT en segundo plano (Fases 1, 2 y 3)...".to_string();
+            self.task_thread_result = Some(res_arc.clone());
+            self.active_async_phase = Some(LrptAsyncPhase::AllPhases);
+            self.status_message = "Procesando codificación completa Meteor LRPT en segundo plano (Fases 1, 2 y 3)...".to_string();
 
             let channels = self.get_channels_matrix();
             let quality = self.quality;
@@ -822,6 +1163,7 @@ impl LrptPipeline {
 
                 let mut vcdu_builder = ccsds::VcduBuilder::new(57, 5);
                 let vcdus = vcdu_builder.multiplex(&all_source_packets);
+                let vcdu_count = vcdus.len();
 
                 let mut encoded_cadus: Vec<Vec<u8>> = Vec::with_capacity(vcdus.len());
                 let mut conv_state: u8 = 0;
@@ -860,7 +1202,13 @@ impl LrptPipeline {
                 };
 
                 if let Ok(mut g) = res_arc.lock() {
-                    *g = Some(resampled);
+                    *g = Some(LrptTaskOutput::AllPhases {
+                        mcu_rows: num_mcu_rows,
+                        packets: all_source_packets,
+                        vcdu_count,
+                        cadus: encoded_cadus,
+                        samples: resampled,
+                    });
                 }
             });
         }
