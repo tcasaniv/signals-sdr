@@ -6837,4 +6837,123 @@ mod tests {
         assert!(sink.waterfall_show_time_axis);
         assert_eq!(sink.waterfall_time_grid_interval_secs, 1.0);
     }
+
+    #[test]
+    fn test_pulse_filter_design() {
+        let sps = 4;
+        let alpha = 0.5;
+
+        // RRC
+        let rrc_taps = design_pulse_filter(PulseFilterType::RootRaisedCosine, sps, alpha, 6);
+        assert_eq!(rrc_taps.len(), 6 * sps + 1);
+        let rrc_energy: f32 = rrc_taps.iter().map(|&x| x * x).sum();
+        assert!((rrc_energy - 1.0).abs() < 1e-4, "RRC energy must be ~1.0, got {}", rrc_energy);
+
+        // RC
+        let rc_taps = design_pulse_filter(PulseFilterType::RaisedCosine, sps, alpha, 6);
+        assert_eq!(rc_taps.len(), 6 * sps + 1);
+        let rc_energy: f32 = rc_taps.iter().map(|&x| x * x).sum();
+        assert!((rc_energy - 1.0).abs() < 1e-4, "RC energy must be ~1.0, got {}", rc_energy);
+
+        // HalfSine
+        let hs_taps = design_pulse_filter(PulseFilterType::HalfSine, sps, alpha, 6);
+        assert_eq!(hs_taps.len(), sps);
+        let hs_energy: f32 = hs_taps.iter().map(|&x| x * x).sum();
+        assert!((hs_energy - 1.0).abs() < 1e-4, "HalfSine energy must be ~1.0, got {}", hs_energy);
+
+        // Rectangular
+        let rect_taps = design_pulse_filter(PulseFilterType::Rectangular, sps, alpha, 6);
+        assert_eq!(rect_taps.len(), sps);
+        let rect_energy: f32 = rect_taps.iter().map(|&x| x * x).sum();
+        assert!((rect_energy - 1.0).abs() < 1e-4, "Rectangular energy must be ~1.0, got {}", rect_energy);
+
+        // None (Bypass)
+        let none_taps = design_pulse_filter(PulseFilterType::None, sps, alpha, 6);
+        assert_eq!(none_taps, vec![1.0]);
+    }
+
+    #[test]
+    fn test_costas_loop_carrier_lock() {
+        // Generar 200 símbolos QPSK con un desplazamiento de frecuencia Doppler constante
+        let qpsk_constellation = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
+        let mut rotated_symbols = Vec::with_capacity(200);
+        let omega = 0.03f32; // Rotación de 0.03 rad/símbolo (~1.7 grados/símbolo)
+        let norm = 1.0 / (2.0f32).sqrt();
+
+        for k in 0..200 {
+            let (raw_i, raw_q) = qpsk_constellation[k % 4];
+            let phase = omega * (k as f32) + 0.4;
+            let (cos_p, sin_p) = (phase.cos(), phase.sin());
+            let i = (raw_i * cos_p - raw_q * sin_p) * norm;
+            let q = (raw_i * sin_p + raw_q * cos_p) * norm;
+            rotated_symbols.push((i, q));
+        }
+
+        let (corrected, freq_est, locked) = run_costas_loop_pll(&rotated_symbols, 0.05, true, 0.0, 100_000, 1);
+        assert_eq!(corrected.len(), rotated_symbols.len());
+        // El bucle debe detectar o mitigar la rotación y registrar frecuencia estimada
+        assert!(freq_est.abs() > 0.005 || locked, "Costas loop debe estimar la rotación de fase o adquirir enganche");
+    }
+
+    #[test]
+    fn test_tab_visibility_and_fallback() {
+        let mut sink = VirtualSinkModal::new();
+        sink.active_tab = VirtualSinkTab::EyeDiagram;
+
+        // Ocultar pestaña activa
+        sink.tab_eye_diagram_visible = false;
+        sink.ensure_active_tab_valid();
+        // Debe conmutar automáticamente a la primera pestaña visible (Espectro)
+        assert_eq!(sink.active_tab, VirtualSinkTab::Spectrum);
+
+        // Si se ocultan todas las pestañas por error, se restaura Espectro como salvaguarda
+        sink.tab_spectrum_visible = false;
+        sink.tab_waterfall_visible = false;
+        sink.tab_time_domain_visible = false;
+        sink.tab_eye_diagram_visible = false;
+        sink.tab_constellation_visible = false;
+
+        sink.ensure_active_tab_valid();
+        assert!(sink.tab_spectrum_visible, "tab_spectrum_visible debe restablecerse si todas están ocultas");
+        assert_eq!(sink.active_tab, VirtualSinkTab::Spectrum);
+    }
+
+    #[test]
+    fn test_eye_diagram_measurements() {
+        let sps = 4;
+        let mut clean_samples = Vec::new();
+
+        // 20 símbolos BPSK limpios sobremuestreados a 4 SPS
+        for bit in 0..20 {
+            let val = if bit % 2 == 0 { 1.0f32 } else { -1.0f32 };
+            for _ in 0..sps {
+                clean_samples.push((val, 0.0));
+            }
+        }
+
+        let best_phase = find_best_eye_phase(&clean_samples, 0, sps, 0);
+        assert!(best_phase < sps);
+
+        // Muestrear en el instante óptimo de decisión
+        let mut pos = Vec::new();
+        let mut neg = Vec::new();
+        for t in 0..20 {
+            let sample_idx = t * sps + best_phase;
+            if sample_idx < clean_samples.len() {
+                let v = clean_samples[sample_idx].0;
+                if v >= 0.0 {
+                    pos.push(v);
+                } else {
+                    neg.push(v);
+                }
+            }
+        }
+
+        let min_pos = pos.into_iter().reduce(f32::min).unwrap_or(0.0);
+        let max_neg = neg.into_iter().reduce(f32::max).unwrap_or(0.0);
+        let eye_height = min_pos - max_neg;
+
+        // Para señal limpia, la altura del ojo debe ser cercana a 2.0
+        assert!((eye_height - 2.0).abs() < 1e-3, "Clean eye height must be ~2.0, got {}", eye_height);
+    }
 }

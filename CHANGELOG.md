@@ -10,6 +10,41 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ## [0.5.0] - 2026-11-14
 
 ### Añadido (Features)
+- **Suite VSA de Análisis Vectorial Digital, Filtro Adaptado y Recuperación de Portadora**:
+  - **Filtro Adaptado Multitipo (Matched Filter)**:
+    - Implementación de motor de convolución FIR con soporte de conformación de pulsos para:
+      - *Root Raised Cosine (RRC)* con roll-off $\alpha$ configurable (0.05 a 1.0) y span de símbolos.
+      - *Raised Cosine (RC Nyquist)* para verificación de respuesta en canal con ISI nula.
+      - *Half-Sine (MSK)* para modulaciones de fase continua con envolvente constante.
+      - *Rectangular (Integrate & Dump)* para análisis elemental paso bajo.
+      - *Bypass / None* para visualización de pulsos impulsivos directos.
+  - **Sincronización de Reloj (Symbol Timing Recovery)**:
+    - Algoritmo de estimación de fase óptima de muestreo de símbolo $\tau \in [0, \text{SPS}-1]$ maximizando la apertura del ojo y la energía de decisión.
+    - Compensación de retardo de medio símbolo ($T_s / 2$) para cuadratura en OQPSK (Meteor LRPT).
+  - **Sincronización de Portadora (Bucle de Costas / PLL de 2º Orden)**:
+    - Bucle PLL con detector de error de fase para BPSK y QPSK con ancho de banda de bucle y amortiguamiento óptimo ($\zeta = 0.707$).
+    - Estimación y desgiro automático de corrimiento Doppler y deriva de fase residual en tiempo real, bloqueando los puntos de la constelación en sus posiciones discretas en lugar de anillos continuos.
+    - Indicador de estado de enganche (`PLL LOCK`) y readout de error de frecuencia estimada residual (Hz) con conmutador de activación instantánea.
+- **Pestaña y Visualizador de Diagrama de Ojo (Eye Diagram)**:
+  - Nueva pestaña dedicada `VirtualSinkTab::EyeDiagram` en el instrumento virtual de laboratorio.
+  - Trazado de fósforo superpuesto multitraza (8 a 256 trazas configurables) con decaimiento de intensidad fosforescente.
+  - Selección de intervalo temporal de barrido: 2 Periodos de Símbolo ($2 T_s$) o 3 Periodos ($3 T_s$).
+  - Selección de canales: Canal I(t) en fase, Canal Q(t) en cuadratura o Ambos simultáneos.
+  - Línea vertical indicadora del instante óptimo de decisión estroboscópica $\tau$.
+  - Telemetría y métricas cuantitativas en vivo: *Eye Height* (Apertura vertical del ojo), *Eye Width* (Apertura temporal) y *Jitter / ISI* (Dispersión de cruce por cero).
+  - Exportación PNG de alta resolución del diagrama de ojo con calibración de retícula y marcas de decisión.
+- **Selector de Visibilidad de Pestañas Previo a la Apertura**:
+  - Reemplazo del selector simple de pestaña inicial por una lista interactiva de verificación de visibilidad (`tab_*_visible`) en la tarjeta del sumidero virtual:
+    - *Espectro RF*, *Cascada*, *Dominio del Tiempo*, *Diagrama de Ojo*, *Constelación I/Q*.
+  - Desactivación automática por defecto de pestañas digitales (Diagrama de Ojo y Constelación I/Q) para pipelines analógicos (NOAA APT, FM Genérico, AM Genérico, ISS SSTV, SSTV Genérico, CW Morse y Generador de Señales), manteniendo la interfaz limpia y enfocada.
+  - Activación completa de pestañas digitales para pipelines digitales (Meteor LRPT, NOAA HRPT, Modulación Digital y Generic I/Q).
+  - Lógica de fallback transparente (`ensure_active_tab_valid`): si el usuario desmarca la pestaña actualmente activa, el instrumento conmuta de inmediato a la primera pestaña visible sin bloquearse ni mostrar un panel vacío.
+- **Preconfiguración Automática en Pipelines y Múltiples Filtros en Modulador Digital**:
+  - `DigitalModPipeline`: selector de filtro conformador (`PulseFilterType`) que permite alternar dinámicamente entre RRC, Raised Cosine, Half-Sine, Rectangular y Bypass con slider de roll-off $\alpha$.
+  - Preconfiguraciones dedicadas para Meteor LRPT ($\alpha = 0.6$, OQPSK de-offset, 4 SPS), NOAA HRPT ($\alpha = 0.5$, 4 SPS) y modulación digital con bucle de Costas habilitado por defecto.
+  - Generic I/Q preconfigurado como entorno de análisis manual completo estilo instrumental de laboratorio.
+- **Modularización Semántica de Submenús VSA**:
+  - Estructuración de opciones de análisis digital en submenús dedicados: *Filtro Adaptado y Roll-Off*, *Sincronización de Reloj*, *Sincronización de Portadora*, *Ajustes Constelación*, *Traza y Canales de Ojo*, y *Mediciones de Ojo*.
 - **Modularización de Submenús en Cascada y Sincronización de Herramientas**:
   - **Submenús Profesionales Específicos y Compartidos**: Reestructuración del panel lateral para que la pestaña de Cascada (Waterfall) no agrupe opciones en un bloque único, sino en submenús modulares dedicados:
     - *Escala y Colormap dB*: Autoescala de color, límites dB Mín y dB Máx, resolución de columnas y profundidad de buffer con botón de limpieza de historia.
