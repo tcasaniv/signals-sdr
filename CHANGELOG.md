@@ -11,6 +11,26 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ### Añadido (Features)
 - **Suite de Instrumentación de Laboratorio y Panel Flexible de Control**:
+  - **Zoom Físico de Span Espectral y Desplazamiento en Tiempo Real**:
+    - Mapeo físico exacto de los bins FFT hacia las coordenadas de pantalla interactiva y generador de capturas PNG con recorte estricto al rango de frecuencia visible $[f_{\text{start}}, f_{\text{end}}]$, logrando que reducir el Span (100%, 50%, 25%, 10%, 5%) expanda físicamente el trazado espectral y que el slider de desplazamiento central traslade la traza con suavidad en frecuencia.
+  - **Filtro de Promedio Espectral (Trace Average / Video Filtering)**:
+    - Acumulador exponencial de trazas en vivo con factor de profundidad configurable (2 a 64 trazas), estabilizando el piso de ruido y eliminando fluctuaciones visuales en señales rápidas.
+  - **Búsqueda Avanzada de Picos y Valles con Excursión y Umbral (Peak & Min Search)**:
+    - Navegación bidireccional inteligente: `Pico Global`, `← Pico` (Next Peak Left), `Pico →` (Next Peak Right), `Mínimo Global` (DANL / Notch Filter Dip), `← Mín` (Next Min Left) y `Mín →` (Next Min Right).
+    - Incorporación de los parámetros de instrumentación profesional:
+      - **Peak Excursion**: Descenso vertical mínimo en decibelios (dB) requerido a ambos lados de un pico para clasificarlo como máximo local válido, saltando fluctuaciones espurias del ruido.
+      - **Peak Threshold**: Umbral absoluto en dBFS que descarta componentes que no superen el piso de ruido.
+      - **Min Excursion**: Ascenso vertical mínimo en dB requerido a ambos lados para detectar valles reales en patrones de radiación y filtros muesca.
+  - **Submenú Global de Exportación PNG Configurable (`PngExportSettings`)**:
+    - Menú lateral dedicado para exportar imágenes con opciones globales (Tema visual: Auto, Forzar Claro, Forzar Oscuro; inclusión de encabezado/banner superior, cuadrícula y recuadro de telemetría de laboratorio).
+    - Inclusión automática de marcadores activos $M_1 \dots M_6$ sobre la imagen exportada en PNG con líneas verticales discontinuas y banderas identificadoras.
+    - Opciones específicas por instrumento: curvas Max Peak, Min Peak y Promedio en Espectro; cursores y leyenda en Osciloscopio; círculos y retícula en Constelación.
+  - **Botón de Ajustes Compacto Responsivo (Material 3)**:
+    - En anchos de cabecera estrechos (< 120 px o < 500 px de pantalla), el botón de ajustes se contrae automáticamente a un botón con icono (`ICON_SETTINGS`), evitando la deformación vertical de texto ("A \n j \n u \n s \n t \n e \n s").
+  - **Banco de Marcadores con Distribución Auto-Wrap y Tabla al 100%**:
+    - Disposición envuelta de los 6 botones de marcadores $M_1 \dots M_6$ para prevenir recortes en paneles angostos, con scroll horizontal y ancho total adaptativo en la tabla de mediciones.
+  - **Contraste de Categorías en Modo Claro**:
+    - Corrección de la paleta de chips inactivos en `AppTheme::Light` con superficie blanca sólida, borde definido (`#CBD5E1`) y texto de alto contraste (`#334155`), resolviendo el aspecto deslavado o invisible.
   - **Ejecución Asíncrona de Pipelines Didácticos ("Ejecutar Todo el Pipeline en un Clic")**:
     - Se trasladó el procesamiento intensivo de señales (compresión MCU, multiplexado CCSDS, FEC Reed-Solomon/Convolucional, modulación OQPSK y síntesis SSTV/FM) a hilos de cómputo en segundo plano (`std::thread::spawn`), manteniendo la UI a 60 FPS sin bloqueos ni cartel de *"Signals SDR (No responde)"*, acompañado de indicadores visuales animados de carga (`ui.spinner()`).
   - **Panel de Ajustes con Scroll Vertical y Ficha Técnica Adaptativa**:
