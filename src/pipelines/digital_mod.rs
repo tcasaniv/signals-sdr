@@ -50,6 +50,7 @@ pub struct DigitalModPipeline {
     pub text_input: String,
     pub synthetic_wf: WaveformType,
     pub synthetic_freq: f32,
+    pub target_duration_secs: f32,
     // Paso 2: Modulación
     pub scheme: DigitalModScheme,
     pub baud_rate: f32,
@@ -76,6 +77,7 @@ impl Default for DigitalModPipeline {
             text_input: "HELLO SDR".to_string(),
             synthetic_wf: WaveformType::Square,
             synthetic_freq: 50.0,
+            target_duration_secs: 3.0,
             scheme: DigitalModScheme::Bpsk,
             baud_rate: 1200.0,
             sdr_sample_rate: 48_000,
@@ -215,14 +217,57 @@ impl DigitalModPipeline {
                         DigitalSourceMode::DipSwitch => {
                             dip_switch_8bit(ui, theme, &mut self.dip_byte);
                             ui.add_space(8.0);
-                            ui.horizontal(|ui| {
-                                ui.label("Repeticiones de la trama:");
-                                ui.add(egui::Slider::new(&mut self.repeat_count, 1..=256).logarithmic(true));
+                            let bps = self.bits_per_symbol();
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Duración de emisión (s):");
+                                if ui.add(egui::Slider::new(&mut self.target_duration_secs, 0.5..=30.0).step_by(0.5).suffix(" s")).changed() {
+                                    let needed_bits = (self.target_duration_secs * self.baud_rate * bps as f32).round() as usize;
+                                    self.repeat_count = (needed_bits / 8).max(1);
+                                }
+                                ui.add_space(8.0);
+                                ui.label("Repeticiones:");
+                                if ui.add(egui::Slider::new(&mut self.repeat_count, 1..=4096).logarithmic(true)).changed() {
+                                    self.target_duration_secs = (self.repeat_count * 8) as f32 / (self.baud_rate * bps as f32);
+                                }
                             });
+                            let actual_dur = (self.repeat_count * 8) as f32 / (self.baud_rate * bps as f32);
+                            ui.label(
+                                RichText::new(format!(
+                                    "Duración estimada: {:.2} s ({} bits / {} bytes a {:.0} baud)",
+                                    actual_dur,
+                                    self.repeat_count * 8,
+                                    self.repeat_count,
+                                    self.baud_rate
+                                ))
+                                .size(11.5)
+                                .color(theme.text_secondary()),
+                            );
                         }
                         DigitalSourceMode::Text => {
                             ui.label("Ingrese texto a transmitir:");
                             ui.text_edit_singleline(&mut self.text_input);
+                            ui.add_space(6.0);
+                            let bps = self.bits_per_symbol();
+                            ui.horizontal(|ui| {
+                                ui.label("Duración de emisión (s):");
+                                ui.add(egui::Slider::new(&mut self.target_duration_secs, 0.5..=30.0).step_by(0.5).suffix(" s"));
+                            });
+                            let text_len = if self.text_input.is_empty() { 9 } else { self.text_input.len() };
+                            let bits_per_text = text_len * 8;
+                            let needed_bits = (self.target_duration_secs * self.baud_rate * bps as f32).round() as usize;
+                            let reps = (needed_bits / bits_per_text.max(1)).max(1);
+                            let actual_dur = (reps * bits_per_text) as f32 / (self.baud_rate * bps as f32);
+                            ui.label(
+                                RichText::new(format!(
+                                    "Duración estimada: {:.2} s ({} repeticiones del texto en bucle, {} bits a {:.0} baud)",
+                                    actual_dur,
+                                    reps,
+                                    reps * bits_per_text,
+                                    self.baud_rate
+                                ))
+                                .size(11.5)
+                                .color(theme.text_secondary()),
+                            );
                         }
                         DigitalSourceMode::SyntheticWaveform => {
                             ui.horizontal(|ui| {
@@ -234,8 +279,25 @@ impl DigitalModPipeline {
                             ui.add_space(6.0);
                             ui.horizontal(|ui| {
                                 ui.label("Frecuencia (Hz):");
-                                ui.add(egui::Slider::new(&mut self.synthetic_freq, 1.0..=500.0));
+                                ui.add(egui::Slider::new(&mut self.synthetic_freq, 1.0..=500.0).suffix(" Hz"));
                             });
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                ui.label("Duración de emisión (s):");
+                                ui.add(egui::Slider::new(&mut self.target_duration_secs, 0.5..=30.0).step_by(0.5).suffix(" s"));
+                            });
+                            let bps = self.bits_per_symbol();
+                            let num_samples = (self.target_duration_secs * self.baud_rate * bps as f32).round() as usize;
+                            ui.label(
+                                RichText::new(format!(
+                                    "Duración estimada: {:.2} s ({} bits generados a {:.0} baud)",
+                                    self.target_duration_secs,
+                                    num_samples,
+                                    self.baud_rate
+                                ))
+                                .size(11.5)
+                                .color(theme.text_secondary()),
+                            );
                         }
                     }
                 });
@@ -410,11 +472,22 @@ impl DigitalModPipeline {
         }
     }
 
+    pub fn bits_per_symbol(&self) -> usize {
+        match self.scheme {
+            DigitalModScheme::Ook | DigitalModScheme::Fsk2 | DigitalModScheme::Bpsk => 1,
+            DigitalModScheme::Ask4 | DigitalModScheme::Fsk4 | DigitalModScheme::Qpsk => 2,
+        }
+    }
+
     pub fn modulate_signal(&mut self) {
+        let bps = self.bits_per_symbol();
+        let needed_bits = (self.target_duration_secs * self.baud_rate * bps as f32).round() as usize;
+
         let bits: Vec<u8> = match self.source_mode {
             DigitalSourceMode::DipSwitch => {
-                let mut b = Vec::with_capacity(8 * self.repeat_count);
-                for _ in 0..self.repeat_count {
+                let reps = (needed_bits / 8).max(self.repeat_count).max(1);
+                let mut b = Vec::with_capacity(8 * reps);
+                for _ in 0..reps {
                     for bit_idx in (0..8).rev() {
                         b.push((self.dip_byte >> bit_idx) & 1);
                     }
@@ -422,19 +495,30 @@ impl DigitalModPipeline {
                 b
             }
             DigitalSourceMode::Text => {
-                let mut b = Vec::new();
-                for &byte in self.text_input.as_bytes() {
-                    for bit_idx in (0..8).rev() {
-                        b.push((byte >> bit_idx) & 1);
+                let text_bytes = if self.text_input.is_empty() {
+                    "HELLO SDR ".as_bytes()
+                } else {
+                    self.text_input.as_bytes()
+                };
+                let bits_per_text = text_bytes.len() * 8;
+                let reps = (needed_bits / bits_per_text.max(1)).max(1);
+                let mut b = Vec::with_capacity(reps * bits_per_text);
+                for _ in 0..reps {
+                    for &byte in text_bytes {
+                        for bit_idx in (0..8).rev() {
+                            b.push((byte >> bit_idx) & 1);
+                        }
                     }
                 }
                 b
             }
             DigitalSourceMode::SyntheticWaveform => {
+                let duration = self.target_duration_secs.clamp(0.5, 30.0);
+                let bit_rate = (self.baud_rate * bps as f32).max(1.0);
                 let cfg = WaveformConfig {
                     frequency: self.synthetic_freq,
-                    sample_rate: self.baud_rate as u32,
-                    duration_secs: 1.0,
+                    sample_rate: bit_rate as u32,
+                    duration_secs: duration,
                     amplitude: 1.0,
                     offset: 0.0,
                     phase_rad: 0.0,
@@ -502,5 +586,61 @@ impl DigitalModPipeline {
                 self.shape_psk_symbols(&symbols)
             }
         };
+
+        let duration = self.iq_samples.len() as f32 / self.sdr_sample_rate as f32;
+        self.status_message = format!(
+            "Modulada señal digital ({:?}, {:.0} baud, {:.2} s, {} muestras I/Q).",
+            self.scheme, self.baud_rate, duration, self.iq_samples.len()
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_digital_mod_multi_second_duration_synth() {
+        let mut pipeline = DigitalModPipeline::default();
+        pipeline.source_mode = DigitalSourceMode::SyntheticWaveform;
+        pipeline.target_duration_secs = 4.0;
+        pipeline.baud_rate = 1200.0;
+        pipeline.sdr_sample_rate = 48_000;
+        pipeline.scheme = DigitalModScheme::Bpsk;
+
+        pipeline.modulate_signal();
+        let expected_samples = (4.0 * 48_000.0) as usize;
+        let diff = (pipeline.iq_samples.len() as isize - expected_samples as isize).abs();
+        assert!(diff <= 40, "Expected ~{} samples for 4.0s, got {}", expected_samples, pipeline.iq_samples.len());
+    }
+
+    #[test]
+    fn test_digital_mod_multi_second_duration_text() {
+        let mut pipeline = DigitalModPipeline::default();
+        pipeline.source_mode = DigitalSourceMode::Text;
+        pipeline.text_input = "TEST".to_string();
+        pipeline.target_duration_secs = 3.0;
+        pipeline.baud_rate = 1200.0;
+        pipeline.sdr_sample_rate = 48_000;
+        pipeline.scheme = DigitalModScheme::Qpsk;
+
+        pipeline.modulate_signal();
+        assert!(!pipeline.iq_samples.is_empty());
+        let duration = pipeline.iq_samples.len() as f32 / pipeline.sdr_sample_rate as f32;
+        assert!(duration >= 2.5, "Duration should be at least 2.5s, got {:.2}s", duration);
+    }
+
+    #[test]
+    fn test_digital_mod_multi_second_duration_dip() {
+        let mut pipeline = DigitalModPipeline::default();
+        pipeline.source_mode = DigitalSourceMode::DipSwitch;
+        pipeline.target_duration_secs = 5.0;
+        pipeline.baud_rate = 1200.0;
+        pipeline.sdr_sample_rate = 48_000;
+        pipeline.scheme = DigitalModScheme::Bpsk;
+
+        pipeline.modulate_signal();
+        let duration = pipeline.iq_samples.len() as f32 / pipeline.sdr_sample_rate as f32;
+        assert!(duration >= 4.5, "DIP switch duration should be at least 4.5s, got {:.2}s", duration);
     }
 }

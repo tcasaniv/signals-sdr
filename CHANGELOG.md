@@ -10,6 +10,17 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ## [0.5.0] - 2026-11-14
 
 ### Añadido (Features)
+- **Duración Configurable en Modulaciones Digitales (`DigitalModPipeline`)**:
+  - Control deslizante interactivo de duración objetivo (`target_duration_secs`) de 0.5 s a 30.0 s (por defecto 3.0 s) integrado en todas las fuentes de datos.
+  - En **DIP Switch (8 bits)**: se añade control conjunto de duración y factor de repetición (`repeat_count`), con desglose en tiempo real de bits totales a modular y duración resultante en segundos.
+  - En **Texto ASCII**: cálculo de bits requeridos (`needed_bits = baud_rate * duration * bits_per_symbol`) y concatenación cíclica del búfer de texto para garantizar señales digitales continuas de varios segundos.
+  - En **Onda Sintética**: generación precisa de señales complejas sostenidas para esquemas BPSK, QPSK, ASK (2 y 4 niveles) y FSK (2 y 4 tonos).
+  - Cálculo estricto de bits por símbolo según constelación para evitar sub-dimensionamiento en constelaciones multinivel (ej. QPSK / 4-ASK / 4-FSK con 2 bits/símbolo).
+- **Generador de Tonos de Prueba Personalizado en AM y FM Genérico (`GenericAmPipeline` y `GenericFmPipeline`)**:
+  - Selector de frecuencia de tono ajustable entre 50 Hz y 15,000 Hz (pasos de 50 Hz, por defecto 1,000 Hz).
+  - Selector de duración de tono ajustable entre 0.5 s y 30.0 s (pasos de 0.5 s, por defecto 3.0 s).
+  - Tarjeta de configuración con diseño profesional e iconografía vectorial (`ICON_TUNE` de `egui_icons`), eliminando botones estáticos rígidos.
+  - Generación de archivos WAV dedicados tanto en disco como en memoria (`tono_{freq}hz_am.wav` y `tono_{freq}hz_fm.wav`), sincronizados de inmediato con el reproductor de audio y el osciloscopio de forma de onda.
 - **Sistema de Preset Óptimo Dinámico, Sincronización Automática de Reloj y Calibración Manual Desbloqueada**:
   - **Eliminación de Sobreescritura por Cuadro (No Overwrite)**:
     - Se encapsula la configuración óptima en la estructura `VsaSignalPreset` gestionada por `set_signal_preset`.

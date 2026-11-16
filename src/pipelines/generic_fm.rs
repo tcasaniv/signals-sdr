@@ -19,6 +19,8 @@ pub struct GenericFmPipeline {
     pub audio_data: Option<AudioData>,
     pub audio_player: AudioPlayerWidget,
     pub async_audio_receiver: Option<Arc<Mutex<Option<(String, Vec<u8>)>>>>,
+    pub test_tone_freq_hz: f32,
+    pub test_tone_duration_sec: f32,
     // Modulación
     pub preset: FmPreset,
     pub custom_deviation: f32,
@@ -40,6 +42,8 @@ impl Default for GenericFmPipeline {
             audio_data: None,
             audio_player: AudioPlayerWidget::new(),
             async_audio_receiver: None,
+            test_tone_freq_hz: 1000.0,
+            test_tone_duration_sec: 3.0,
             preset: FmPreset::BroadcastWfm,
             custom_deviation: 75_000.0,
             pre_emphasis_mode: PreEmphasisMode::Eu50us,
@@ -192,15 +196,44 @@ impl GenericFmPipeline {
                                     },
                                 );
                             }
-
-                            let synth_label = format!(
-                                "{} Generar Tono 1 kHz de Prueba",
-                                crate::icons::ICON_TUNE.codepoint
-                            );
-                            if ui.button(RichText::new(synth_label).size(12.5)).clicked() {
-                                self.generate_test_tone(config);
-                            }
                         });
+
+                        ui.add_space(8.0);
+
+                        // Generador de Tono Sintético de Prueba (Frecuencia y Duración Configurables)
+                        Frame::new()
+                            .fill(theme.surface_subtle())
+                            .stroke(Stroke::new(1.0, theme.card_border()))
+                            .corner_radius(6.0)
+                            .inner_margin(8.0)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new("Tono Sintético de Prueba:").strong().size(12.0).color(theme.accent_blue()));
+                                });
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("Frecuencia:");
+                                    ui.add(egui::Slider::new(&mut self.test_tone_freq_hz, 50.0..=15000.0).step_by(50.0).suffix(" Hz"));
+
+                                    ui.add_space(6.0);
+                                    ui.label("Duración:");
+                                    ui.add(egui::Slider::new(&mut self.test_tone_duration_sec, 0.5..=30.0).step_by(0.5).suffix(" s"));
+
+                                    ui.add_space(6.0);
+                                    let synth_label = format!(
+                                        "{} Generar Tono ({:.0} Hz, {:.1} s)",
+                                        crate::icons::ICON_TUNE.codepoint,
+                                        self.test_tone_freq_hz,
+                                        self.test_tone_duration_sec
+                                    );
+                                    let synth_btn = egui::Button::new(RichText::new(synth_label).strong().size(12.0).color(Color32::WHITE))
+                                        .fill(theme.accent_blue())
+                                        .corner_radius(5.0);
+                                    if ui.add(synth_btn).clicked() {
+                                        self.generate_test_tone(config);
+                                    }
+                                });
+                            });
 
                         ui.add_space(8.0);
                         self.audio_player.render(ui, theme, self.audio_path.as_deref());
@@ -477,14 +510,15 @@ impl GenericFmPipeline {
 
     fn generate_test_tone(&mut self, config: &AppConfig) {
         let sample_rate = 48_000;
-        let duration_sec = 3.0;
+        let duration_sec = self.test_tone_duration_sec.clamp(0.5, 60.0);
+        let freq_hz = self.test_tone_freq_hz.clamp(20.0, 20_000.0);
         let num_samples = (sample_rate as f32 * duration_sec) as usize;
         let mut samples = Vec::with_capacity(num_samples);
         let mut i16_samples = Vec::with_capacity(num_samples);
 
         for n in 0..num_samples {
             let t = n as f32 / sample_rate as f32;
-            let val = (2.0 * std::f32::consts::PI * 1000.0 * t).sin() * 0.8;
+            let val = (2.0 * std::f32::consts::PI * freq_hz * t).sin() * 0.8;
             samples.push(val);
             i16_samples.push((val * 32767.0) as i16);
         }
@@ -505,25 +539,26 @@ impl GenericFmPipeline {
             let _ = writer.finalize();
         }
         let wav_bytes = cursor.into_inner();
+        let fname = format!("tono_{:.0}hz_fm.wav", freq_hz);
 
         // En Desktop, guardar también en disco
         #[cfg(not(target_arch = "wasm32"))]
         {
             let out_dir = config.get_pipeline_dir("generic_fm");
-            let wav_path = out_dir.join("tono_1khz.wav");
+            let wav_path = out_dir.join(&fname);
             let _ = std::fs::write(&wav_path, &wav_bytes);
             self.audio_path = Some(wav_path.to_string_lossy().to_string());
         }
         #[cfg(target_arch = "wasm32")]
         {
             let _ = config;
-            self.audio_path = Some("tono_1khz.wav".to_string());
+            self.audio_path = Some(fname.clone());
         }
 
-        self.audio_player.load_bytes("tono_1khz.wav", wav_bytes);
+        self.audio_player.load_bytes(&fname, wav_bytes);
         self.audio_player.total_duration_sec = duration_sec;
         self.audio_player.current_time_sec = 0.0;
-        self.status_message = "Generado tono sintético sinusoidal de 1000 Hz (3 segundos).".to_string();
+        self.status_message = format!("Generado tono sintético sinusoidal de {:.0} Hz ({:.1} segundos).", freq_hz, duration_sec);
         self.audio_data = Some(AudioData {
             samples,
             sample_rate,
@@ -561,5 +596,27 @@ impl GenericFmPipeline {
             self.sdr_sample_rate,
             self.custom_deviation / 1000.0
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_generic_fm_custom_test_tone() {
+        let mut pipeline = GenericFmPipeline::default();
+        pipeline.test_tone_freq_hz = 3000.0;
+        pipeline.test_tone_duration_sec = 4.5;
+        let config = AppConfig::default();
+        pipeline.generate_test_tone(&config);
+
+        assert!(pipeline.audio_data.is_some());
+        let audio = pipeline.audio_data.as_ref().unwrap();
+        assert_eq!(audio.sample_rate, 48_000);
+        let expected_samples = (48_000.0 * 4.5) as usize;
+        assert_eq!(audio.samples.len(), expected_samples);
+        assert!(pipeline.status_message.contains("3000 Hz"));
+        assert!(pipeline.status_message.contains("4.5 segundos"));
     }
 }
