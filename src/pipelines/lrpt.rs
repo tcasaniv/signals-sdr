@@ -210,13 +210,17 @@ impl LrptPipeline {
                         &self.channel_effects_state.processed_iq,
                     );
 
-                    self.transmission_state.virtual_sink.auto_detected_sps = Some(4);
-                    self.transmission_state.virtual_sink.constellation_oqpsk_deoffset = true;
-                    self.transmission_state.virtual_sink.vsa_filter_type = crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine;
-                    self.transmission_state.virtual_sink.vsa_rrc_alpha = 0.6;
-                    self.transmission_state.virtual_sink.costas_pll_enabled = true;
-                    self.transmission_state.virtual_sink.tab_eye_diagram_visible = true;
-                    self.transmission_state.virtual_sink.tab_constellation_visible = true;
+                    let lrpt_preset = crate::ui::virtual_sink::VsaSignalPreset {
+                        sps: 4,
+                        filter_type: crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine,
+                        rrc_alpha: 0.6,
+                        filter_span: 6,
+                        costas_pll_enabled: true,
+                        oqpsk_deoffset: true,
+                        is_qpsk: true,
+                        name: "Meteor LRPT QPSK (72k)",
+                    };
+                    self.transmission_state.virtual_sink.set_signal_preset(Some(lrpt_preset));
 
                     render_transmission_tab(
                         ui,

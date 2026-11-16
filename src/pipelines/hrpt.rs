@@ -89,12 +89,17 @@ impl HrptPipeline {
                     &self.channel_effects_state.processed_iq,
                 );
 
-                self.transmission_state.virtual_sink.auto_detected_sps = Some(4);
-                self.transmission_state.virtual_sink.vsa_filter_type = crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine;
-                self.transmission_state.virtual_sink.vsa_rrc_alpha = 0.5;
-                self.transmission_state.virtual_sink.costas_pll_enabled = true;
-                self.transmission_state.virtual_sink.tab_eye_diagram_visible = true;
-                self.transmission_state.virtual_sink.tab_constellation_visible = true;
+                let hrpt_preset = crate::ui::virtual_sink::VsaSignalPreset {
+                    sps: 4,
+                    filter_type: crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine,
+                    rrc_alpha: 0.5,
+                    filter_span: 6,
+                    costas_pll_enabled: true,
+                    oqpsk_deoffset: false,
+                    is_qpsk: true,
+                    name: "NOAA HRPT QPSK (665.4k)",
+                };
+                self.transmission_state.virtual_sink.set_signal_preset(Some(hrpt_preset));
 
                 render_transmission_tab(
                     ui,

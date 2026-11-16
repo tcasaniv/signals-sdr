@@ -156,12 +156,25 @@ impl DigitalModPipeline {
                 );
 
                 let expected_sps = (self.sdr_sample_rate as f32 / self.baud_rate as f32).round() as usize;
-                self.transmission_state.virtual_sink.auto_detected_sps = Some(expected_sps.max(1));
-                self.transmission_state.virtual_sink.vsa_filter_type = self.pulse_filter;
-                self.transmission_state.virtual_sink.vsa_rrc_alpha = self.rrc_alpha;
-                self.transmission_state.virtual_sink.tab_eye_diagram_visible = true;
-                self.transmission_state.virtual_sink.tab_constellation_visible = true;
-                self.transmission_state.virtual_sink.costas_pll_enabled = true;
+                let is_psk = matches!(self.scheme, DigitalModScheme::Bpsk | DigitalModScheme::Qpsk);
+                let digital_preset = crate::ui::virtual_sink::VsaSignalPreset {
+                    sps: expected_sps.max(1),
+                    filter_type: self.pulse_filter,
+                    rrc_alpha: self.rrc_alpha,
+                    filter_span: 6,
+                    costas_pll_enabled: is_psk,
+                    oqpsk_deoffset: false,
+                    is_qpsk: matches!(self.scheme, DigitalModScheme::Qpsk),
+                    name: match self.scheme {
+                        DigitalModScheme::Bpsk => "BPSK",
+                        DigitalModScheme::Qpsk => "QPSK",
+                        DigitalModScheme::Fsk2 => "2-FSK",
+                        DigitalModScheme::Fsk4 => "4-FSK",
+                        DigitalModScheme::Ask4 => "4-ASK",
+                        DigitalModScheme::Ook => "OOK",
+                    },
+                };
+                self.transmission_state.virtual_sink.set_signal_preset(Some(digital_preset));
 
                 render_transmission_tab(
                     ui,

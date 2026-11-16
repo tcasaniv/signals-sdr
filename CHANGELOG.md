@@ -10,6 +10,20 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ## [0.5.0] - 2026-11-14
 
 ### Añadido (Features)
+- **Sistema de Preset Óptimo Dinámico, Sincronización Automática de Reloj y Calibración Manual Desbloqueada**:
+  - **Eliminación de Sobreescritura por Cuadro (No Overwrite)**:
+    - Se encapsula la configuración óptima en la estructura `VsaSignalPreset` gestionada por `set_signal_preset`.
+    - Se elimina la asignación incondicional de campos en cada frame del bucle de renderizado (30–60 FPS), permitiendo que el usuario modifique libremente el tipo de filtro, roll-off $\alpha$, Costas PLL, OQPSK de-offset y SPS en el instrumento virtual sin que sus ajustes sean revertidos.
+  - **Sincronización Inteligente Bidireccional con Paso 2 ("2. Codificar" / "2. Modular")**:
+    - Cualquier modificación de parámetros en el paso 2 del pipeline (baudios, SPS, filtro conformador RRC/Half-Sine/Rectangular o factor de caída $\alpha$) actualiza automáticamente el instrumento virtual en tiempo real mientras el modo preset se encuentre activo.
+    - Si el usuario modifica manualmente un parámetro dentro del instrumento virtual, el sistema conmuta automáticamente a **Modo Manual** (`preset_sync_enabled = false`), preservando intacta la calibración personalizada del usuario.
+  - **Auto-Sincronización Inicial de Reloj (Symbol Timing Recovery)**:
+    - Al abrir el instrumento o cargar una señal conocida, el algoritmo estroboscópico de fase óptima `find_best_eye_phase` se ejecuta automáticamente sin necesidad de intervención manual del usuario, abriendo la constelación centrada y el diagrama de ojo nítidamente abierto desde el primer instante.
+  - **Botón Dual de Preset y Reversión en Barra de Reproducción**:
+    - Ubicado estratégicamente junto al botón `Guardar PNG` con iconografía 100% vectorial de `egui_icons`:
+      - **Activo**: `Preset Óptimo` (`ICON_AUTO_AWESOME`), estilo píldora azul activa indicando sincronización con el pipeline; al pulsarlo desbloquea la edición manual.
+      - **Manual / Modificado**: `Revertir Preset` (`ICON_SETTINGS_BACKUP_RESTORE`), estilo neutral; al pulsarlo revierte inmediatamente todos los ajustes a los valores óptimos del pipeline y re-ejecuta la auto-sincronización de reloj.
+    - En **Generic I/Q**, al tratarse de una señal desconocida, opera en modo 100% manual sin imponer preset ni mostrar el botón.
 - **Suite VSA de Análisis Vectorial Digital, Filtro Adaptado y Recuperación de Portadora**:
   - **Filtro Adaptado Multitipo (Matched Filter)**:
     - Implementación de motor de convolución FIR con soporte de conformación de pulsos para:

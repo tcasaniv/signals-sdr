@@ -157,6 +157,11 @@ pub fn render_transmission_tab(
             state.virtual_sink.tab_eye_diagram_visible = false;
             state.virtual_sink.tab_constellation_visible = false;
             state.virtual_sink.constellation_vsa_mode = false;
+            state.virtual_sink.set_signal_preset(None);
+        } else if pipeline_slug == "generic_iq" {
+            state.virtual_sink.tab_eye_diagram_visible = true;
+            state.virtual_sink.tab_constellation_visible = true;
+            state.virtual_sink.set_signal_preset(None);
         } else {
             state.virtual_sink.tab_eye_diagram_visible = true;
             state.virtual_sink.tab_constellation_visible = true;

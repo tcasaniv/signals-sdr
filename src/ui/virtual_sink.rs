@@ -174,6 +174,19 @@ impl PulseFilterType {
     }
 }
 
+/// Configuración predefinida de modulación para sintonización VSA óptima
+#[derive(Debug, Clone, PartialEq)]
+pub struct VsaSignalPreset {
+    pub sps: usize,
+    pub filter_type: PulseFilterType,
+    pub rrc_alpha: f32,
+    pub filter_span: usize,
+    pub costas_pll_enabled: bool,
+    pub oqpsk_deoffset: bool,
+    pub is_qpsk: bool,
+    pub name: &'static str,
+}
+
 /// Modo de visualización de canales en diagrama de ojo
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EyeChannelMode {
@@ -419,6 +432,10 @@ pub struct VirtualSinkModal {
     pub eye_measured_height: f32,
     pub eye_measured_width: f32,
     pub eye_measured_jitter_pct: f32,
+    // Gestión de Preset y Sincronización Automática
+    pub signal_preset: Option<VsaSignalPreset>,
+    pub preset_sync_enabled: bool,
+    pub needs_clock_sync: bool,
 }
 
 impl Default for VirtualSinkModal {
@@ -517,6 +534,9 @@ impl Default for VirtualSinkModal {
             eye_measured_height: 0.0,
             eye_measured_width: 0.0,
             eye_measured_jitter_pct: 0.0,
+            signal_preset: None,
+            preset_sync_enabled: true,
+            needs_clock_sync: true,
         }
     }
 }
@@ -532,6 +552,29 @@ impl VirtualSinkModal {
         self.average_buffer.clear();
     }
 
+    /// Asigna o actualiza el preset óptimo definido por el pipeline
+    pub fn set_signal_preset(&mut self, preset: Option<VsaSignalPreset>) {
+        let preset_changed = self.signal_preset != preset;
+        self.signal_preset = preset;
+        if preset_changed && self.preset_sync_enabled {
+            self.apply_preset_settings();
+            self.needs_clock_sync = true;
+        }
+    }
+
+    /// Aplica los parámetros óptimos del preset actual
+    pub fn apply_preset_settings(&mut self) {
+        if let Some(ref p) = self.signal_preset {
+            self.constellation_sps = p.sps;
+            self.vsa_filter_type = p.filter_type;
+            self.vsa_rrc_alpha = p.rrc_alpha;
+            self.vsa_filter_span = p.filter_span;
+            self.costas_pll_enabled = p.costas_pll_enabled;
+            self.constellation_oqpsk_deoffset = p.oqpsk_deoffset;
+            self.auto_detected_sps = Some(p.sps);
+        }
+    }
+
     /// Procesa la cadena VSA completa: filtro adaptado FIR, sincronización de símbolo y bucle de Costas PLL
     pub fn process_vsa_symbols(
         &mut self,
@@ -544,9 +587,17 @@ impl VirtualSinkModal {
         }
         let total_samples = samples.len();
         let sps = self.constellation_sps.max(1);
+        let aligned_start = (self.sample_cursor / sps) * sps;
+
+        // Auto-sincronización inicial de reloj si está pendiente
+        if self.needs_clock_sync {
+            let delay = if self.constellation_oqpsk_deoffset && sps >= 2 { sps / 2 } else { 0 };
+            self.constellation_timing_phase = find_best_eye_phase(samples, aligned_start, sps, delay);
+            self.needs_clock_sync = false;
+        }
+
         let timing_phase = self.constellation_timing_phase % sps;
         let oqpsk_delay = if self.constellation_oqpsk_deoffset && sps >= 2 { sps / 2 } else { 0 };
-        let aligned_start = (self.sample_cursor / sps) * sps;
 
         let n_symbols = n_symbols_requested.min(total_samples / sps).max(1);
         let taps = design_pulse_filter(self.vsa_filter_type, sps, self.vsa_rrc_alpha, self.vsa_filter_span);
@@ -1114,6 +1165,11 @@ impl VirtualSinkModal {
         } else {
             self.tab_eye_diagram_visible = true;
             self.tab_constellation_visible = true;
+        }
+
+        if self.preset_sync_enabled && self.signal_preset.is_some() {
+            self.apply_preset_settings();
+            self.needs_clock_sync = true;
         }
 
         self.ensure_active_tab_valid();
@@ -2165,41 +2221,56 @@ impl VirtualSinkModal {
                     ui.label(RichText::new("Modulación y Filtro Adaptado").size(11.5).strong().color(theme.accent_blue()));
                     ui.add_space(6.0);
                     ui.label(RichText::new("Tipo de Filtro Conformador / Adaptado:").size(11.0).color(theme.text_secondary()));
+                    let mut filter_changed = false;
                     egui::ComboBox::from_id_salt("side_vsa_pulse_filter")
                         .selected_text(self.vsa_filter_type.name())
                         .width(ui.available_width() - 8.0)
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::RootRaisedCosine, PulseFilterType::RootRaisedCosine.name());
-                            ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::RaisedCosine, PulseFilterType::RaisedCosine.name());
-                            ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::HalfSine, PulseFilterType::HalfSine.name());
-                            ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::Rectangular, PulseFilterType::Rectangular.name());
-                            ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::None, PulseFilterType::None.name());
+                            filter_changed |= ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::RootRaisedCosine, PulseFilterType::RootRaisedCosine.name()).changed();
+                            filter_changed |= ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::RaisedCosine, PulseFilterType::RaisedCosine.name()).changed();
+                            filter_changed |= ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::HalfSine, PulseFilterType::HalfSine.name()).changed();
+                            filter_changed |= ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::Rectangular, PulseFilterType::Rectangular.name()).changed();
+                            filter_changed |= ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::None, PulseFilterType::None.name()).changed();
                         });
+
+                    if filter_changed {
+                        self.preset_sync_enabled = false;
+                    }
 
                     if self.vsa_filter_type == PulseFilterType::RootRaisedCosine || self.vsa_filter_type == PulseFilterType::RaisedCosine {
                         ui.add_space(8.0);
                         ui.label(RichText::new("Factor de Caída / Roll-Off (α):").size(11.0).color(theme.text_secondary()));
-                        ui.add(egui::Slider::new(&mut self.vsa_rrc_alpha, 0.05..=1.0).step_by(0.05));
+                        if ui.add(egui::Slider::new(&mut self.vsa_rrc_alpha, 0.05..=1.0).step_by(0.05)).changed() {
+                            self.preset_sync_enabled = false;
+                        }
                         ui.label(RichText::new("Meteor LRPT: α = 0.6; Estándares DVB/Sat: α = 0.20-0.35.").size(10.0).color(theme.text_secondary()));
 
                         ui.add_space(6.0);
                         ui.label(RichText::new("Longitud del Filtro (Span en Símbolos):").size(11.0).color(theme.text_secondary()));
-                        ui.add(egui::Slider::new(&mut self.vsa_filter_span, 4..=12).suffix(" símb"));
+                        if ui.add(egui::Slider::new(&mut self.vsa_filter_span, 4..=12).suffix(" símb")).changed() {
+                            self.preset_sync_enabled = false;
+                        }
                     }
                 }
                 SidePanelMenu::VsaClockRecovery => {
                     ui.label(RichText::new("Sincronización de Reloj (Timing Recovery)").size(11.5).strong().color(theme.accent_blue()));
                     ui.add_space(6.0);
                     ui.label(RichText::new("Muestras por Símbolo (SPS):").size(11.0).color(theme.text_secondary()));
-                    ui.add(egui::DragValue::new(&mut self.constellation_sps).range(1..=256));
+                    if ui.add(egui::DragValue::new(&mut self.constellation_sps).range(1..=256)).changed() {
+                        self.preset_sync_enabled = false;
+                    }
 
                     ui.add_space(6.0);
-                    ui.checkbox(&mut self.constellation_oqpsk_deoffset, RichText::new("Compensación OQPSK (Delay Ts/2)").size(11.0));
+                    if ui.checkbox(&mut self.constellation_oqpsk_deoffset, RichText::new("Compensación OQPSK (Delay Ts/2)").size(11.0)).changed() {
+                        self.preset_sync_enabled = false;
+                    }
 
                     ui.add_space(8.0);
                     ui.label(RichText::new("Fase de Muestreo de Símbolo (τ):").size(11.0).color(theme.text_secondary()));
                     let max_sp = self.constellation_sps.saturating_sub(1);
-                    ui.add(egui::Slider::new(&mut self.constellation_timing_phase, 0..=max_sp));
+                    if ui.add(egui::Slider::new(&mut self.constellation_timing_phase, 0..=max_sp)).changed() {
+                        self.preset_sync_enabled = false;
+                    }
 
                     let auto_timing_btn = egui::Button::new(
                         RichText::new(format!("{} Auto-Sincronización de Reloj", icons::ICON_AUTO_AWESOME.codepoint))
@@ -2221,7 +2292,9 @@ impl VirtualSinkModal {
                     ui.label(RichText::new("Sincronización de Portadora (Costas PLL)").size(11.5).strong().color(theme.accent_blue()));
                     ui.add_space(6.0);
 
-                    ui.checkbox(&mut self.costas_pll_enabled, RichText::new("Bucle de Costas Automático (PLL)").size(11.5).strong().color(theme.accent_blue()));
+                    if ui.checkbox(&mut self.costas_pll_enabled, RichText::new("Bucle de Costas Automático (PLL)").size(11.5).strong().color(theme.accent_blue())).changed() {
+                        self.preset_sync_enabled = false;
+                    }
 
                     if self.costas_pll_enabled {
                         ui.add_space(4.0);
@@ -2235,12 +2308,16 @@ impl VirtualSinkModal {
 
                         ui.add_space(6.0);
                         ui.label(RichText::new("Ancho de Banda de Lazo (BL·Ts):").size(11.0).color(theme.text_secondary()));
-                        ui.add(egui::Slider::new(&mut self.costas_loop_bw, 0.002..=0.05).step_by(0.002));
+                        if ui.add(egui::Slider::new(&mut self.costas_loop_bw, 0.002..=0.05).step_by(0.002)).changed() {
+                            self.preset_sync_enabled = false;
+                        }
                         ui.label(RichText::new("BL·Ts bajo = menor fluctuación de fase; BL·Ts alto = captura rápida.").size(10.0).color(theme.text_secondary()));
                     } else {
                         ui.add_space(6.0);
                         ui.label(RichText::new("Fase Manual de Portadora (θ):").size(11.0).color(theme.text_secondary()));
-                        ui.add(egui::Slider::new(&mut self.constellation_carrier_phase_deg, 0.0..=360.0).suffix("°"));
+                        if ui.add(egui::Slider::new(&mut self.constellation_carrier_phase_deg, 0.0..=360.0).suffix("°")).changed() {
+                            self.preset_sync_enabled = false;
+                        }
                     }
                 }
                 SidePanelMenu::ConstellationSettings => {
@@ -3372,6 +3449,40 @@ impl VirtualSinkModal {
                     if ui.add(save_btn).on_hover_text("Guarda una imagen en alta resolución de la pestaña activa como archivo PNG").clicked() {
                         self.export_active_view_png(samples, sample_rate, center_freq_hz, theme);
                     }
+
+                    // Botón Preset Óptimo / Revertir Preset
+                    if self.signal_preset.is_some() {
+                        let (btn_txt, is_active) = if self.preset_sync_enabled {
+                            (format!("{} Preset Óptimo", icons::ICON_AUTO_AWESOME.codepoint), true)
+                        } else {
+                            (format!("{} Revertir Preset", icons::ICON_SETTINGS_BACKUP_RESTORE.codepoint), false)
+                        };
+
+                        let preset_btn = egui::Button::new(
+                            RichText::new(btn_txt)
+                                .size(11.5)
+                                .color(if is_active { theme.accent_blue() } else { theme.text_primary() })
+                        )
+                        .fill(if is_active { theme.active_pill() } else { theme.surface_subtle() })
+                        .stroke(Stroke::new(1.0, if is_active { theme.accent_blue() } else { theme.card_border() }))
+                        .corner_radius(6.0);
+
+                        let tooltip = if is_active {
+                            "Preset óptimo activo y sincronizado con el pipeline. Haz clic para desbloquear edición manual de parámetros VSA."
+                        } else {
+                            "Modo manual activo (parámetros personalizados). Haz clic para revertir al preset óptimo y re-sincronizar con el pipeline."
+                        };
+
+                        if ui.add(preset_btn).on_hover_text(tooltip).clicked() {
+                            if self.preset_sync_enabled {
+                                self.preset_sync_enabled = false;
+                            } else {
+                                self.preset_sync_enabled = true;
+                                self.apply_preset_settings();
+                                self.needs_clock_sync = true;
+                            }
+                        }
+                    }
                 });
             });
         } else {
@@ -3454,6 +3565,40 @@ impl VirtualSinkModal {
 
                 if ui.add(save_btn).on_hover_text("Guarda una imagen en alta resolución de la pestaña activa como archivo PNG").clicked() {
                     self.export_active_view_png(samples, sample_rate, center_freq_hz, theme);
+                }
+
+                // Botón Preset Óptimo / Revertir Preset
+                if self.signal_preset.is_some() {
+                    let (btn_txt, is_active) = if self.preset_sync_enabled {
+                        (format!("{} Preset Óptimo", icons::ICON_AUTO_AWESOME.codepoint), true)
+                    } else {
+                        (format!("{} Revertir Preset", icons::ICON_SETTINGS_BACKUP_RESTORE.codepoint), false)
+                    };
+
+                    let preset_btn = egui::Button::new(
+                        RichText::new(btn_txt)
+                            .size(11.5)
+                            .color(if is_active { theme.accent_blue() } else { theme.text_primary() })
+                    )
+                    .fill(if is_active { theme.active_pill() } else { theme.surface_subtle() })
+                    .stroke(Stroke::new(1.0, if is_active { theme.accent_blue() } else { theme.card_border() }))
+                    .corner_radius(6.0);
+
+                    let tooltip = if is_active {
+                        "Preset óptimo activo y sincronizado con el pipeline. Haz clic para desbloquear edición manual de parámetros VSA."
+                    } else {
+                        "Modo manual activo (parámetros personalizados). Haz clic para revertir al preset óptimo y re-sincronizar con el pipeline."
+                    };
+
+                    if ui.add(preset_btn).on_hover_text(tooltip).clicked() {
+                        if self.preset_sync_enabled {
+                            self.preset_sync_enabled = false;
+                        } else {
+                            self.preset_sync_enabled = true;
+                            self.apply_preset_settings();
+                            self.needs_clock_sync = true;
+                        }
+                    }
                 }
             });
         }
@@ -4712,6 +4857,14 @@ impl VirtualSinkModal {
                 egui::FontId::monospace(10.0),
                 if is_dark { Color32::from_rgb(120, 145, 180) } else { Color32::from_rgb(100, 116, 139) },
             );
+        }
+
+        // Auto-sincronización inicial de reloj si está pendiente
+        if self.needs_clock_sync && !samples.is_empty() {
+            let delay = if self.constellation_oqpsk_deoffset && sps >= 2 { sps / 2 } else { 0 };
+            let aligned_start = (self.sample_cursor / sps) * sps;
+            self.constellation_timing_phase = find_best_eye_phase(samples, aligned_start, sps, delay);
+            self.needs_clock_sync = false;
         }
 
         // Línea vertical del instante óptimo de decisión (τ)
@@ -6955,5 +7108,80 @@ mod tests {
 
         // Para señal limpia, la altura del ojo debe ser cercana a 2.0
         assert!((eye_height - 2.0).abs() < 1e-3, "Clean eye height must be ~2.0, got {}", eye_height);
+    }
+
+    #[test]
+    fn test_vsa_preset_sync_and_manual_override() {
+        let mut sink = VirtualSinkModal::new();
+
+        let lrpt_preset = VsaSignalPreset {
+            sps: 4,
+            filter_type: PulseFilterType::RootRaisedCosine,
+            rrc_alpha: 0.6,
+            filter_span: 6,
+            costas_pll_enabled: true,
+            oqpsk_deoffset: true,
+            is_qpsk: true,
+            name: "Meteor LRPT QPSK (72k)",
+        };
+
+        // 1. Asignar preset óptimo: debe sincronizar los parámetros y solicitar sincronización de reloj
+        sink.set_signal_preset(Some(lrpt_preset.clone()));
+        assert!(sink.preset_sync_enabled);
+        assert_eq!(sink.vsa_filter_type, PulseFilterType::RootRaisedCosine);
+        assert_eq!(sink.vsa_rrc_alpha, 0.6);
+        assert_eq!(sink.constellation_sps, 4);
+        assert!(sink.constellation_oqpsk_deoffset);
+        assert!(sink.costas_pll_enabled);
+        assert!(sink.needs_clock_sync);
+
+        // 2. Modificación manual por el usuario (desactiva preset_sync_enabled)
+        sink.vsa_filter_type = PulseFilterType::HalfSine;
+        sink.vsa_rrc_alpha = 0.25;
+        sink.constellation_oqpsk_deoffset = false;
+        sink.preset_sync_enabled = false;
+
+        // 3. Subsecuentes ciclos de renderizado del pipeline NO deben sobreescribir la calibración manual
+        sink.set_signal_preset(Some(lrpt_preset.clone()));
+        assert_eq!(sink.vsa_filter_type, PulseFilterType::HalfSine, "La edición manual no debe ser sobreescrita por el pipeline");
+        assert_eq!(sink.vsa_rrc_alpha, 0.25, "El roll-off manual debe mantenerse");
+        assert!(!sink.constellation_oqpsk_deoffset, "El estado manual de OQPSK debe mantenerse");
+
+        // 4. Usuario pulsa el botón 'Revertir Preset'
+        sink.preset_sync_enabled = true;
+        sink.apply_preset_settings();
+        sink.needs_clock_sync = true;
+
+        assert_eq!(sink.vsa_filter_type, PulseFilterType::RootRaisedCosine, "Debe revertir a RRC");
+        assert_eq!(sink.vsa_rrc_alpha, 0.6, "Debe revertir a alpha 0.6");
+        assert!(sink.constellation_oqpsk_deoffset, "Debe revertir a OQPSK activo");
+        assert!(sink.needs_clock_sync, "Debe solicitar sincronización de reloj al revertir");
+    }
+
+    #[test]
+    fn test_vsa_auto_timing_on_preset_load() {
+        let mut sink = VirtualSinkModal::new();
+        let sps = 4;
+        let mut samples = Vec::new();
+
+        // 50 símbolos con pulso centrado en fase 2
+        for s in 0..50 {
+            let bit = if s % 2 == 0 { 1.0f32 } else { -1.0f32 };
+            // muestras con forma de pico en índice 2 de cada símbolo
+            samples.push((bit * 0.1, 0.0));
+            samples.push((bit * 0.5, 0.0));
+            samples.push((bit * 1.0, 0.0)); // pico óptimo en offset 2
+            samples.push((bit * 0.5, 0.0));
+        }
+
+        sink.constellation_sps = sps;
+        sink.constellation_timing_phase = 0; // Desfasado inicialmente
+        sink.needs_clock_sync = true;
+
+        // Al procesar símbolos con needs_clock_sync, se calcula automáticamente
+        let (symbols, _, _) = sink.process_vsa_symbols(&samples, 10, 100_000);
+        assert!(!symbols.is_empty());
+        assert!(!sink.needs_clock_sync, "needs_clock_sync debe ser false tras la auto-sincronización");
+        assert_eq!(sink.constellation_timing_phase, 2, "La fase óptima debe haberse detectado automáticamente en 2");
     }
 }
