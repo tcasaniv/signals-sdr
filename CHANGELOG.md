@@ -10,6 +10,17 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ## [0.5.0] - 2026-11-14
 
 ### Añadido (Features)
+- **Modularización de Submenús en Cascada y Sincronización de Herramientas**:
+  - **Submenús Profesionales Específicos y Compartidos**: Reestructuración del panel lateral para que la pestaña de Cascada (Waterfall) no agrupe opciones en un bloque único, sino en submenús modulares dedicados:
+    - *Escala y Colormap dB*: Autoescala de color, límites dB Mín y dB Máx, resolución de columnas y profundidad de buffer con botón de limpieza de historia.
+    - *Base de Tiempo y Retícula*: Eje vertical de tiempo, conmutador de retícula temporal y selector de intervalo en segundos y minutos (0.5s a 5 min), con diagnóstico de buffer en tiempo real.
+    - *Frecuencia y FFT (Compartido)*: Control directo de Span (zoom 100%, 50%, 25%, 10%, 5%), desplazamiento de centro (offset Hz), bins FFT (512 a 16384) y ventanado matemático sin necesidad de alternar a la pestaña de Espectro. Al cambiar el tamaño de bins FFT, el buffer de historia se limpia automáticamente para preservar la coherencia espectral.
+    - *Marcadores de Espectro (Compartido)*: Gestión completa de marcadores $M_1 \dots M_6$, búsqueda inteligente de picos y valles con parámetros de excursión y umbral, y conmutador para proyectar marcadores en la cascada.
+  - **Retícula Temporal de Alto Contraste y Visibilidad Inmediata**:
+    - Líneas horizontales discontinuas (dashed) de alto contraste (`rgba(255, 255, 255, 210)`) que contrastan sobre cualquier paleta de color.
+    - Proyección dual: marcas precisas de tiempo acumulado cuando el buffer avanza, y líneas de referencia visual inmediata desde el primer segundo para evitar pantallas vacías o desprovistas de cuadrícula.
+  - **Interacción Directa sobre el Lienzo de Cascada**:
+    - Soporte completo de clic y arrastre (`click_and_drag`) sobre el espectrograma para trasladar o posicionar el marcador activo de frecuencia ($M_1 \dots M_6$) en tiempo real.
 - **Suite Profesional de Cascada Espectral (Waterfall / Espectrograma)**:
   - **Ejes Calibrados de Tiempo y Frecuencia**:
     - Eje vertical izquierdo con marcas de tiempo transcurrido en segundos (`-0.0s`, `-1.0s`, `-2.0s`) o minutos (`-1.0m`, `-2.0m`).

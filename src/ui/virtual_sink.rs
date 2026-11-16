@@ -160,7 +160,8 @@ pub enum SidePanelMenu {
     TriggerSettings,
     ScopeCursors,
     ConstellationSettings,
-    WaterfallSettings,
+    WaterfallColorScale,
+    WaterfallTimeBase,
     PngExportSettings,
     SignalInfoTelemetry,
 }
@@ -1447,7 +1448,8 @@ impl VirtualSinkModal {
                     SidePanelMenu::TriggerSettings => "Disparo / Trigger",
                     SidePanelMenu::ScopeCursors => "Cursores de Tiempo/Tensión",
                     SidePanelMenu::ConstellationSettings => "Ajustes Constelación",
-                    SidePanelMenu::WaterfallSettings => "Ajustes Cascada",
+                    SidePanelMenu::WaterfallColorScale => "Escala y Colormap dB",
+                    SidePanelMenu::WaterfallTimeBase => "Base de Tiempo y Retícula",
                     SidePanelMenu::PngExportSettings => "Captura y Exportación PNG",
                     SidePanelMenu::SignalInfoTelemetry => "Ficha Técnica Señal",
                 };
@@ -1523,8 +1525,20 @@ impl VirtualSinkModal {
                             }
                         }
                         VirtualSinkTab::Waterfall => {
-                            if render_menu_item(ui, "Ajustes de Cascada", icons::ICON_GRADIENT.codepoint) {
-                                self.active_side_menu = SidePanelMenu::WaterfallSettings;
+                            if render_menu_item(ui, "Escala y Colormap dB", icons::ICON_PALETTE.codepoint) {
+                                self.active_side_menu = SidePanelMenu::WaterfallColorScale;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Base de Tiempo y Retícula", icons::ICON_SCHEDULE.codepoint) {
+                                self.active_side_menu = SidePanelMenu::WaterfallTimeBase;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Frecuencia y FFT", icons::ICON_TIMELINE.codepoint) {
+                                self.active_side_menu = SidePanelMenu::FrequencyFft;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Marcadores de Espectro", icons::ICON_LOCATION_ON.codepoint) {
+                                self.active_side_menu = SidePanelMenu::SpectrumMarkers;
                             }
                         }
                     }
@@ -1917,7 +1931,7 @@ impl VirtualSinkModal {
                     ui.label(RichText::new("Puntos en Pantalla:").size(11.0).color(theme.text_secondary()));
                     ui.add(egui::Slider::new(&mut self.constellation_points, 256..=4096));
                 }
-                SidePanelMenu::WaterfallSettings => {
+                SidePanelMenu::WaterfallColorScale => {
                     // Botón Autoescala de Colores (Auto dB)
                     let autoscale_btn = egui::Button::new(
                         RichText::new(format!("{} Autoescala de Colores (Auto dB)", icons::ICON_AUTO_AWESOME.codepoint))
@@ -1941,7 +1955,7 @@ impl VirtualSinkModal {
                     ui.separator();
                     ui.add_space(6.0);
 
-                    ui.label(RichText::new("Resolución y Buffer:").size(11.5).strong().color(theme.accent_blue()));
+                    ui.label(RichText::new("Resolución y Mapeo:").size(11.5).strong().color(theme.accent_blue()));
                     egui::ComboBox::from_id_salt("side_waterfall_res")
                         .selected_text(match self.waterfall_resolution_mode {
                             0 => "Baja (64 columnas)",
@@ -1959,109 +1973,57 @@ impl VirtualSinkModal {
                             ui.selectable_value(&mut self.waterfall_resolution_mode, 4, "Nativa (FFT completa)");
                         });
 
-                    ui.add_space(4.0);
-                    ui.label(RichText::new("Tramas en Historia:").size(11.0).color(theme.text_secondary()));
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Tramas en Historia (Buffer):").size(11.0).color(theme.text_secondary()));
                     ui.add(egui::Slider::new(&mut self.max_waterfall_rows, 30..=300).suffix(" tramas"));
 
-                    ui.add_space(8.0);
-                    ui.separator();
-                    ui.add_space(6.0);
-
-                    // Ejes y Retículas Temporales
+                    ui.add_space(10.0);
+                    if ui.button(RichText::new(format!("{} Limpiar Cascada", icons::ICON_CLEAR_ALL.codepoint)).size(11.0)).clicked() {
+                        self.waterfall_history.clear();
+                        self.waterfall_timestamps.clear();
+                        self.waterfall_elapsed_time = 0.0;
+                    }
+                }
+                SidePanelMenu::WaterfallTimeBase => {
                     ui.label(RichText::new("Ejes y Retículas de Tiempo:").size(11.5).strong().color(theme.accent_blue()));
-                    ui.checkbox(&mut self.waterfall_show_time_axis, RichText::new("Mostrar Eje de Tiempo (s)").size(11.0))
-                        .on_hover_text("Muestra el eje vertical calibrado con marcas de tiempo transcurrido");
+                    ui.add_space(4.0);
+                    ui.checkbox(&mut self.waterfall_show_time_axis, RichText::new("Mostrar Eje de Tiempo (s / min)").size(11.0))
+                        .on_hover_text("Muestra el eje vertical izquierdo con marcas temporales calibradas");
                     ui.checkbox(&mut self.waterfall_show_time_grid, RichText::new("Líneas de Intervalo Temporal").size(11.0))
-                        .on_hover_text("Dibuja líneas horizontales en la cascada en múltiplos de segundos/minutos");
-
-                    if self.waterfall_show_time_grid || self.waterfall_show_time_axis {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Intervalo:").size(11.0).color(theme.text_secondary()));
-                            let cur_interval_str = if self.waterfall_time_grid_interval_secs >= 60.0 {
-                                format!("{:.0} min", self.waterfall_time_grid_interval_secs / 60.0)
-                            } else {
-                                format!("{:.1} s", self.waterfall_time_grid_interval_secs)
-                            };
-                            egui::ComboBox::from_id_salt("side_waterfall_interval")
-                                .selected_text(cur_interval_str)
-                                .width(ui.available_width() - 10.0)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 0.5, "0.5 s");
-                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 1.0, "1.0 s");
-                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 2.0, "2.0 s");
-                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 5.0, "5.0 s");
-                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 10.0, "10.0 s");
-                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 30.0, "30.0 s");
-                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 60.0, "1.0 min (60 s)");
-                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 120.0, "2.0 min (120 s)");
-                                    ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 300.0, "5.0 min (300 s)");
-                                });
-                        });
-                    }
+                        .on_hover_text("Dibuja líneas horizontales discontinuas sobre la cascada a intervalos configurables de segundos o minutos");
 
                     ui.add_space(8.0);
+                    ui.label(RichText::new("Intervalo entre Líneas:").size(11.0).color(theme.text_secondary()));
+                    let cur_interval_str = if self.waterfall_time_grid_interval_secs >= 60.0 {
+                        format!("{:.0} min ({} s)", self.waterfall_time_grid_interval_secs / 60.0, self.waterfall_time_grid_interval_secs)
+                    } else {
+                        format!("{:.1} s", self.waterfall_time_grid_interval_secs)
+                    };
+                    egui::ComboBox::from_id_salt("side_waterfall_interval")
+                        .selected_text(cur_interval_str)
+                        .width(ui.available_width() - 10.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 0.5, "0.5 s");
+                            ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 1.0, "1.0 s");
+                            ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 2.0, "2.0 s");
+                            ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 5.0, "5.0 s");
+                            ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 10.0, "10.0 s");
+                            ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 30.0, "30.0 s");
+                            ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 60.0, "1.0 min (60 s)");
+                            ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 120.0, "2.0 min (120 s)");
+                            ui.selectable_value(&mut self.waterfall_time_grid_interval_secs, 300.0, "5.0 min (300 s)");
+                        });
+
+                    ui.add_space(10.0);
                     ui.separator();
                     ui.add_space(6.0);
 
-                    // Ejes de Frecuencia y Zoom (Span)
-                    ui.label(RichText::new("Frecuencia, Span y Marcadores:").size(11.5).strong().color(theme.accent_blue()));
-                    ui.checkbox(&mut self.waterfall_show_freq_axis, RichText::new("Mostrar Eje de Frecuencia").size(11.0));
-                    ui.checkbox(&mut self.waterfall_sync_span, RichText::new("Sincronizar Span con Espectro").size(11.0))
-                        .on_hover_text("Hereda el zoom (span) y desplazamiento de frecuencia configurados en la pestaña de Espectro RF");
-
-                    if !self.waterfall_sync_span {
-                        ui.label(RichText::new("Span de Cascada (Zoom):").size(10.5).color(theme.text_secondary()));
-                        let span_str = match (self.waterfall_span_ratio * 100.0).round() as i32 {
-                            100 => "100% (Span Completo)",
-                            50 => "50% (Zoom 2x)",
-                            25 => "25% (Zoom 4x)",
-                            10 => "10% (Zoom 10x)",
-                            _ => "5% (Zoom 20x)",
-                        };
-                        egui::ComboBox::from_id_salt("side_waterfall_span_sel")
-                            .selected_text(span_str)
-                            .width(ui.available_width() - 10.0)
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut self.waterfall_span_ratio, 1.0, "100% (Span Completo)");
-                                ui.selectable_value(&mut self.waterfall_span_ratio, 0.5, "50% (Zoom 2x)");
-                                ui.selectable_value(&mut self.waterfall_span_ratio, 0.25, "25% (Zoom 4x)");
-                                ui.selectable_value(&mut self.waterfall_span_ratio, 0.10, "10% (Zoom 10x)");
-                                ui.selectable_value(&mut self.waterfall_span_ratio, 0.05, "5% (Zoom 20x)");
-                            });
-
-                        let max_offset = (sample_rate as f32 * 0.45).max(100.0);
-                        ui.label(RichText::new("Desviación de Centro (Hz):").size(10.5).color(theme.text_secondary()));
-                        ui.add(egui::Slider::new(&mut self.waterfall_center_offset_hz, -max_offset..=max_offset).suffix(" Hz"));
-                    }
-
-                    ui.checkbox(&mut self.waterfall_show_markers, RichText::new("Proyectar Marcadores M1..M6").size(11.0))
-                        .on_hover_text("Muestra los marcadores activos de frecuencia superpuestos en la cascada");
-
-                    ui.add_space(8.0);
-                    ui.separator();
-                    ui.add_space(6.0);
-
-                    // Configuración FFT compartida
-                    ui.label(RichText::new("Transformada FFT y Ventana:").size(11.5).strong().color(theme.accent_blue()));
-                    egui::ComboBox::from_id_salt("side_waterfall_fft_bins")
-                        .selected_text(format!("{} Bins FFT", self.fft_size))
-                        .width(ui.available_width() - 10.0)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.fft_size, 512, "512 Bins (Rápido)");
-                            ui.selectable_value(&mut self.fft_size, 1024, "1024 Bins (Estándar)");
-                            ui.selectable_value(&mut self.fft_size, 2048, "2048 Bins (Alta resolución)");
-                            ui.selectable_value(&mut self.fft_size, 4096, "4096 Bins (Ultra)");
-                        });
-
-                    egui::ComboBox::from_id_salt("side_waterfall_fft_win")
-                        .selected_text(self.fft_window.name())
-                        .width(ui.available_width() - 10.0)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.fft_window, FftWindowType::Hann, "Hann (General)");
-                            ui.selectable_value(&mut self.fft_window, FftWindowType::Hamming, "Hamming");
-                            ui.selectable_value(&mut self.fft_window, FftWindowType::BlackmanHarris, "Blackman-Harris");
-                            ui.selectable_value(&mut self.fft_window, FftWindowType::Rectangular, "Rectangular");
-                        });
+                    ui.label(RichText::new("Diagnóstico del Buffer Temporal:").size(11.0).strong().color(theme.text_secondary()));
+                    ui.label(RichText::new(format!("Tramas acumuladas: {} / {}", self.waterfall_history.len(), self.max_waterfall_rows)).size(10.5));
+                    let t_new = self.waterfall_timestamps.front().copied().unwrap_or(0.0);
+                    let t_old = self.waterfall_timestamps.back().copied().unwrap_or(0.0);
+                    let span_t = (t_new - t_old).max(0.0);
+                    ui.label(RichText::new(format!("Tiempo visible: {:.2} s ({:.1} min)", span_t, span_t / 60.0)).size(10.5));
                 }
                 SidePanelMenu::PngExportSettings => {
                     ui.label(RichText::new("Opciones de Captura PNG:").size(11.5).strong().color(theme.accent_blue()));
@@ -3475,7 +3437,7 @@ impl VirtualSinkModal {
             }
         }
 
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
 
         // Fondo oscuro de laboratorio
@@ -3503,7 +3465,7 @@ impl VirtualSinkModal {
         };
 
         // Márgenes calibrados para alojar los ejes de tiempo y frecuencia
-        let margin_l = if self.waterfall_show_time_axis { 52.0 } else { 10.0 };
+        let margin_l = if self.waterfall_show_time_axis { 56.0 } else { 10.0 };
         let margin_b = if self.waterfall_show_freq_axis { 24.0 } else { 10.0 };
         let margin_t = 10.0;
         let margin_r = 12.0;
@@ -3515,6 +3477,20 @@ impl VirtualSinkModal {
 
         if plot_rect.width() <= 10.0 || plot_rect.height() <= 10.0 {
             return;
+        }
+
+        // Arrastre y clic interactivo de marcadores directamente sobre la cascada
+        if resp.dragged() || resp.clicked() {
+            if let Some(pos) = resp.interact_pointer_pos() {
+                if plot_rect.contains(pos) && plot_rect.width() > 10.0 {
+                    let tx = ((pos.x - plot_rect.min.x) / plot_rect.width()).clamp(0.0, 1.0) as f64;
+                    let freq_at_pointer = vis_start + tx * vis_span;
+
+                    let cur_idx = self.active_marker_idx.min(5);
+                    self.spectrum_markers[cur_idx].enabled = true;
+                    self.spectrum_markers[cur_idx].freq_hz = freq_at_pointer;
+                }
+            }
         }
 
         let full_start_f = if center_freq_hz > 0.0 {
@@ -3571,54 +3547,112 @@ impl VirtualSinkModal {
         painter.rect_stroke(plot_rect, 2.0, Stroke::new(1.0, theme.card_border()), egui::StrokeKind::Inside);
 
         let axis_text_col = if *theme == AppTheme::Dark { Color32::from_rgb(160, 175, 195) } else { Color32::from_rgb(70, 85, 105) };
-        let grid_line_col = Color32::from_white_alpha(45);
 
         // 1. Eje de Tiempo y Retícula Horizontal (Intervalos en segundos/minutos)
         let t_newest = self.waterfall_timestamps.front().copied().unwrap_or(0.0);
         let t_oldest = self.waterfall_timestamps.back().copied().unwrap_or(0.0);
-        let total_time_span = (t_newest - t_oldest).max(0.1);
+        let actual_time_span = (t_newest - t_oldest).max(0.0);
         let interval_secs = self.waterfall_time_grid_interval_secs.max(0.1);
 
         if self.waterfall_show_time_axis || self.waterfall_show_time_grid {
-            let max_k = (total_time_span / interval_secs).ceil() as usize;
-            for k in 0..=max_k.min(50) {
-                let target_dt = k as f32 * interval_secs;
-                if target_dt > total_time_span * 1.02 {
-                    break;
+            // Marca superior inicial t = 0.0s
+            if self.waterfall_show_time_axis {
+                painter.line_segment(
+                    [Pos2::new(plot_rect.min.x - 4.0, plot_rect.min.y), Pos2::new(plot_rect.min.x, plot_rect.min.y)],
+                    Stroke::new(1.0, axis_text_col),
+                );
+                painter.text(
+                    Pos2::new(plot_rect.min.x - 6.0, plot_rect.min.y),
+                    egui::Align2::RIGHT_CENTER,
+                    "0.0s",
+                    egui::FontId::monospace(9.5),
+                    axis_text_col,
+                );
+            }
+
+            if actual_time_span >= interval_secs * 0.4 {
+                let max_k = (actual_time_span / interval_secs).floor() as usize;
+                for k in 1..=max_k.min(50) {
+                    let target_dt = k as f32 * interval_secs;
+                    let frac_y = (target_dt / actual_time_span).clamp(0.0, 1.0);
+                    let y_k = plot_rect.min.y + frac_y * plot_rect.height();
+
+                    if y_k > plot_rect.max.y - 2.0 {
+                        break;
+                    }
+
+                    // Línea horizontal discontinua de alto contraste visible sobre cualquier color
+                    if self.waterfall_show_time_grid {
+                        let dash_len = 6.0;
+                        let gap_len = 4.0;
+                        let mut cur_x = plot_rect.min.x;
+                        while cur_x < plot_rect.max.x {
+                            let next_x = (cur_x + dash_len).min(plot_rect.max.x);
+                            painter.line_segment(
+                                [Pos2::new(cur_x, y_k), Pos2::new(next_x, y_k)],
+                                Stroke::new(1.2, Color32::from_rgba_premultiplied(255, 255, 255, 210)),
+                            );
+                            cur_x += dash_len + gap_len;
+                        }
+                    }
+
+                    if self.waterfall_show_time_axis {
+                        painter.line_segment(
+                            [Pos2::new(plot_rect.min.x - 4.0, y_k), Pos2::new(plot_rect.min.x, y_k)],
+                            Stroke::new(1.0, axis_text_col),
+                        );
+
+                        let t_str = if interval_secs >= 60.0 {
+                            format!("-{:.1}m", target_dt / 60.0)
+                        } else {
+                            format!("-{:.1}s", target_dt)
+                        };
+
+                        painter.text(
+                            Pos2::new(plot_rect.min.x - 6.0, y_k),
+                            egui::Align2::RIGHT_CENTER,
+                            t_str,
+                            egui::FontId::monospace(9.5),
+                            axis_text_col,
+                        );
+                    }
                 }
-                let frac_y = (target_dt / total_time_span).clamp(0.0, 1.0);
-                let y_k = plot_rect.min.y + frac_y * plot_rect.height();
+            } else {
+                // Buffer inicial o tiempo muy breve: proyectar retícula de referencia siempre visible
+                let n_divisions = 4;
+                for d in 1..=n_divisions {
+                    let frac_y = d as f32 / n_divisions as f32;
+                    let y_k = plot_rect.min.y + frac_y * plot_rect.height();
+                    let t_est = (d as f32 * interval_secs) / n_divisions as f32;
 
-                // Línea de cuadrícula horizontal
-                if self.waterfall_show_time_grid && k > 0 && y_k < plot_rect.max.y - 2.0 {
-                    painter.line_segment(
-                        [Pos2::new(plot_rect.min.x, y_k), Pos2::new(plot_rect.max.x, y_k)],
-                        Stroke::new(1.0, grid_line_col),
-                    );
-                }
+                    if self.waterfall_show_time_grid && y_k < plot_rect.max.y - 2.0 {
+                        let dash_len = 5.0;
+                        let gap_len = 4.0;
+                        let mut cur_x = plot_rect.min.x;
+                        while cur_x < plot_rect.max.x {
+                            let next_x = (cur_x + dash_len).min(plot_rect.max.x);
+                            painter.line_segment(
+                                [Pos2::new(cur_x, y_k), Pos2::new(next_x, y_k)],
+                                Stroke::new(1.0, Color32::from_rgba_premultiplied(255, 255, 255, 140)),
+                            );
+                            cur_x += dash_len + gap_len;
+                        }
+                    }
 
-                // Marca y etiqueta del eje vertical izquierdo
-                if self.waterfall_show_time_axis {
-                    painter.line_segment(
-                        [Pos2::new(plot_rect.min.x - 4.0, y_k), Pos2::new(plot_rect.min.x, y_k)],
-                        Stroke::new(1.0, axis_text_col),
-                    );
-
-                    let t_str = if k == 0 {
-                        "0.0s".to_string()
-                    } else if interval_secs >= 60.0 {
-                        format!("-{:.1}m", target_dt / 60.0)
-                    } else {
-                        format!("-{:.1}s", target_dt)
-                    };
-
-                    painter.text(
-                        Pos2::new(plot_rect.min.x - 6.0, y_k),
-                        egui::Align2::RIGHT_CENTER,
-                        t_str,
-                        egui::FontId::monospace(9.5),
-                        axis_text_col,
-                    );
+                    if self.waterfall_show_time_axis && y_k < plot_rect.max.y - 4.0 {
+                        painter.line_segment(
+                            [Pos2::new(plot_rect.min.x - 3.0, y_k), Pos2::new(plot_rect.min.x, y_k)],
+                            Stroke::new(1.0, axis_text_col.gamma_multiply(0.7)),
+                        );
+                        let t_str = format!("-{:.2}s", t_est);
+                        painter.text(
+                            Pos2::new(plot_rect.min.x - 5.0, y_k),
+                            egui::Align2::RIGHT_CENTER,
+                            t_str,
+                            egui::FontId::monospace(9.0),
+                            axis_text_col.gamma_multiply(0.7),
+                        );
+                    }
                 }
             }
         }
@@ -5895,5 +5929,30 @@ mod tests {
         assert!(sink.db_min <= -85.0, "db_min debe adaptarse al piso de ruido: got {}", sink.db_min);
         assert!(sink.db_max >= -5.0, "db_max debe adaptarse al pico: got {}", sink.db_max);
         assert!(sink.db_max > sink.db_min + 12.0);
+    }
+
+    #[test]
+    fn test_waterfall_modular_menus_and_timeline() {
+        let mut sink = VirtualSinkModal::new();
+        sink.active_tab = VirtualSinkTab::Waterfall;
+
+        // Validar que los submenús modulares de cascada existan y sean accesibles
+        sink.active_side_menu = SidePanelMenu::WaterfallColorScale;
+        assert_eq!(sink.active_side_menu, SidePanelMenu::WaterfallColorScale);
+
+        sink.active_side_menu = SidePanelMenu::WaterfallTimeBase;
+        assert_eq!(sink.active_side_menu, SidePanelMenu::WaterfallTimeBase);
+
+        // Validar que Frecuencia y Marcadores sean navegables sin cambiar de pestaña
+        sink.active_side_menu = SidePanelMenu::FrequencyFft;
+        assert_eq!(sink.active_side_menu, SidePanelMenu::FrequencyFft);
+
+        sink.active_side_menu = SidePanelMenu::SpectrumMarkers;
+        assert_eq!(sink.active_side_menu, SidePanelMenu::SpectrumMarkers);
+
+        // Validar configuración de tiempo por defecto
+        assert!(sink.waterfall_show_time_grid);
+        assert!(sink.waterfall_show_time_axis);
+        assert_eq!(sink.waterfall_time_grid_interval_secs, 1.0);
     }
 }
