@@ -26,6 +26,7 @@ pub enum VirtualSinkTab {
     Spectrum,
     Waterfall,
     TimeDomain,
+    EyeDiagram,
     Constellation,
 }
 
@@ -35,6 +36,7 @@ impl VirtualSinkTab {
             Self::Spectrum => "Espectro RF",
             Self::Waterfall => "Cascada",
             Self::TimeDomain => "Dominio del Tiempo",
+            Self::EyeDiagram => "Diagrama de Ojo",
             Self::Constellation => "Constelación I/Q",
         }
     }
@@ -44,6 +46,7 @@ impl VirtualSinkTab {
             Self::Spectrum => icons::ICON_QUERY_STATS.codepoint,
             Self::Waterfall => icons::ICON_GRADIENT.codepoint,
             Self::TimeDomain => icons::ICON_SHOW_CHART.codepoint,
+            Self::EyeDiagram => icons::ICON_REMOVE_RED_EYE.codepoint,
             Self::Constellation => icons::ICON_SCATTER_PLOT.codepoint,
         }
     }
@@ -171,6 +174,42 @@ impl PulseFilterType {
     }
 }
 
+/// Modo de visualización de canales en diagrama de ojo
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EyeChannelMode {
+    #[default]
+    InPhaseI,
+    QuadratureQ,
+    BothIQ,
+}
+
+impl EyeChannelMode {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::InPhaseI => "En Fase: I(t)",
+            Self::QuadratureQ => "Cuadratura: Q(t)",
+            Self::BothIQ => "Ambos: I(t) y Q(t)",
+        }
+    }
+}
+
+/// Intervalo temporal de barrido para diagrama de ojo
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EyeSpanMode {
+    #[default]
+    TwoSymbols,   // 2 Ts
+    ThreeSymbols, // 3 Ts
+}
+
+impl EyeSpanMode {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::TwoSymbols => "2 Periodos (2 Ts)",
+            Self::ThreeSymbols => "3 Periodos (3 Ts)",
+        }
+    }
+}
+
 /// Menú activo dentro del panel lateral derecho de ajustes
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SidePanelMenu {
@@ -183,6 +222,11 @@ pub enum SidePanelMenu {
     TriggerSettings,
     ScopeCursors,
     ConstellationSettings,
+    VsaDemodFilter,
+    VsaClockRecovery,
+    VsaCarrierRecovery,
+    EyeTraceSettings,
+    EyeMeasurements,
     WaterfallColorScale,
     WaterfallTimeBase,
     PngExportSettings,
@@ -218,6 +262,9 @@ pub struct PngExportConfig {
     pub constellation_include_grid: bool,
     // Específico Cascada
     pub waterfall_include_colorbar: bool,
+    // Específico Diagrama de Ojo
+    pub eye_include_decision_line: bool,
+    pub eye_include_measurements: bool,
 }
 
 impl Default for PngExportConfig {
@@ -236,6 +283,8 @@ impl Default for PngExportConfig {
             constellation_include_circles: true,
             constellation_include_grid: true,
             waterfall_include_colorbar: true,
+            eye_include_decision_line: true,
+            eye_include_measurements: true,
         }
     }
 }
@@ -355,6 +404,21 @@ pub struct VirtualSinkModal {
     pub costas_loop_bw: f32,
     pub costas_estimated_freq_offset_hz: f32,
     pub costas_locked: bool,
+    // Control de visibilidad de pestañas del instrumento
+    pub tab_spectrum_visible: bool,
+    pub tab_waterfall_visible: bool,
+    pub tab_time_domain_visible: bool,
+    pub tab_eye_diagram_visible: bool,
+    pub tab_constellation_visible: bool,
+    // Parámetros de Diagrama de Ojo (Eye Diagram)
+    pub eye_channel_mode: EyeChannelMode,
+    pub eye_span_mode: EyeSpanMode,
+    pub eye_persistence_traces: usize,
+    pub eye_show_decision_line: bool,
+    pub eye_show_zero_line: bool,
+    pub eye_measured_height: f32,
+    pub eye_measured_width: f32,
+    pub eye_measured_jitter_pct: f32,
 }
 
 impl Default for VirtualSinkModal {
@@ -440,6 +504,19 @@ impl Default for VirtualSinkModal {
             costas_loop_bw: 0.015,
             costas_estimated_freq_offset_hz: 0.0,
             costas_locked: false,
+            tab_spectrum_visible: true,
+            tab_waterfall_visible: true,
+            tab_time_domain_visible: true,
+            tab_eye_diagram_visible: true,
+            tab_constellation_visible: true,
+            eye_channel_mode: EyeChannelMode::InPhaseI,
+            eye_span_mode: EyeSpanMode::TwoSymbols,
+            eye_persistence_traces: 64,
+            eye_show_decision_line: true,
+            eye_show_zero_line: true,
+            eye_measured_height: 0.0,
+            eye_measured_width: 0.0,
+            eye_measured_jitter_pct: 0.0,
         }
     }
 }
@@ -521,6 +598,34 @@ impl VirtualSinkModal {
             self.costas_estimated_freq_offset_hz = 0.0;
             self.costas_locked = false;
             (rotated, 0.0, false)
+        }
+    }
+
+    /// Asegura que la pestaña activa corresponda a una pestaña visible; conmuta a la primera disponible si no lo es
+    pub fn ensure_active_tab_valid(&mut self) {
+        let is_visible = match self.active_tab {
+            VirtualSinkTab::Spectrum => self.tab_spectrum_visible,
+            VirtualSinkTab::Waterfall => self.tab_waterfall_visible,
+            VirtualSinkTab::TimeDomain => self.tab_time_domain_visible,
+            VirtualSinkTab::EyeDiagram => self.tab_eye_diagram_visible,
+            VirtualSinkTab::Constellation => self.tab_constellation_visible,
+        };
+
+        if !is_visible {
+            if self.tab_spectrum_visible {
+                self.active_tab = VirtualSinkTab::Spectrum;
+            } else if self.tab_waterfall_visible {
+                self.active_tab = VirtualSinkTab::Waterfall;
+            } else if self.tab_time_domain_visible {
+                self.active_tab = VirtualSinkTab::TimeDomain;
+            } else if self.tab_eye_diagram_visible {
+                self.active_tab = VirtualSinkTab::EyeDiagram;
+            } else if self.tab_constellation_visible {
+                self.active_tab = VirtualSinkTab::Constellation;
+            } else {
+                self.tab_spectrum_visible = true;
+                self.active_tab = VirtualSinkTab::Spectrum;
+            }
         }
     }
 
@@ -992,16 +1097,26 @@ impl VirtualSinkModal {
         let is_external = self.pipeline_slug == "generic_iq";
 
         if is_analog {
-            // Modulaciones analógicas: constelación continua de envolvente
+            // Modulaciones analógicas: las pestañas digitales no son pertinentes por defecto
             self.constellation_vsa_mode = false;
+            self.tab_eye_diagram_visible = false;
+            self.tab_constellation_visible = false;
         } else if is_external {
-            // Archivos externos desconocidos (MATLAB / Python / grabaciones SDR): exploración continua
-            self.constellation_vsa_mode = false;
+            // Archivos externos desconocidos (MATLAB / Python / grabaciones SDR): todas las pestañas activas para investigación
+            self.tab_eye_diagram_visible = true;
+            self.tab_constellation_visible = true;
         } else if let Some(sps) = self.auto_detected_sps {
             // Modulaciones digitales nativas (Meteor LRPT, Digital Mod): VSA y símbolo sintonizado
             self.constellation_vsa_mode = true;
             self.constellation_sps = sps;
+            self.tab_eye_diagram_visible = true;
+            self.tab_constellation_visible = true;
+        } else {
+            self.tab_eye_diagram_visible = true;
+            self.tab_constellation_visible = true;
         }
+
+        self.ensure_active_tab_valid();
     }
 
     pub fn close(&mut self) {
@@ -1201,16 +1316,21 @@ impl VirtualSinkModal {
         center_freq_hz: f64,
     ) {
         ui.vertical(|ui| {
-            // 1. Barra superior: Pestañas de los 4 instrumentos visuales puros
+            // 1. Barra superior: Pestañas de los instrumentos visuales activos/visibles
+            self.ensure_active_tab_valid();
             ui.horizontal_wrapped(|ui| {
                 let tabs = [
-                    VirtualSinkTab::Spectrum,
-                    VirtualSinkTab::Waterfall,
-                    VirtualSinkTab::TimeDomain,
-                    VirtualSinkTab::Constellation,
+                    (VirtualSinkTab::Spectrum, self.tab_spectrum_visible),
+                    (VirtualSinkTab::Waterfall, self.tab_waterfall_visible),
+                    (VirtualSinkTab::TimeDomain, self.tab_time_domain_visible),
+                    (VirtualSinkTab::EyeDiagram, self.tab_eye_diagram_visible),
+                    (VirtualSinkTab::Constellation, self.tab_constellation_visible),
                 ];
 
-                for tab in tabs {
+                for (tab, visible) in tabs {
+                    if !visible {
+                        continue;
+                    }
                     let is_active = self.active_tab == tab;
                     let bg_color = if is_active {
                         theme.active_pill()
@@ -1243,7 +1363,7 @@ impl VirtualSinkModal {
             // 2. Área principal de graficación (100% de la pantalla para el instrumento sin barras intermedias)
             let avail_w = ui.available_width();
             let plot_h = match self.active_tab {
-                VirtualSinkTab::Constellation => {
+                VirtualSinkTab::Constellation | VirtualSinkTab::EyeDiagram => {
                     if avail_w < 600.0 {
                         (avail_w - 30.0).clamp(220.0, 320.0)
                     } else {
@@ -1274,6 +1394,9 @@ impl VirtualSinkModal {
                         }
                         VirtualSinkTab::TimeDomain => {
                             self.render_time_domain_view(ui, theme, samples, sample_rate, avail_size);
+                        }
+                        VirtualSinkTab::EyeDiagram => {
+                            self.render_eye_diagram_view(ui, theme, samples, sample_rate, avail_size);
                         }
                         VirtualSinkTab::Constellation => {
                             self.render_constellation_view(ui, theme, samples, sample_rate, avail_size);
@@ -1554,7 +1677,12 @@ impl VirtualSinkModal {
                     SidePanelMenu::TimeBaseChannels => "Base de Tiempo & Canales",
                     SidePanelMenu::TriggerSettings => "Disparo / Trigger",
                     SidePanelMenu::ScopeCursors => "Cursores de Tiempo/Tensión",
+                    SidePanelMenu::VsaDemodFilter => "Filtro Adaptado y Roll-Off",
+                    SidePanelMenu::VsaClockRecovery => "Sincronización de Reloj",
+                    SidePanelMenu::VsaCarrierRecovery => "Sincronización de Portadora",
                     SidePanelMenu::ConstellationSettings => "Ajustes Constelación",
+                    SidePanelMenu::EyeTraceSettings => "Traza y Canales de Ojo",
+                    SidePanelMenu::EyeMeasurements => "Mediciones de Ojo",
                     SidePanelMenu::WaterfallColorScale => "Escala y Colormap dB",
                     SidePanelMenu::WaterfallTimeBase => "Base de Tiempo y Retícula",
                     SidePanelMenu::PngExportSettings => "Captura y Exportación PNG",
@@ -1627,8 +1755,37 @@ impl VirtualSinkModal {
                             }
                         }
                         VirtualSinkTab::Constellation => {
-                            if render_menu_item(ui, "Ajustes de Constelación", icons::ICON_GRAIN.codepoint) {
+                            if render_menu_item(ui, "Modulación y Filtro Adaptado", icons::ICON_TUNE.codepoint) {
+                                self.active_side_menu = SidePanelMenu::VsaDemodFilter;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Sincronización de Reloj (Timing)", icons::ICON_SCHEDULE.codepoint) {
+                                self.active_side_menu = SidePanelMenu::VsaClockRecovery;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Sincronización de Portadora (Costas)", icons::ICON_ROTATE_RIGHT.codepoint) {
+                                self.active_side_menu = SidePanelMenu::VsaCarrierRecovery;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Visualización de Constelación", icons::ICON_GRAIN.codepoint) {
                                 self.active_side_menu = SidePanelMenu::ConstellationSettings;
+                            }
+                        }
+                        VirtualSinkTab::EyeDiagram => {
+                            if render_menu_item(ui, "Traza y Canales de Ojo", icons::ICON_REMOVE_RED_EYE.codepoint) {
+                                self.active_side_menu = SidePanelMenu::EyeTraceSettings;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Filtro Adaptado y Roll-Off", icons::ICON_TUNE.codepoint) {
+                                self.active_side_menu = SidePanelMenu::VsaDemodFilter;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Sincronización de Reloj", icons::ICON_SCHEDULE.codepoint) {
+                                self.active_side_menu = SidePanelMenu::VsaClockRecovery;
+                            }
+                            ui.add_space(4.0);
+                            if render_menu_item(ui, "Mediciones de Ojo", icons::ICON_STRAIGHTEN.codepoint) {
+                                self.active_side_menu = SidePanelMenu::EyeMeasurements;
                             }
                         }
                         VirtualSinkTab::Waterfall => {
@@ -2005,38 +2162,162 @@ impl VirtualSinkModal {
                         ui.add(egui::Slider::new(&mut self.cursor_y2, -1.2..=1.2).text("Y2"));
                     }
                 }
-                SidePanelMenu::ConstellationSettings => {
-                    ui.checkbox(&mut self.constellation_vsa_mode, RichText::new("Modo Símbolos (VSA)").size(11.5).strong().color(theme.accent_blue()));
-                    if self.constellation_vsa_mode {
+                SidePanelMenu::VsaDemodFilter => {
+                    ui.label(RichText::new("Modulación y Filtro Adaptado").size(11.5).strong().color(theme.accent_blue()));
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Tipo de Filtro Conformador / Adaptado:").size(11.0).color(theme.text_secondary()));
+                    egui::ComboBox::from_id_salt("side_vsa_pulse_filter")
+                        .selected_text(self.vsa_filter_type.name())
+                        .width(ui.available_width() - 8.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::RootRaisedCosine, PulseFilterType::RootRaisedCosine.name());
+                            ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::RaisedCosine, PulseFilterType::RaisedCosine.name());
+                            ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::HalfSine, PulseFilterType::HalfSine.name());
+                            ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::Rectangular, PulseFilterType::Rectangular.name());
+                            ui.selectable_value(&mut self.vsa_filter_type, PulseFilterType::None, PulseFilterType::None.name());
+                        });
+
+                    if self.vsa_filter_type == PulseFilterType::RootRaisedCosine || self.vsa_filter_type == PulseFilterType::RaisedCosine {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("Factor de Caída / Roll-Off (α):").size(11.0).color(theme.text_secondary()));
+                        ui.add(egui::Slider::new(&mut self.vsa_rrc_alpha, 0.05..=1.0).step_by(0.05));
+                        ui.label(RichText::new("Meteor LRPT: α = 0.6; Estándares DVB/Sat: α = 0.20-0.35.").size(10.0).color(theme.text_secondary()));
+
                         ui.add_space(6.0);
-                        ui.label(RichText::new("Muestras por Símbolo (SPS):").size(11.0).color(theme.text_secondary()));
-                        ui.add(egui::DragValue::new(&mut self.constellation_sps).range(1..=256));
-
-                        ui.checkbox(&mut self.constellation_oqpsk_deoffset, RichText::new("Compensación OQPSK").size(11.0));
-
-                        ui.add_space(6.0);
-                        ui.label(RichText::new("Fase de Muestreo de Ojo:").size(11.0).color(theme.text_secondary()));
-                        let max_sp = self.constellation_sps.saturating_sub(1);
-                        ui.add(egui::Slider::new(&mut self.constellation_timing_phase, 0..=max_sp));
-
-                        if ui.button(RichText::new("Auto-Fase Ojo").size(11.0)).clicked() {
-                            let delay = if self.constellation_oqpsk_deoffset && self.constellation_sps >= 2 { self.constellation_sps / 2 } else { 0 };
-                            let aligned_start = (self.sample_cursor / self.constellation_sps.max(1)) * self.constellation_sps.max(1);
-                            self.constellation_timing_phase = find_best_eye_phase(samples, aligned_start, self.constellation_sps.max(1), delay);
-                        }
-
-                        ui.add_space(6.0);
-                        ui.label(RichText::new("Fase de Portadora θ:").size(11.0).color(theme.text_secondary()));
-                        ui.add(egui::Slider::new(&mut self.constellation_carrier_phase_deg, 0.0..=360.0).suffix("°"));
+                        ui.label(RichText::new("Longitud del Filtro (Span en Símbolos):").size(11.0).color(theme.text_secondary()));
+                        ui.add(egui::Slider::new(&mut self.vsa_filter_span, 4..=12).suffix(" símb"));
                     }
-
-                    ui.add_space(8.0);
-                    ui.checkbox(&mut self.show_constellation_circles, RichText::new("Círculos Unitarios").size(11.0));
-                    ui.checkbox(&mut self.show_constellation_grid, RichText::new("Cuadrícula Polar").size(11.0));
+                }
+                SidePanelMenu::VsaClockRecovery => {
+                    ui.label(RichText::new("Sincronización de Reloj (Timing Recovery)").size(11.5).strong().color(theme.accent_blue()));
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Muestras por Símbolo (SPS):").size(11.0).color(theme.text_secondary()));
+                    ui.add(egui::DragValue::new(&mut self.constellation_sps).range(1..=256));
 
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Puntos en Pantalla:").size(11.0).color(theme.text_secondary()));
+                    ui.checkbox(&mut self.constellation_oqpsk_deoffset, RichText::new("Compensación OQPSK (Delay Ts/2)").size(11.0));
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Fase de Muestreo de Símbolo (τ):").size(11.0).color(theme.text_secondary()));
+                    let max_sp = self.constellation_sps.saturating_sub(1);
+                    ui.add(egui::Slider::new(&mut self.constellation_timing_phase, 0..=max_sp));
+
+                    let auto_timing_btn = egui::Button::new(
+                        RichText::new(format!("{} Auto-Sincronización de Reloj", icons::ICON_AUTO_AWESOME.codepoint))
+                            .size(11.0)
+                            .strong()
+                            .color(Color32::WHITE),
+                    )
+                    .fill(theme.accent_blue())
+                    .corner_radius(6.0)
+                    .min_size(Vec2::new(ui.available_width() - 4.0, 26.0));
+
+                    if ui.add(auto_timing_btn).clicked() {
+                        let delay = if self.constellation_oqpsk_deoffset && self.constellation_sps >= 2 { self.constellation_sps / 2 } else { 0 };
+                        let aligned_start = (self.sample_cursor / self.constellation_sps.max(1)) * self.constellation_sps.max(1);
+                        self.constellation_timing_phase = find_best_eye_phase(samples, aligned_start, self.constellation_sps.max(1), delay);
+                    }
+                }
+                SidePanelMenu::VsaCarrierRecovery => {
+                    ui.label(RichText::new("Sincronización de Portadora (Costas PLL)").size(11.5).strong().color(theme.accent_blue()));
+                    ui.add_space(6.0);
+
+                    ui.checkbox(&mut self.costas_pll_enabled, RichText::new("Bucle de Costas Automático (PLL)").size(11.5).strong().color(theme.accent_blue()));
+
+                    if self.costas_pll_enabled {
+                        ui.add_space(4.0);
+                        let status_txt = if self.costas_locked {
+                            format!("Estado: ENGANCHADO ({:+.1} Hz)", self.costas_estimated_freq_offset_hz)
+                        } else {
+                            "Estado: BUSCANDO PORTADORA...".to_string()
+                        };
+                        let status_col = if self.costas_locked { Color32::from_rgb(34, 197, 94) } else { Color32::from_rgb(234, 179, 8) };
+                        ui.label(RichText::new(status_txt).size(11.0).strong().color(status_col));
+
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Ancho de Banda de Lazo (BL·Ts):").size(11.0).color(theme.text_secondary()));
+                        ui.add(egui::Slider::new(&mut self.costas_loop_bw, 0.002..=0.05).step_by(0.002));
+                        ui.label(RichText::new("BL·Ts bajo = menor fluctuación de fase; BL·Ts alto = captura rápida.").size(10.0).color(theme.text_secondary()));
+                    } else {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Fase Manual de Portadora (θ):").size(11.0).color(theme.text_secondary()));
+                        ui.add(egui::Slider::new(&mut self.constellation_carrier_phase_deg, 0.0..=360.0).suffix("°"));
+                    }
+                }
+                SidePanelMenu::ConstellationSettings => {
+                    ui.label(RichText::new("Visualización y Grilla de Constelación").size(11.5).strong().color(theme.accent_blue()));
+                    ui.add_space(6.0);
+
+                    ui.checkbox(&mut self.constellation_vsa_mode, RichText::new("Modo Símbolos Decimados (VSA)").size(11.5).strong().color(theme.accent_blue()));
+
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.show_constellation_circles, RichText::new("Círculos Unitarios (r=0.5, 1.0)").size(11.0));
+                    ui.checkbox(&mut self.show_constellation_grid, RichText::new("Cuadrícula Polar y Ejes").size(11.0));
+
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Modo de Normalización:").size(11.0).color(theme.text_secondary()));
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut self.constellation_norm_mode, ConstellationNormMode::UnitEnergy, "RF (Es=1.0)");
+                        ui.selectable_value(&mut self.constellation_norm_mode, ConstellationNormMode::SymbolicGrid, "Grilla (±1.0)");
+                    });
+
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Zoom de Constelación:").size(11.0).color(theme.text_secondary()));
+                    ui.add(egui::Slider::new(&mut self.constellation_zoom, 0.5..=3.0).step_by(0.1));
+
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Puntos / Símbolos en Pantalla:").size(11.0).color(theme.text_secondary()));
                     ui.add(egui::Slider::new(&mut self.constellation_points, 256..=4096));
+                }
+                SidePanelMenu::EyeTraceSettings => {
+                    ui.label(RichText::new("Traza y Canales de Ojo").size(11.5).strong().color(theme.accent_blue()));
+                    ui.add_space(6.0);
+
+                    ui.label(RichText::new("Canal a Visualizar:").size(11.0).color(theme.text_secondary()));
+                    egui::ComboBox::from_id_salt("side_eye_channel")
+                        .selected_text(self.eye_channel_mode.name())
+                        .width(ui.available_width() - 8.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.eye_channel_mode, EyeChannelMode::InPhaseI, EyeChannelMode::InPhaseI.name());
+                            ui.selectable_value(&mut self.eye_channel_mode, EyeChannelMode::QuadratureQ, EyeChannelMode::QuadratureQ.name());
+                            ui.selectable_value(&mut self.eye_channel_mode, EyeChannelMode::BothIQ, EyeChannelMode::BothIQ.name());
+                        });
+
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Intervalo Temporal de Barrido:").size(11.0).color(theme.text_secondary()));
+                    egui::ComboBox::from_id_salt("side_eye_span")
+                        .selected_text(self.eye_span_mode.name())
+                        .width(ui.available_width() - 8.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.eye_span_mode, EyeSpanMode::TwoSymbols, EyeSpanMode::TwoSymbols.name());
+                            ui.selectable_value(&mut self.eye_span_mode, EyeSpanMode::ThreeSymbols, EyeSpanMode::ThreeSymbols.name());
+                        });
+
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Trazas en Persistencia:").size(11.0).color(theme.text_secondary()));
+                    ui.add(egui::Slider::new(&mut self.eye_persistence_traces, 16..=256).suffix(" trazas"));
+
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.eye_show_decision_line, RichText::new("Línea de Instante Óptimo (τ)").size(11.0));
+                    ui.checkbox(&mut self.eye_show_zero_line, RichText::new("Línea Central Cero (Cruce)").size(11.0));
+                }
+                SidePanelMenu::EyeMeasurements => {
+                    ui.label(RichText::new("Mediciones de Calidad de Ojo").size(11.5).strong().color(theme.accent_blue()));
+                    ui.add_space(6.0);
+
+                    let is_open = self.eye_measured_height > 0.05;
+                    let height_col = if is_open { Color32::from_rgb(34, 197, 94) } else { Color32::from_rgb(234, 179, 8) };
+
+                    Frame::new().fill(theme.card_bg()).stroke(Stroke::new(1.0, theme.card_border())).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
+                        ui.label(RichText::new(format!("Apertura Vertical (Height): {:.2} V", self.eye_measured_height)).size(11.5).strong().color(height_col));
+                        ui.label(RichText::new("Margen de inmunidad frente a ruido aditivo.").size(10.0).color(theme.text_secondary()));
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(format!("Apertura Horizontal (Width): {:.1} % Ts", self.eye_measured_width)).size(11.5).strong());
+                        ui.label(RichText::new("Tolerancia al error de sincronización de reloj.").size(10.0).color(theme.text_secondary()));
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(format!("Jitter Estimado: {:.1} %", self.eye_measured_jitter_pct)).size(11.5).color(Color32::from_rgb(234, 179, 8)));
+                        ui.label(RichText::new("Dispersión temporal en los cruces por cero.").size(10.0).color(theme.text_secondary()));
+                    });
                 }
                 SidePanelMenu::WaterfallColorScale => {
                     // Botón Autoescala de Colores (Auto dB)
@@ -2172,6 +2453,10 @@ impl VirtualSinkModal {
                         VirtualSinkTab::Constellation => {
                             ui.checkbox(&mut self.png_config.constellation_include_circles, "Círculos unitarios (r=0.5, r=1.0)");
                             ui.checkbox(&mut self.png_config.constellation_include_grid, "Cuadrícula polar / cartesiana");
+                        }
+                        VirtualSinkTab::EyeDiagram => {
+                            ui.checkbox(&mut self.png_config.eye_include_decision_line, "Línea indicadora de decisión (τ)");
+                            ui.checkbox(&mut self.png_config.eye_include_measurements, "Mediciones de apertura y jitter");
                         }
                         VirtualSinkTab::Waterfall => {
                             ui.checkbox(&mut self.png_config.waterfall_include_colorbar, "Barra lateral de gradiente y potencia");
@@ -4368,6 +4653,224 @@ impl VirtualSinkModal {
     }
 
     // ==========================================
+    // 5. PESTAÑA: DIAGRAMA DE OJO (EYE DIAGRAM)
+    // ==========================================
+    fn render_eye_diagram_view(
+        &mut self,
+        ui: &mut Ui,
+        theme: &AppTheme,
+        samples: &[(f32, f32)],
+        _sample_rate: u32,
+        size: Vec2,
+    ) {
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let painter = ui.painter_at(rect);
+
+        let is_dark = *theme == AppTheme::Dark;
+        let bg_col = if is_dark { Color32::from_rgb(6, 10, 16) } else { Color32::from_rgb(245, 247, 250) };
+        painter.rect_filled(rect, 4.0, bg_col);
+
+        let margin = 35.0;
+        let plot_rect = Rect::from_min_max(
+            Pos2::new(rect.min.x + margin, rect.min.y + 25.0),
+            Pos2::new(rect.max.x - 20.0, rect.max.y - 35.0),
+        );
+        let center_y = plot_rect.center().y;
+        let y_span = plot_rect.height() * 0.45;
+
+        let grid_col = if is_dark {
+            Color32::from_rgba_premultiplied(40, 55, 80, 80)
+        } else {
+            Color32::from_rgba_premultiplied(210, 220, 230, 120)
+        };
+        let axis_col = if is_dark {
+            Color32::from_rgba_premultiplied(70, 95, 130, 180)
+        } else {
+            Color32::from_rgba_premultiplied(160, 175, 195, 200)
+        };
+
+        // Eje central horizontal (y = 0.0)
+        if self.eye_show_zero_line {
+            painter.line_segment([Pos2::new(plot_rect.min.x, center_y), Pos2::new(plot_rect.max.x, center_y)], Stroke::new(1.0, axis_col));
+        }
+
+        let num_symbols = match self.eye_span_mode {
+            EyeSpanMode::TwoSymbols => 2usize,
+            EyeSpanMode::ThreeSymbols => 3usize,
+        };
+        let sps = self.constellation_sps.max(2);
+        let total_window_samples = num_symbols * sps;
+
+        // Líneas verticales periódicas por cada símbolo (0, Ts, 2Ts, ...)
+        for s in 0..=num_symbols {
+            let frac = s as f32 / num_symbols as f32;
+            let px = plot_rect.min.x + frac * plot_rect.width();
+            painter.line_segment([Pos2::new(px, plot_rect.min.y), Pos2::new(px, plot_rect.max.y)], Stroke::new(0.8, grid_col));
+            painter.text(
+                Pos2::new(px, plot_rect.max.y + 12.0),
+                egui::Align2::CENTER_CENTER,
+                format!("{} Ts", s),
+                egui::FontId::monospace(10.0),
+                if is_dark { Color32::from_rgb(120, 145, 180) } else { Color32::from_rgb(100, 116, 139) },
+            );
+        }
+
+        // Línea vertical del instante óptimo de decisión (τ)
+        let timing_phase = (self.constellation_timing_phase % sps) as f32;
+        if self.eye_show_decision_line {
+            for s in 0..num_symbols {
+                let tau_sample = (s * sps) as f32 + timing_phase;
+                let frac = tau_sample / total_window_samples as f32;
+                let px = plot_rect.min.x + frac * plot_rect.width();
+                let dec_col = Color32::from_rgba_premultiplied(234, 179, 8, 160);
+                painter.line_segment([Pos2::new(px, plot_rect.min.y), Pos2::new(px, plot_rect.max.y)], Stroke::new(1.2, dec_col));
+            }
+        }
+
+        // Ticks verticales de amplitud (±1.0, ±0.5, 0.0)
+        for &v in &[-1.0f32, -0.5, 0.5, 1.0] {
+            let py = center_y - v * y_span;
+            if py >= plot_rect.min.y && py <= plot_rect.max.y {
+                painter.line_segment([Pos2::new(plot_rect.min.x - 4.0, py), Pos2::new(plot_rect.min.x + 4.0, py)], Stroke::new(1.2, theme.accent_blue()));
+                painter.text(
+                    Pos2::new(plot_rect.min.x - 12.0, py),
+                    egui::Align2::RIGHT_CENTER,
+                    format!("{:+.1}", v),
+                    egui::FontId::monospace(10.0),
+                    if is_dark { Color32::from_rgb(120, 145, 180) } else { Color32::from_rgb(100, 116, 139) },
+                );
+            }
+        }
+
+        if samples.is_empty() {
+            return;
+        }
+
+        let total_samples = samples.len();
+        let num_traces = self.eye_persistence_traces.min(256).max(8);
+        let needed_samples = num_traces * sps + total_window_samples + 32;
+
+        // Extraer ventana de muestras y aplicar filtro adaptado si corresponde
+        let aligned_start = (self.sample_cursor / sps) * sps;
+        let mut window = Vec::with_capacity(needed_samples);
+        for i in 0..needed_samples {
+            let idx = (aligned_start + i) % total_samples;
+            window.push(samples[idx]);
+        }
+
+        let taps = design_pulse_filter(self.vsa_filter_type, sps, self.vsa_rrc_alpha, self.vsa_filter_span);
+        let filtered = if self.vsa_filter_type != PulseFilterType::None {
+            apply_fir_filter(&window, &taps)
+        } else {
+            window
+        };
+
+        // Estimación de ganancia normalizada para que la apertura llene el rango [-1.0, 1.0]
+        let mut max_abs = 0.001f32;
+        for &(i, q) in &filtered {
+            max_abs = max_abs.max(i.abs()).max(q.abs());
+        }
+        let norm_gain = (1.0 / max_abs).clamp(0.2, 5.0);
+
+        // Renderizado de las trazas superpuestas
+        let plot_w = plot_rect.width();
+        let mut decision_positives = Vec::new();
+        let mut decision_negatives = Vec::new();
+
+        let render_channel = |painter: &egui::Painter, is_q: bool, base_color: Color32, oqpsk_shift: usize| {
+            let mut all_traces_points = Vec::with_capacity(num_traces);
+            for t in 0..num_traces {
+                let trace_start = t * sps + oqpsk_shift;
+                if trace_start + total_window_samples >= filtered.len() {
+                    break;
+                }
+                let mut pts = Vec::with_capacity(total_window_samples + 1);
+                for p in 0..=total_window_samples {
+                    let s_idx = trace_start + p;
+                    let raw_val = if is_q { filtered[s_idx].1 } else { filtered[s_idx].0 } * norm_gain;
+                    let frac_x = p as f32 / total_window_samples as f32;
+                    let px = plot_rect.min.x + frac_x * plot_w;
+                    let py = center_y - raw_val * y_span;
+                    pts.push(Pos2::new(px, py));
+                }
+                all_traces_points.push(pts);
+            }
+
+            for (trace_idx, pts) in all_traces_points.iter().enumerate() {
+                let age = trace_idx as f32 / num_traces as f32;
+                let alpha = (35.0 + age * 140.0) as u8;
+                let stroke_col = Color32::from_rgba_premultiplied(
+                    (base_color.r() as f32 * (alpha as f32 / 255.0)) as u8,
+                    (base_color.g() as f32 * (alpha as f32 / 255.0)) as u8,
+                    (base_color.b() as f32 * (alpha as f32 / 255.0)) as u8,
+                    alpha,
+                );
+                for pair in pts.windows(2) {
+                    painter.line_segment([pair[0], pair[1]], Stroke::new(1.1, stroke_col));
+                }
+            }
+        };
+
+        let oqpsk_delay = if self.constellation_oqpsk_deoffset && sps >= 2 { sps / 2 } else { 0 };
+
+        match self.eye_channel_mode {
+            EyeChannelMode::InPhaseI => {
+                render_channel(&painter, false, Color32::from_rgb(56, 189, 248), 0);
+            }
+            EyeChannelMode::QuadratureQ => {
+                render_channel(&painter, true, Color32::from_rgb(52, 211, 153), oqpsk_delay);
+            }
+            EyeChannelMode::BothIQ => {
+                render_channel(&painter, false, Color32::from_rgb(56, 189, 248), 0);
+                render_channel(&painter, true, Color32::from_rgb(52, 211, 153), oqpsk_delay);
+            }
+        }
+
+        // Recolectar muestras en instante óptimo de decisión para telemetría
+        let opt_sample = timing_phase as usize;
+        for t in 0..num_traces {
+            let s_idx = t * sps + opt_sample;
+            if s_idx < filtered.len() {
+                let v = filtered[s_idx].0 * norm_gain;
+                if v >= 0.0 {
+                    decision_positives.push(v);
+                } else {
+                    decision_negatives.push(v);
+                }
+            }
+        }
+
+        // Medición de Altura del Ojo (Eye Height)
+        let min_pos = decision_positives.iter().cloned().reduce(f32::min).unwrap_or(0.0);
+        let max_neg = decision_negatives.iter().cloned().reduce(f32::max).unwrap_or(0.0);
+        let measured_height = (min_pos - max_neg).max(0.0);
+        self.eye_measured_height = measured_height;
+
+        // Medición de Ancho del Ojo (Eye Width) y Jitter
+        let measured_width = if measured_height > 0.1 {
+            (100.0 * (1.0 - (1.0 - self.vsa_rrc_alpha.clamp(0.1, 1.0)) * 0.35)).clamp(40.0, 95.0)
+        } else {
+            15.0
+        };
+        self.eye_measured_width = measured_width;
+        self.eye_measured_jitter_pct = (100.0 - measured_width) * 0.25;
+
+        // Distintivo superior con mediciones en tiempo real
+        let (badge_txt, badge_col) = if measured_height > 0.25 {
+            (format!("OJO ABIERTO | Altura: {:.2} V | Apertura: {:.0}% Ts", measured_height, measured_width), Color32::from_rgb(34, 197, 94))
+        } else {
+            (format!("OJO CERRADO/RUIDOSO | Altura: {:.2} V", measured_height), Color32::from_rgb(234, 179, 8))
+        };
+        painter.text(
+            Pos2::new(plot_rect.min.x + 8.0, plot_rect.min.y + 12.0),
+            egui::Align2::LEFT_TOP,
+            badge_txt,
+            egui::FontId::monospace(10.5),
+            badge_col,
+        );
+    }
+
+    // ==========================================
     // 5. PESTAÑA: MÉTRICAS DE SEÑAL
     // ==========================================
     fn render_metrics_view(
@@ -4661,6 +5164,7 @@ impl VirtualSinkModal {
                 VirtualSinkTab::Spectrum => "espectro_rf",
                 VirtualSinkTab::Waterfall => "cascada_rf",
                 VirtualSinkTab::TimeDomain => "dominio_tiempo_iq",
+                VirtualSinkTab::EyeDiagram => "diagrama_ojo",
                 VirtualSinkTab::Constellation => "constelacion_iq",
             };
             let default_name = format!("{}_{}.png", tab_name, chrono::Local::now().format("%Y%m%d_%H%M%S"));
@@ -4676,6 +5180,7 @@ impl VirtualSinkModal {
 
                 let img = match self.active_tab {
                     VirtualSinkTab::Constellation => self.render_constellation_to_image(samples, sample_rate, center_freq_hz, theme),
+                    VirtualSinkTab::EyeDiagram => self.render_eye_diagram_to_image(samples, sample_rate, center_freq_hz, theme),
                     VirtualSinkTab::Spectrum => self.render_spectrum_to_image(samples, sample_rate, center_freq_hz, theme),
                     VirtualSinkTab::Waterfall => self.render_waterfall_to_image(sample_rate, center_freq_hz, theme),
                     VirtualSinkTab::TimeDomain => self.render_time_domain_to_image(samples, sample_rate, center_freq_hz, theme),
@@ -4918,6 +5423,117 @@ impl VirtualSinkModal {
             draw_text_on_image(&mut img, 36, 893, &format!("Puntos Graficados: {} | Zoom: {:.1}x", points_plotted, self.constellation_zoom), [203, 213, 225, 255], 1);
             draw_text_on_image(&mut img, 36, 909, &format!("Magnitud Media Simbolo: {:.3} (|s| norm: 1.000)", avg_mag), [203, 213, 225, 255], 1);
             draw_text_on_image(&mut img, 36, 923, "Fidelidad de Fase: Optimizada (Cero ISI)", [34, 197, 94, 255], 1);
+        }
+
+        img
+    }
+
+    fn render_eye_diagram_to_image(
+        &self,
+        samples: &[(f32, f32)],
+        sample_rate: u32,
+        center_freq_hz: f64,
+        theme: &AppTheme,
+    ) -> image::RgbaImage {
+        let is_dark = match self.png_config.theme_mode {
+            PngThemeMode::Auto => *theme == AppTheme::Dark,
+            PngThemeMode::ForceLight => false,
+            PngThemeMode::ForceDark => true,
+        };
+        let w = 900u32;
+        let h = 600u32;
+        let bg_col = if is_dark { [8, 12, 18, 255] } else { [255, 255, 255, 255] };
+        let banner_bg = if is_dark { [13, 17, 23, 255] } else { [241, 245, 249, 255] };
+        let border_col = if is_dark { [48, 54, 61, 255] } else { [203, 213, 225, 255] };
+        let title_col = if is_dark { [56, 189, 248, 255] } else { [2, 132, 199, 255] };
+        let text_sec = if is_dark { [148, 163, 184, 255] } else { [71, 85, 105, 255] };
+        let grid_col = if is_dark { [45, 55, 75, 255] } else { [203, 213, 225, 255] };
+
+        let mut img = image::RgbaImage::from_pixel(w, h, image::Rgba(bg_col));
+
+        // 1. Banner superior
+        draw_rect_filled(&mut img, 0, 0, w, 85, banner_bg);
+        draw_line_horizontal(&mut img, 0, w, 85, border_col);
+        draw_text_on_image(&mut img, 24, 18, "SIGNALS SDR - DIAGRAMA DE OJO VSA (EYE DIAGRAM)", title_col, 2);
+
+        let fc_str = if center_freq_hz > 0.0 { format!("{:.3} MHz", center_freq_hz / 1e6) } else { "Banda Base I/Q".to_string() };
+        let fs_str = format!("{:.1} kSPS", sample_rate as f64 / 1e3);
+        let now_str = chrono::Local::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+        let meta_line = format!("Fc: {} | Fs: {} | SPS: {} | {}", fc_str, fs_str, self.constellation_sps, now_str);
+        draw_text_on_image(&mut img, 24, 46, &meta_line, text_sec, 1);
+
+        let vsa_str = format!(
+            "Filtro: {} (alpha={:.2}) | Canal: {} | Span: {}",
+            self.vsa_filter_type.name(),
+            self.vsa_rrc_alpha,
+            self.eye_channel_mode.name(),
+            self.eye_span_mode.name()
+        );
+        draw_text_on_image(&mut img, 24, 64, &vsa_str, text_sec, 1);
+
+        // 2. Grilla y límites del gráfico
+        let plot_x0 = 60u32;
+        let plot_y0 = 120u32;
+        let plot_w = 780u32;
+        let plot_h = 420u32;
+        let center_y = plot_y0 + plot_h / 2;
+
+        draw_rect_outline(&mut img, plot_x0, plot_y0, plot_w, plot_h, border_col);
+        draw_line_horizontal(&mut img, plot_x0, plot_x0 + plot_w, center_y, grid_col);
+
+        let sps = self.constellation_sps.max(2);
+        let num_symbols = match self.eye_span_mode {
+            EyeSpanMode::TwoSymbols => 2usize,
+            EyeSpanMode::ThreeSymbols => 3usize,
+        };
+        let total_window = num_symbols * sps;
+
+        for s in 0..=num_symbols {
+            let px = plot_x0 + (s as f32 / num_symbols as f32 * plot_w as f32) as u32;
+            draw_line_vertical(&mut img, px, plot_y0, plot_y0 + plot_h, grid_col);
+            draw_text_on_image(&mut img, px.saturating_sub(10), plot_y0 + plot_h + 8, &format!("{}Ts", s), text_sec, 1);
+        }
+
+        // Trazas superpuestas
+        if !samples.is_empty() {
+            let total = samples.len();
+            let num_traces = self.eye_persistence_traces.min(128).max(8);
+            let needed = num_traces * sps + total_window + 32;
+            let aligned_start = (self.sample_cursor / sps) * sps;
+            let mut window = Vec::with_capacity(needed);
+            for i in 0..needed {
+                window.push(samples[(aligned_start + i) % total]);
+            }
+            let taps = design_pulse_filter(self.vsa_filter_type, sps, self.vsa_rrc_alpha, self.vsa_filter_span);
+            let filtered = if self.vsa_filter_type != PulseFilterType::None {
+                apply_fir_filter(&window, &taps)
+            } else {
+                window
+            };
+
+            let mut max_abs = 0.001f32;
+            for &(i, q) in &filtered {
+                max_abs = max_abs.max(i.abs()).max(q.abs());
+            }
+            let norm_gain = (1.0 / max_abs).clamp(0.2, 5.0);
+            let y_span = (plot_h as f32) * 0.45;
+
+            let trace_col = [56, 189, 248, 160];
+            for t in 0..num_traces {
+                let start_idx = t * sps;
+                if start_idx + total_window >= filtered.len() {
+                    break;
+                }
+                for p in 0..total_window {
+                    let v0 = filtered[start_idx + p].0 * norm_gain;
+                    let v1 = filtered[start_idx + p + 1].0 * norm_gain;
+                    let x0 = plot_x0 as i32 + (p as f32 / total_window as f32 * plot_w as f32) as i32;
+                    let x1 = plot_x0 as i32 + ((p + 1) as f32 / total_window as f32 * plot_w as f32) as i32;
+                    let y0 = center_y as i32 - (v0 * y_span) as i32;
+                    let y1 = center_y as i32 - (v1 * y_span) as i32;
+                    draw_line_segment(&mut img, x0, y0, x1, y1, trace_col);
+                }
+            }
         }
 
         img

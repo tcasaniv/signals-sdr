@@ -2002,22 +2002,16 @@ fn render_virtual_sink_panel(
 
                 ui.add_space(12.0);
 
-                // Selector de pestaña predeterminada para el instrumento
+                // Selector de pestañas activas/visibles para el instrumento
                 ui.horizontal_wrapped(|ui| {
-                    ui.label("Pestaña inicial al abrir:");
-                    let tabs = [
-                        (crate::ui::virtual_sink::VirtualSinkTab::Spectrum, "Espectro RF"),
-                        (crate::ui::virtual_sink::VirtualSinkTab::Waterfall, "Cascada"),
-                        (crate::ui::virtual_sink::VirtualSinkTab::TimeDomain, "Dominio del Tiempo"),
-                        (crate::ui::virtual_sink::VirtualSinkTab::Constellation, "Constelación I/Q"),
-                    ];
-                    for (tab, label) in tabs {
-                        let is_active = state.virtual_sink.active_tab == tab;
-                        if ui.selectable_label(is_active, label).clicked() {
-                            state.virtual_sink.active_tab = tab;
-                        }
-                    }
+                    ui.label(RichText::new("Pestañas activas al abrir:").strong().size(12.0));
+                    ui.checkbox(&mut state.virtual_sink.tab_spectrum_visible, "Espectro RF");
+                    ui.checkbox(&mut state.virtual_sink.tab_waterfall_visible, "Cascada");
+                    ui.checkbox(&mut state.virtual_sink.tab_time_domain_visible, "Dominio del Tiempo");
+                    ui.checkbox(&mut state.virtual_sink.tab_eye_diagram_visible, "Diagrama de Ojo");
+                    ui.checkbox(&mut state.virtual_sink.tab_constellation_visible, "Constelación I/Q");
                 });
+                state.virtual_sink.ensure_active_tab_valid();
 
                 ui.add_space(10.0);
 
