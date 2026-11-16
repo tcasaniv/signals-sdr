@@ -356,17 +356,26 @@ pub fn render_m3_chip(
     is_selected: bool,
 ) -> egui::Response {
     let font_id = egui::FontId::proportional(10.5);
+    let is_dark = *theme == AppTheme::Dark;
+
+    let text_color = if is_selected {
+        theme.accent_blue()
+    } else if is_dark {
+        theme.text_secondary()
+    } else {
+        Color32::from_rgb(51, 65, 85)
+    };
+
     let galley = ui.painter().layout_no_wrap(
         label.to_string(),
         font_id,
-        Color32::WHITE,
+        text_color,
     );
     let padding = Vec2::new(16.0, 8.0);
     let desired_size = Vec2::new(galley.size().x + padding.x, 24.0);
     let (rect, response) = ui.allocate_exact_size(desired_size, Sense::click());
 
     if ui.is_rect_visible(rect) {
-        let is_dark = *theme == AppTheme::Dark;
         let bg_color = if is_selected {
             theme.active_pill()
         } else if response.hovered() {
@@ -374,7 +383,7 @@ pub fn render_m3_chip(
         } else if is_dark {
             theme.card_bg()
         } else {
-            Color32::from_rgb(255, 255, 255)
+            Color32::from_rgb(241, 245, 249)
         };
 
         let stroke = Stroke::new(
@@ -388,20 +397,12 @@ pub fn render_m3_chip(
             },
         );
 
-        let text_color = if is_selected {
-            theme.accent_blue()
-        } else if is_dark {
-            theme.text_secondary()
-        } else {
-            Color32::from_rgb(51, 65, 85)
-        };
-
         ui.painter().rect(rect, 12.0, bg_color, stroke, egui::StrokeKind::Inside);
         let text_pos = egui::pos2(
             rect.center().x - galley.size().x / 2.0,
             rect.center().y - galley.size().y / 2.0,
         );
-        ui.painter().galley(text_pos, galley, text_color);
+        ui.painter().galley_with_override_text_color(text_pos, galley, text_color);
     }
 
     if response.hovered() {
