@@ -234,7 +234,7 @@ fn render_without_effects_view(
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .button(
-                        RichText::new("Continuar a Transmisión ->")
+                        RichText::new(format!("Continuar a Transmisión {}", crate::icons::ICON_ARROW_FORWARD.codepoint))
                             .strong()
                             .size(13.0),
                     )

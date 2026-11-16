@@ -221,7 +221,7 @@ impl DigitalModPipeline {
                 });
 
             ui.add_space(10.0);
-            if ui.button(RichText::new("Continuar a Parámetros de Modulación ->").strong()).clicked() {
+            if ui.button(RichText::new(format!("Continuar a Parámetros de Modulación {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
                 self.modulate_signal();
                 self.current_step = 1;
             }
@@ -301,7 +301,7 @@ impl DigitalModPipeline {
                     });
 
                 ui.add_space(10.0);
-                if ui.button(RichText::new("Continuar a Efectos de Canal ->").strong()).clicked() {
+                if ui.button(RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
                     self.current_step = 2;
                 }
             }

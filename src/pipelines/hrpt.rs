@@ -124,7 +124,7 @@ impl HrptPipeline {
                         ui.label("- Canal 5 (Térmico: 11.50 - 12.50 µm)");
 
                         ui.add_space(10.0);
-                        if ui.button(RichText::new("Generar Trama Sintética BPSK de Prueba ->").strong()).clicked() {
+                        if ui.button(RichText::new(format!("Generar Trama Sintética BPSK de Prueba {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
                             self.generate_synthetic_bpsk();
                             self.current_step = 1;
                         }
@@ -157,7 +157,7 @@ impl HrptPipeline {
                         }
 
                         if !self.iq_samples.is_empty() {
-                            if ui.button(RichText::new("Continuar a Efectos de Canal ->").strong()).clicked() {
+                            if ui.button(RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
                                 self.current_step = 2;
                             }
                         }

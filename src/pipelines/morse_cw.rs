@@ -200,7 +200,7 @@ impl MorseCwPipeline {
                 });
 
             ui.add_space(10.0);
-            if ui.button(RichText::new("Continuar a Modulación y Portadora RF ->").strong()).clicked() {
+            if ui.button(RichText::new(format!("Continuar a Modulación y Portadora RF {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
                 self.modulate_cw();
                 self.current_step = 1;
             }
@@ -248,7 +248,7 @@ impl MorseCwPipeline {
                     });
 
                 ui.add_space(10.0);
-                if ui.button(RichText::new("Continuar a Efectos de Canal ->").strong()).clicked() {
+                if ui.button(RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
                     self.current_step = 2;
                 }
             }

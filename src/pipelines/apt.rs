@@ -408,7 +408,7 @@ impl AptPipeline {
             if self.img_a.is_some() || self.img_b.is_some() {
                 ui.horizontal(|ui| {
                     let next_btn = egui::Button::new(
-                        RichText::new("Continuar a Codificación ->")
+                        RichText::new(format!("Continuar a Codificación {}", crate::icons::ICON_ARROW_FORWARD.codepoint))
                             .strong()
                             .size(13.5)
                             .color(Color32::WHITE),
@@ -942,7 +942,7 @@ impl AptPipeline {
 
                         if !self.iq_samples.is_empty() {
                             let tx_btn = egui::Button::new(
-                                RichText::new("Continuar a Efectos de Canal ->").strong().size(13.5).color(Color32::WHITE),
+                                RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong().size(13.5).color(Color32::WHITE),
                             )
                             .fill(Color32::from_rgb(34, 197, 94))
                             .corner_radius(8.0)
