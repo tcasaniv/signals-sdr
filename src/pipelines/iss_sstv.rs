@@ -12,6 +12,30 @@ use image::{DynamicImage, RgbImage};
 use sstv_encoder::{encode_sstv, Mode};
 use std::path::PathBuf;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IssSstvAsyncPhase {
+    Phase2EncodeAudio,
+    Phase3ModulateFm,
+    AllPhases,
+}
+
+pub enum IssSstvTaskOutput {
+    Phase2 {
+        samples: Vec<i16>,
+        bytes_wav: Option<Vec<u8>>,
+        path: PathBuf,
+    },
+    Phase3 {
+        iq: Vec<(f32, f32)>,
+    },
+    AllPhases {
+        samples: Vec<i16>,
+        bytes_wav: Option<Vec<u8>>,
+        path: Option<PathBuf>,
+        iq: Vec<(f32, f32)>,
+    },
+}
+
 pub struct IssSstvPipeline {
     pub current_step: usize,
     pub img: ImageSlot,
@@ -24,8 +48,8 @@ pub struct IssSstvPipeline {
     #[cfg(target_arch = "wasm32")]
     pub active_audio_blob_url: Option<String>,
     pub iq_samples: Vec<(f32, f32)>,
-    pub is_processing_pipeline: bool,
-    pub pipeline_thread_result: Option<std::sync::Arc<std::sync::Mutex<Option<(Vec<i16>, Vec<u8>, Option<std::path::PathBuf>, Vec<(f32, f32)>)>>>>,
+    pub active_async_phase: Option<IssSstvAsyncPhase>,
+    pub task_thread_result: Option<std::sync::Arc<std::sync::Mutex<Option<IssSstvTaskOutput>>>>,
     pub status_message: String,
     pub spectrogram_state: crate::ui::spectrogram::SpectrogramState,
     pub channel_effects_state: ChannelEffectsState,
@@ -49,8 +73,8 @@ impl Default for IssSstvPipeline {
             #[cfg(target_arch = "wasm32")]
             active_audio_blob_url: None,
             iq_samples: Vec::new(),
-            is_processing_pipeline: false,
-            pipeline_thread_result: None,
+            active_async_phase: None,
+            task_thread_result: None,
             status_message: "Listo para seleccionar imagen para la transmisión desde la ISS.".to_string(),
             spectrogram_state: crate::ui::spectrogram::SpectrogramState::default(),
             channel_effects_state: ChannelEffectsState::new_for_pipeline("iss_sstv", 145.8),
@@ -87,37 +111,69 @@ impl IssSstvPipeline {
         config: &AppConfig,
         sdr_controller: &mut SdrTransmissionController,
     ) {
-        // Verificar si la ejecución asíncrona en segundo plano del pipeline ISS SSTV finalizó
-        if self.is_processing_pipeline {
+        // Verificar si la ejecución asíncrona en segundo plano de ISS SSTV finalizó
+        if self.active_async_phase.is_some() {
             let mut finished = false;
-            if let Some(ref res_arc) = self.pipeline_thread_result {
+            if let Some(ref res_arc) = self.task_thread_result {
                 if let Ok(mut guard) = res_arc.try_lock() {
-                    if let Some((samples_i16, bytes, path, iq)) = guard.take() {
-                        self.audio_samples = Some(samples_i16);
-                        self.bytes_wav = Some(bytes.clone());
-                        self.audio_wav_path = path;
-                        self.audio_player.load_bytes("audio_iss_sstv.wav", bytes.clone());
-                        self.output_files_modal.push_file(crate::ui::output_files_modal::OutputFile::audio(
-                            "audio_iss_sstv.wav",
-                            bytes,
-                            format!("Audio ISS SSTV ({:?}, 48 kHz)", self.selected_mode),
-                        ));
-                        self.iq_samples = iq;
-                        self.channel_effects_state.is_dirty = true;
-                        self.channel_effects_state.processed_iq.clear();
-                        self.current_step = 3;
-                        self.status_message = format!(
-                            "Pipeline completo ISS SSTV generado con éxito ({} muestras I/Q a {} kHz). ¡Listo para transmitir!",
-                            self.iq_samples.len(),
-                            self.sdr_sample_rate / 1000
-                        );
+                    if let Some(output) = guard.take() {
+                        match output {
+                            IssSstvTaskOutput::Phase2 { samples, bytes_wav, path } => {
+                                self.audio_samples = Some(samples);
+                                self.bytes_wav = bytes_wav.clone();
+                                self.audio_wav_path = Some(path);
+                                if let Some(ref b) = bytes_wav {
+                                    self.audio_player.load_bytes("audio_iss_sstv.wav", b.clone());
+                                    self.output_files_modal.push_file(crate::ui::output_files_modal::OutputFile::audio(
+                                        "audio_iss_sstv.wav",
+                                        b.clone(),
+                                        format!("Audio ISS SSTV ({:?}, 48 kHz)", self.selected_mode),
+                                    ));
+                                }
+                                self.status_message = format!(
+                                    "Fase 2 completada: Audio SSTV codificado en modo {:?} (WAV guardado a 48 kHz).",
+                                    self.selected_mode
+                                );
+                            }
+                            IssSstvTaskOutput::Phase3 { iq } => {
+                                self.iq_samples = iq;
+                                self.channel_effects_state.is_dirty = true;
+                                self.channel_effects_state.processed_iq.clear();
+                                self.status_message = format!(
+                                    "Fase 3 completada: Señal FM RF modulada a {} kHz ({} muestras complejas). ¡Listo para transmitir en 145.800 MHz!",
+                                    self.sdr_sample_rate / 1000,
+                                    self.iq_samples.len()
+                                );
+                            }
+                            IssSstvTaskOutput::AllPhases { samples, bytes_wav, path, iq } => {
+                                self.audio_samples = Some(samples);
+                                self.bytes_wav = bytes_wav.clone();
+                                self.audio_wav_path = path;
+                                if let Some(ref b) = bytes_wav {
+                                    self.audio_player.load_bytes("audio_iss_sstv.wav", b.clone());
+                                    self.output_files_modal.push_file(crate::ui::output_files_modal::OutputFile::audio(
+                                        "audio_iss_sstv.wav",
+                                        b.clone(),
+                                        format!("Audio ISS SSTV ({:?}, 48 kHz)", self.selected_mode),
+                                    ));
+                                }
+                                self.iq_samples = iq;
+                                self.channel_effects_state.is_dirty = true;
+                                self.channel_effects_state.processed_iq.clear();
+                                self.status_message = format!(
+                                    "Codificación completa ISS SSTV generada con éxito ({} muestras I/Q a {} kHz).",
+                                    self.iq_samples.len(),
+                                    self.sdr_sample_rate / 1000
+                                );
+                            }
+                        }
                         finished = true;
                     }
                 }
             }
             if finished {
-                self.is_processing_pipeline = false;
-                self.pipeline_thread_result = None;
+                self.active_async_phase = None;
+                self.task_thread_result = None;
             }
         }
 
@@ -243,25 +299,27 @@ impl IssSstvPipeline {
                 .corner_radius(10.0)
                 .inner_margin(14.0)
                 .show(ui, |ui| {
+                    let is_busy = self.active_async_phase.is_some();
+                    let is_running_all = self.active_async_phase == Some(IssSstvAsyncPhase::AllPhases);
                     let is_narrow_flujo = ui.available_width() < 500.0;
                     if is_narrow_flujo {
                         ui.vertical(|ui| {
                             ui.label(RichText::new("Flujo Didáctico Paso a Paso ISS SSTV").strong().size(14.5).color(theme.accent_blue()));
                             ui.add_space(4.0);
-                            if self.is_processing_pipeline {
+                            if is_running_all {
                                 ui.horizontal(|ui| {
                                     ui.spinner();
-                                    ui.label(RichText::new("Procesando pipeline ISS SSTV en segundo plano...").color(theme.accent_blue()).strong().size(13.0));
+                                    ui.label(RichText::new("Procesando codificación completa ISS SSTV...").color(theme.accent_blue()).strong().size(13.0));
                                 });
                             } else {
                                 let auto_btn = egui::Button::new(
-                                    RichText::new("Ejecutar Todo el Pipeline en un Clic").strong().color(Color32::WHITE),
+                                    RichText::new("Procesar Todo").strong().color(Color32::WHITE),
                                 )
-                                .fill(theme.accent_blue())
+                                .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
                                 .corner_radius(8.0)
                                 .min_size(Vec2::new(0.0, 32.0));
 
-                                if ui.add(auto_btn).clicked() {
+                                if ui.add_enabled(!is_busy, auto_btn).clicked() {
                                     self.execute_pipeline(config);
                                 }
                             }
@@ -270,20 +328,20 @@ impl IssSstvPipeline {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new("Flujo Didáctico Paso a Paso ISS SSTV").strong().size(15.0).color(theme.accent_blue()));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if self.is_processing_pipeline {
+                                if is_running_all {
                                     ui.horizontal(|ui| {
                                         ui.spinner();
                                         ui.label(RichText::new("Procesando en segundo plano...").color(theme.accent_blue()).strong().size(13.0));
                                     });
                                 } else {
                                     let auto_btn = egui::Button::new(
-                                        RichText::new("Ejecutar Todo el Pipeline en un Clic").strong().color(Color32::WHITE),
+                                        RichText::new("Procesar Todo").strong().color(Color32::WHITE),
                                     )
-                                    .fill(theme.accent_blue())
+                                    .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
                                     .corner_radius(8.0)
                                     .min_size(Vec2::new(0.0, 32.0));
 
-                                    if ui.add(auto_btn).clicked() {
+                                    if ui.add_enabled(!is_busy, auto_btn).clicked() {
                                         self.execute_pipeline(config);
                                     }
                                 }
@@ -339,7 +397,12 @@ impl IssSstvPipeline {
             // ==========================================
             // FASE 2: CODIFICACIÓN ANALÓGICA SSTV A AUDIO
             // ==========================================
-            let (badge_text_2, badge_color_2) = if self.audio_samples.is_some() {
+            let is_p2_active = self.active_async_phase == Some(IssSstvAsyncPhase::Phase2EncodeAudio)
+                || self.active_async_phase == Some(IssSstvAsyncPhase::AllPhases) && self.audio_samples.is_none();
+
+            let (badge_text_2, badge_color_2) = if is_p2_active {
+                ("PROCESANDO", Color32::from_rgb(59, 130, 246))
+            } else if self.audio_samples.is_some() {
                 ("LISTO", Color32::from_rgb(34, 197, 94))
             } else {
                 ("PENDIENTE", Color32::from_rgb(156, 163, 175))
@@ -361,15 +424,25 @@ impl IssSstvPipeline {
                     ui.add_space(8.0);
 
                     ui.horizontal_wrapped(|ui| {
-                        let btn = egui::Button::new(
-                            RichText::new("2. Codificar Audio SSTV (Guardar WAV 48 kHz)").strong().color(Color32::WHITE),
-                        )
-                        .fill(theme.accent_blue())
-                        .corner_radius(8.0)
-                        .min_size(Vec2::new(0.0, 34.0));
+                        let is_busy = self.active_async_phase.is_some();
+                        let is_this_p2 = self.active_async_phase == Some(IssSstvAsyncPhase::Phase2EncodeAudio);
 
-                        if ui.add(btn).clicked() {
-                            self.step_encode_audio(config);
+                        if is_this_p2 {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(RichText::new("Codificando audio SSTV (48 kHz)...").strong().color(theme.accent_blue()));
+                            });
+                        } else {
+                            let btn = egui::Button::new(
+                                RichText::new("2. Codificar Audio SSTV (Guardar WAV 48 kHz)").strong().color(Color32::WHITE),
+                            )
+                            .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
+                            .corner_radius(8.0)
+                            .min_size(Vec2::new(0.0, 34.0));
+
+                            if ui.add_enabled(!is_busy, btn).clicked() {
+                                self.step_encode_audio(config);
+                            }
                         }
                     });
 
@@ -458,7 +531,12 @@ impl IssSstvPipeline {
             // ==========================================
             // FASE 3: MODULACIÓN FM RF VHF
             // ==========================================
-            let (badge_text_3, badge_color_3) = if !self.iq_samples.is_empty() {
+            let is_p3_active = self.active_async_phase == Some(IssSstvAsyncPhase::Phase3ModulateFm)
+                || self.active_async_phase == Some(IssSstvAsyncPhase::AllPhases) && self.audio_samples.is_some() && self.iq_samples.is_empty();
+
+            let (badge_text_3, badge_color_3) = if is_p3_active {
+                ("PROCESANDO", Color32::from_rgb(59, 130, 246))
+            } else if !self.iq_samples.is_empty() {
                 ("LISTO", Color32::from_rgb(34, 197, 94))
             } else {
                 ("PENDIENTE", Color32::from_rgb(156, 163, 175))
@@ -489,17 +567,27 @@ impl IssSstvPipeline {
 
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
-                        let can_mod = self.audio_samples.is_some() || self.img.is_some();
-                        let btn_label = format!("3. Modular en FM RF ({} kHz)", self.sdr_sample_rate / 1000);
-                        let start_btn = egui::Button::new(
-                            RichText::new(btn_label).strong().color(Color32::WHITE),
-                        )
-                        .fill(if can_mod { theme.accent_blue() } else { theme.surface_subtle() })
-                        .corner_radius(8.0)
-                        .min_size(Vec2::new(0.0, 34.0));
+                        let is_busy = self.active_async_phase.is_some();
+                        let is_this_p3 = self.active_async_phase == Some(IssSstvAsyncPhase::Phase3ModulateFm);
+                        let can_mod = (self.audio_samples.is_some() || self.img.is_some()) && !is_busy;
 
-                        if ui.add_enabled(can_mod, start_btn).clicked() {
-                            self.step_modulate_fm(config);
+                        if is_this_p3 {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(RichText::new(format!("Modulando FM RF a {} kHz...", self.sdr_sample_rate / 1000)).strong().color(theme.accent_blue()));
+                            });
+                        } else {
+                            let btn_label = format!("3. Modular en FM RF ({} kHz)", self.sdr_sample_rate / 1000);
+                            let start_btn = egui::Button::new(
+                                RichText::new(btn_label).strong().color(Color32::WHITE),
+                            )
+                            .fill(if can_mod { theme.accent_blue() } else { theme.surface_subtle() })
+                            .corner_radius(8.0)
+                            .min_size(Vec2::new(0.0, 34.0));
+
+                            if ui.add_enabled(can_mod, start_btn).clicked() {
+                                self.step_modulate_fm(config);
+                            }
                         }
 
                         if !self.iq_samples.is_empty() {
@@ -573,63 +661,126 @@ impl IssSstvPipeline {
 
     /// Paso 2: Codificación Analógica SSTV a PCM 16-bit 48 kHz y guardado en WAV
     pub fn step_encode_audio(&mut self, config: &AppConfig) {
-        let img = self.img.get_image().cloned()
-            .unwrap_or_else(|| DynamicImage::ImageRgb8(RgbImage::new(320, 240)));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
+            self.task_thread_result = Some(res_arc.clone());
+            self.active_async_phase = Some(IssSstvAsyncPhase::Phase2EncodeAudio);
+            self.status_message = format!("Codificando audio SSTV ({:?}, 48 kHz) en segundo plano...", self.selected_mode);
 
-        match encode_sstv(&img, self.selected_mode, 48_000) {
-            Ok(samples_i16) => {
-                let out_dir = config.get_pipeline_dir("iss_sstv");
-                let wav_path = out_dir.join("audio_iss_sstv.wav");
-                let _ = save_wav_file(&wav_path, &samples_i16, 48_000);
-                self.bytes_wav = encode_wav_to_bytes(&samples_i16, 48_000);
-                if let Some(ref b) = self.bytes_wav {
-                    self.audio_player.load_bytes("audio_iss_sstv.wav", b.clone());
-                    self.output_files_modal.push_file(crate::ui::output_files_modal::OutputFile::audio(
-                        "audio_iss_sstv.wav",
-                        b.clone(),
-                        format!("Audio ISS SSTV ({:?}, 48 kHz)", self.selected_mode),
-                    ));
+            let img = self.img.get_image().cloned()
+                .unwrap_or_else(|| DynamicImage::ImageRgb8(RgbImage::new(320, 240)));
+            let mode = self.selected_mode;
+            let out_dir = config.get_pipeline_dir("iss_sstv");
+
+            std::thread::spawn(move || {
+                match encode_sstv(&img, mode, 48_000) {
+                    Ok(samples_i16) => {
+                        let wav_path = out_dir.join("audio_iss_sstv.wav");
+                        let _ = save_wav_file(&wav_path, &samples_i16, 48_000);
+                        let bytes_wav = encode_wav_to_bytes(&samples_i16, 48_000);
+
+                        if let Ok(mut g) = res_arc.lock() {
+                            *g = Some(IssSstvTaskOutput::Phase2 {
+                                samples: samples_i16,
+                                bytes_wav,
+                                path: wav_path,
+                            });
+                        }
+                    }
+                    Err(e) => {
+                        log::error!("Error codificando SSTV: {}", e);
+                    }
                 }
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let img = self.img.get_image().cloned()
+                .unwrap_or_else(|| DynamicImage::ImageRgb8(RgbImage::new(320, 240)));
 
-                self.audio_wav_path = Some(wav_path);
-                self.audio_samples = Some(samples_i16);
-                self.status_message = format!(
-                    "Fase 2 completada: Audio SSTV codificado en modo {:?} (WAV guardado a 48 kHz).",
-                    self.selected_mode
-                );
-            }
-            Err(e) => {
-                self.status_message = format!("Error codificando SSTV: {}", e);
+            match encode_sstv(&img, self.selected_mode, 48_000) {
+                Ok(samples_i16) => {
+                    let out_dir = config.get_pipeline_dir("iss_sstv");
+                    let wav_path = out_dir.join("audio_iss_sstv.wav");
+                    let _ = save_wav_file(&wav_path, &samples_i16, 48_000);
+                    self.bytes_wav = encode_wav_to_bytes(&samples_i16, 48_000);
+                    if let Some(ref b) = self.bytes_wav {
+                        self.audio_player.load_bytes("audio_iss_sstv.wav", b.clone());
+                        self.output_files_modal.push_file(crate::ui::output_files_modal::OutputFile::audio(
+                            "audio_iss_sstv.wav",
+                            b.clone(),
+                            format!("Audio ISS SSTV ({:?}, 48 kHz)", self.selected_mode),
+                        ));
+                    }
+
+                    self.audio_wav_path = Some(wav_path);
+                    self.audio_samples = Some(samples_i16);
+                    self.status_message = format!(
+                        "Fase 2 completada: Audio SSTV codificado en modo {:?} (WAV guardado a 48 kHz).",
+                        self.selected_mode
+                    );
+                }
+                Err(e) => {
+                    self.status_message = format!("Error codificando SSTV: {}", e);
+                }
             }
         }
     }
 
     /// Paso 3: Modulación FM NFM con tasa SDR seleccionada
-    pub fn step_modulate_fm(&mut self, config: &AppConfig) {
-        if self.audio_samples.is_none() {
-            self.step_encode_audio(config);
+    pub fn step_modulate_fm(&mut self, _config: &AppConfig) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
+            self.task_thread_result = Some(res_arc.clone());
+            self.active_async_phase = Some(IssSstvAsyncPhase::Phase3ModulateFm);
+            self.status_message = format!("Modulando FM RF a {} kHz en segundo plano...", self.sdr_sample_rate / 1000);
+
+            let audio_samples_opt = self.audio_samples.clone();
+            let img_fallback = self.img.get_image().cloned()
+                .unwrap_or_else(|| DynamicImage::ImageRgb8(RgbImage::new(320, 240)));
+            let mode = self.selected_mode;
+            let sdr_rate = self.sdr_sample_rate;
+
+            std::thread::spawn(move || {
+                let samples_i16 = match audio_samples_opt {
+                    Some(s) => s,
+                    None => encode_sstv(&img_fallback, mode, 48_000).unwrap_or_default(),
+                };
+
+                let audio_f32: Vec<f32> = samples_i16.iter().map(|&s| s as f32 / 32768.0).collect();
+                let iq = fm_modulate(&audio_f32, 48_000, sdr_rate, 5_000.0, 0.0);
+
+                if let Ok(mut g) = res_arc.lock() {
+                    *g = Some(IssSstvTaskOutput::Phase3 { iq });
+                }
+            });
         }
+        #[cfg(target_arch = "wasm32")]
+        {
+            if self.audio_samples.is_none() {
+                self.step_encode_audio(config);
+            }
 
-        if let Some(ref samples_i16) = self.audio_samples {
-            let audio_f32: Vec<f32> = samples_i16.iter().map(|&s| s as f32 / 32768.0).collect();
+            if let Some(ref samples_i16) = self.audio_samples {
+                let audio_f32: Vec<f32> = samples_i16.iter().map(|&s| s as f32 / 32768.0).collect();
 
-            #[cfg(target_arch = "wasm32")]
-            let slice = if self.sdr_sample_rate >= 1_000_000 && audio_f32.len() > 48_000 * 3 {
-                &audio_f32[..48_000 * 3]
-            } else {
-                &audio_f32[..]
-            };
-            #[cfg(not(target_arch = "wasm32"))]
-            let slice = &audio_f32[..];
+                let slice = if self.sdr_sample_rate >= 1_000_000 && audio_f32.len() > 48_000 * 3 {
+                    &audio_f32[..48_000 * 3]
+                } else {
+                    &audio_f32[..]
+                };
 
-            self.iq_samples = fm_modulate(slice, 48_000, self.sdr_sample_rate, 5_000.0, 0.0);
-            self.channel_effects_state.is_dirty = true;
-            self.channel_effects_state.processed_iq.clear();
-            self.status_message = format!(
-                "Fase 3 completada: Señal FM RF modulada a {} kHz ({} muestras complejas). ¡Listo para transmitir en 145.800 MHz!",
-                self.sdr_sample_rate / 1000,
-                self.iq_samples.len()
-            );
+                self.iq_samples = fm_modulate(slice, 48_000, self.sdr_sample_rate, 5_000.0, 0.0);
+                self.channel_effects_state.is_dirty = true;
+                self.channel_effects_state.processed_iq.clear();
+                self.status_message = format!(
+                    "Fase 3 completada: Señal FM RF modulada a {} kHz ({} muestras complejas). ¡Listo para transmitir en 145.800 MHz!",
+                    self.sdr_sample_rate / 1000,
+                    self.iq_samples.len()
+                );
+            }
         }
     }
 
@@ -681,11 +832,10 @@ impl IssSstvPipeline {
     pub fn execute_pipeline(&mut self, config: &AppConfig) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if self.is_processing_pipeline {
-                return;
-            }
-            self.is_processing_pipeline = true;
-            self.status_message = "Procesando pipeline ISS SSTV en segundo plano... Por favor espere.".to_string();
+            let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
+            self.task_thread_result = Some(res_arc.clone());
+            self.active_async_phase = Some(IssSstvAsyncPhase::AllPhases);
+            self.status_message = "Procesando codificación completa ISS SSTV en segundo plano...".to_string();
 
             let img = self.img.get_image().cloned()
                 .unwrap_or_else(|| DynamicImage::ImageRgb8(RgbImage::new(320, 240)));
@@ -693,26 +843,33 @@ impl IssSstvPipeline {
             let sdr_rate = self.sdr_sample_rate;
             let out_dir = config.get_pipeline_dir("iss_sstv");
 
-            let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
-            self.pipeline_thread_result = Some(res_arc.clone());
-
             std::thread::spawn(move || {
                 match encode_sstv(&img, mode, 48_000) {
                     Ok(samples_i16) => {
                         let wav_path = out_dir.join("audio_iss_sstv.wav");
                         let _ = save_wav_file(&wav_path, &samples_i16, 48_000);
-                        let bytes_wav = encode_wav_to_bytes(&samples_i16, 48_000).unwrap_or_default();
+                        let bytes_wav = encode_wav_to_bytes(&samples_i16, 48_000);
 
                         let audio_f32: Vec<f32> = samples_i16.iter().map(|&s| s as f32 / 32768.0).collect();
-                        let iq_samples = fm_modulate(&audio_f32, 48_000, sdr_rate, 5_000.0, 0.0);
+                        let iq = fm_modulate(&audio_f32, 48_000, sdr_rate, 5_000.0, 0.0);
 
                         if let Ok(mut g) = res_arc.lock() {
-                            *g = Some((samples_i16, bytes_wav, Some(wav_path), iq_samples));
+                            *g = Some(IssSstvTaskOutput::AllPhases {
+                                samples: samples_i16,
+                                bytes_wav,
+                                path: Some(wav_path),
+                                iq,
+                            });
                         }
                     }
                     Err(_) => {
                         if let Ok(mut g) = res_arc.lock() {
-                            *g = Some((Vec::new(), Vec::new(), None, Vec::new()));
+                            *g = Some(IssSstvTaskOutput::AllPhases {
+                                samples: Vec::new(),
+                                bytes_wav: None,
+                                path: None,
+                                iq: Vec::new(),
+                            });
                         }
                     }
                 }
