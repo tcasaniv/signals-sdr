@@ -189,15 +189,39 @@ impl GenericIqPipeline {
     pub fn load_iq_bytes(&mut self, filename: &str, bytes: Vec<u8>) {
         self.cached_file_bytes = Some(bytes.clone());
         self.input_file_path = Some(PathBuf::from(filename));
-        if let Some(ext) = std::path::Path::new(filename).extension().and_then(|e| e.to_str()) {
+        
+        // Detección heurística por contenido / cabecera primero
+        if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
+            self.input_format = IqExportFormat::WavIq16;
+        } else if bytes.len() >= 12 && &bytes[0..4] == b"RF64" && &bytes[8..12] == b"WAVE" {
+            self.input_format = IqExportFormat::WavRf64;
+        } else if let Some(ext) = std::path::Path::new(filename).extension().and_then(|e| e.to_str()) {
             if ext.eq_ignore_ascii_case("wav") {
                 self.input_format = IqExportFormat::WavIq16;
+            } else if ext.eq_ignore_ascii_case("rf64") {
+                self.input_format = IqExportFormat::WavRf64;
+            } else if ext.eq_ignore_ascii_case("sigmf-meta") || ext.eq_ignore_ascii_case("sigmf-data") {
+                self.input_format = IqExportFormat::SigMf;
+            } else if ext.eq_ignore_ascii_case("cu8") || ext.eq_ignore_ascii_case("u8") {
+                self.input_format = IqExportFormat::RawCu8;
+            } else if ext.eq_ignore_ascii_case("u16") || ext.eq_ignore_ascii_case("cu16") {
+                self.input_format = IqExportFormat::RawCu16;
+            } else if ext.eq_ignore_ascii_case("cs12") {
+                self.input_format = IqExportFormat::RawCs12Packed;
             } else if ext.eq_ignore_ascii_case("sc16q11") {
                 self.input_format = IqExportFormat::RawSc16Q11;
-            } else if ext.eq_ignore_ascii_case("sc16") {
+            } else if ext.eq_ignore_ascii_case("sc16") || ext.eq_ignore_ascii_case("cs16") {
                 self.input_format = IqExportFormat::RawSc16Full;
-            } else if ext.eq_ignore_ascii_case("grcomplex") {
+            } else if ext.eq_ignore_ascii_case("cs24") {
+                self.input_format = IqExportFormat::RawCs24;
+            } else if ext.eq_ignore_ascii_case("cs32") {
+                self.input_format = IqExportFormat::RawCs32;
+            } else if ext.eq_ignore_ascii_case("cf16") {
+                self.input_format = IqExportFormat::RawCf16;
+            } else if ext.eq_ignore_ascii_case("grcomplex") || ext.eq_ignore_ascii_case("cfile") || ext.eq_ignore_ascii_case("fc32") {
                 self.input_format = IqExportFormat::RawFloat32;
+            } else if ext.eq_ignore_ascii_case("cf64") {
+                self.input_format = IqExportFormat::RawCf64;
             } else if ext.eq_ignore_ascii_case("csv") {
                 self.input_format = IqExportFormat::CsvIq;
             }
@@ -310,23 +334,17 @@ impl GenericIqPipeline {
                                 }
 
                                 ui.add_space(6.0);
+                                crate::ui::iq_format_card::render_quick_origin_selector(ui, theme, &mut self.input_format);
+
+                                ui.add_space(6.0);
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label("Formato de origen:");
                                     egui::ComboBox::from_id_salt("iq_input_format_combo")
                                         .selected_text(self.input_format.short_name())
                                         .show_ui(ui, |ui| {
-                                            let formats = [
-                                                IqExportFormat::WavIq16,
-                                                IqExportFormat::RawSc16Q11,
-                                                IqExportFormat::RawSc16Full,
-                                                IqExportFormat::RawInt8,
-                                                IqExportFormat::RawFloat32,
-                                                IqExportFormat::WavAudioMono,
-                                                IqExportFormat::CsvIq,
-                                            ];
-                                            for fmt in formats {
-                                                if ui.selectable_value(&mut self.input_format, fmt, fmt.short_name()).clicked() {
-                                                    self.load_selected_file();
+                                            for fmt in IqExportFormat::all() {
+                                                if ui.selectable_value(&mut self.input_format, *fmt, fmt.short_name()).clicked() {
+                                                    self.decode_cached_bytes();
                                                 }
                                             }
                                         });

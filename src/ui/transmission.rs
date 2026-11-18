@@ -1256,18 +1256,16 @@ fn render_file_panel(
                 ui.add_space(8.0);
 
                 // Formato de salida
+                crate::ui::iq_format_card::render_quick_origin_selector(ui, theme, &mut state.export_format);
+                ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Formato de salida I/Q:");
                     egui::ComboBox::from_id_salt("export_format_combo")
                         .selected_text(state.export_format.short_name())
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::WavIq16, IqExportFormat::WavIq16.short_name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawSc16Q11, IqExportFormat::RawSc16Q11.short_name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawSc16Full, IqExportFormat::RawSc16Full.short_name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawInt8, IqExportFormat::RawInt8.short_name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawFloat32, IqExportFormat::RawFloat32.short_name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::WavAudioMono, IqExportFormat::WavAudioMono.short_name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::CsvIq, IqExportFormat::CsvIq.short_name());
+                            for fmt in IqExportFormat::all() {
+                                ui.selectable_value(&mut state.export_format, *fmt, fmt.short_name());
+                            }
                         });
                 });
 

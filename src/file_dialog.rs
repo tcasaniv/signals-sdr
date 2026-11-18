@@ -44,26 +44,35 @@ pub const IQ_FILE_FILTERS: &[FileFilter] = &[
         extensions: &["*"],
     },
     FileFilter {
-        name: "Todos los formatos I/Q y WAV",
+        name: "Todos los formatos I/Q, SigMF y WAV",
         extensions: &[
-            "wav", "raw", "bin", "iq", "sc16", "dat", "sc16q11", "sigmf-data", "gr", "data", "grcomplex", "biniq", "csv",
+            "wav", "rf64", "raw", "bin", "iq", "sc16", "dat", "sc16q11", "sigmf-data", "sigmf-meta",
+            "gr", "data", "grcomplex", "biniq", "cu8", "u8", "cs8", "cs12", "cs24", "cs32", "cf16", "cf64", "cfile", "fc32", "csv",
         ],
     },
     FileFilter {
-        name: "Archivos WAV I/Q Estéreo / Audio (*.wav)",
-        extensions: &["wav"],
+        name: "SigMF Dataset (*.sigmf-data, *.sigmf-meta)",
+        extensions: &["sigmf-data", "sigmf-meta"],
     },
     FileFilter {
-        name: "Archivos RAW SC16 bladeRF / Full Scale (*.bin, *.raw, *.sc16, *.sc16q11)",
+        name: "Archivos WAV I/Q y RF64 (*.wav, *.rf64)",
+        extensions: &["wav", "rf64"],
+    },
+    FileFilter {
+        name: "Archivos RAW CU8 RTL-SDR (*.cu8, *.u8, *.bin, *.raw)",
+        extensions: &["cu8", "u8", "bin", "raw"],
+    },
+    FileFilter {
+        name: "Archivos RAW CS8 / Int8 HackRF (*.raw, *.cs8, *.bin, *.dat)",
+        extensions: &["raw", "cs8", "bin", "dat"],
+    },
+    FileFilter {
+        name: "Archivos RAW CS16 / SC16 USRP, bladeRF, Pluto (*.bin, *.raw, *.sc16, *.sc16q11)",
         extensions: &["bin", "raw", "sc16", "sc16q11"],
     },
     FileFilter {
-        name: "Archivos RAW Float32 GNU Radio / SigMF (*.iq, *.bin, *.raw, *.dat, *.grcomplex, *.sigmf-data)",
-        extensions: &["iq", "bin", "raw", "dat", "grcomplex", "sigmf-data", "data"],
-    },
-    FileFilter {
-        name: "Archivos RAW Int8 HackRF / RTL-SDR (*.raw, *.bin, *.dat)",
-        extensions: &["raw", "bin", "dat"],
+        name: "Archivos RAW Float32 GNU Radio (*.iq, *.cfile, *.fc32, *.bin, *.raw, *.grcomplex)",
+        extensions: &["iq", "cfile", "fc32", "bin", "raw", "grcomplex", "data"],
     },
     FileFilter {
         name: "Archivos CSV I/Q (*.csv, *.txt)",
@@ -80,8 +89,8 @@ where
 {
     std::thread::spawn(move || {
         let mut dialog = rfd::FileDialog::new();
-        dialog = dialog.add_filter(filter_name, extensions);
         dialog = dialog.add_filter("Todos los archivos (*.*)", &["*"]);
+        dialog = dialog.add_filter(filter_name, extensions);
         if let Some(path) = dialog.pick_file() {
             let filename = path
                 .file_name()
@@ -94,6 +103,7 @@ where
     });
 }
 
+/// Selector de archivo con múltiples filtros seleccionables por el usuario.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn pick_file_with_filters_async<F>(filters: &'static [FileFilter], on_loaded: F)
 where
@@ -104,6 +114,7 @@ where
         for f in filters {
             dialog = dialog.add_filter(f.name, f.extensions);
         }
+
         if let Some(path) = dialog.pick_file() {
             let filename = path
                 .file_name()
@@ -117,45 +128,32 @@ where
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn pick_file_async<F>(_filter_name: &'static str, extensions: &'static [&'static str], on_loaded: F)
+pub fn pick_file_with_filters_async<F>(_filters: &'static [FileFilter], on_loaded: F)
 where
     F: FnOnce(String, Vec<u8>) + 'static,
 {
-    pick_file_with_filters_async(
-        &[FileFilter {
-            name: _filter_name,
-            extensions,
-        }],
-        on_loaded,
-    );
+    pick_file_async("Todos los archivos", &["*"], on_loaded);
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn pick_file_with_filters_async<F>(filters: &'static [FileFilter], on_loaded: F)
+pub fn pick_file_async<F>(_filter_name: &'static str, extensions: &'static [&'static str], on_loaded: F)
 where
     F: FnOnce(String, Vec<u8>) + 'static,
 {
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast, JsValue};
 
-    let has_all_files = filters.iter().any(|f| f.extensions.iter().any(|e| *e == "*"));
-    let accept = if has_all_files {
-        "*/*".to_string()
-    } else {
-        let mut exts = Vec::new();
-        for f in filters {
-            for ext in f.extensions {
-                if ext.starts_with('.') {
-                    exts.push(ext.to_string());
-                } else {
-                    exts.push(format!(".{}", ext));
-                }
+    let accept = extensions
+        .iter()
+        .map(|ext| {
+            if ext.starts_with('.') {
+                ext.to_string()
+            } else {
+                format!(".{}", ext)
             }
-        }
-        exts.sort();
-        exts.dedup();
-        exts.join(",")
-    };
+        })
+        .collect::<Vec<_>>()
+        .join(",");
 
     let mut callback_slot = Some(on_loaded);
     let closure = Closure::once(move |name: String, u8_array: js_sys::Uint8Array| {

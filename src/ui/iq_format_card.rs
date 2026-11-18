@@ -24,6 +24,54 @@ impl ExternalSoftwareTool {
     }
 }
 
+/// Selector rápido por software/hardware de origen ("¿De dónde proviene tu señal?").
+/// Permite que un usuario que sólo grabó en SDR#, hackrf_transfer, rtl_sdr o GNU Radio configure el formato al instante.
+pub fn render_quick_origin_selector(ui: &mut Ui, theme: &AppTheme, current_format: &mut IqFormat) {
+    Frame::new()
+        .fill(theme.surface_subtle())
+        .stroke(Stroke::new(1.0, theme.card_border()))
+        .corner_radius(6.0)
+        .inner_margin(8.0)
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(format!("{} Asistente rápido de origen:", icons::ICON_SEARCH.codepoint))
+                        .strong()
+                        .size(12.0)
+                        .color(theme.accent_blue()),
+                );
+
+                let presets = [
+                    ("SDR# / SDR++ (WAV)", IqFormat::WavIq16),
+                    ("GNU Radio (File Sink)", IqFormat::RawFloat32),
+                    ("HackRF (hackrf_transfer)", IqFormat::RawInt8),
+                    ("RTL-SDR (rtl_sdr)", IqFormat::RawCu8),
+                    ("USRP / Pluto / Airspy", IqFormat::RawSc16Full),
+                    ("bladeRF (Q11)", IqFormat::RawSc16Q11),
+                    ("SigMF Dataset", IqFormat::SigMf),
+                    ("WAV >4 GB (RF64)", IqFormat::WavRf64),
+                ];
+
+                for (name, fmt) in presets {
+                    let is_active = *current_format == fmt;
+                    if ui
+                        .selectable_label(
+                            is_active,
+                            RichText::new(name).size(11.0).color(if is_active {
+                                theme.accent_green()
+                            } else {
+                                theme.text_primary()
+                            }),
+                        )
+                        .clicked()
+                    {
+                        *current_format = fmt;
+                    }
+                }
+            });
+        });
+}
+
 /// Renderiza la ficha técnica detallada del formato de señal I/Q seleccionado.
 pub fn render_iq_format_spec_card(ui: &mut Ui, theme: &AppTheme, format: IqFormat) {
     Frame::new()
@@ -35,9 +83,10 @@ pub fn render_iq_format_spec_card(ui: &mut Ui, theme: &AppTheme, format: IqForma
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(format!(
-                        "{} Especificación Técnica del Formato ({})",
+                        "{} Especificación Técnica: {} ({})",
                         icons::ICON_INFO.codepoint,
-                        format.short_name()
+                        format.short_name(),
+                        format.category()
                     ))
                     .strong()
                     .size(12.5)
@@ -50,6 +99,10 @@ pub fn render_iq_format_spec_card(ui: &mut Ui, theme: &AppTheme, format: IqForma
                 .num_columns(2)
                 .spacing([12.0, 4.0])
                 .show(ui, |ui| {
+                    ui.label(RichText::new("Ecosistema / Hardware:").size(11.5).color(theme.text_secondary()));
+                    ui.label(RichText::new(format.primary_hardware_ecosystem()).size(11.5).strong().color(theme.accent_green()));
+                    ui.end_row();
+
                     ui.label(RichText::new("Tipo de dato elemental:").size(11.5).color(theme.text_secondary()));
                     ui.label(RichText::new(format.data_type_desc()).size(11.5).strong());
                     ui.end_row();
@@ -62,8 +115,18 @@ pub fn render_iq_format_spec_card(ui: &mut Ui, theme: &AppTheme, format: IqForma
                     ui.label(RichText::new(format.dynamic_range_desc()).size(11.5).strong());
                     ui.end_row();
 
+                    ui.label(RichText::new("Punto cero de tensión:").size(11.5).color(theme.text_secondary()));
+                    ui.label(RichText::new(format.zero_point_desc()).size(11.5).strong());
+                    ui.end_row();
+
+                    if let Some(cmd) = format.typical_capture_command() {
+                        ui.label(RichText::new("Comando de captura típico:").size(11.5).color(theme.text_secondary()));
+                        ui.label(RichText::new(cmd).monospace().size(11.0).color(theme.accent_blue()));
+                        ui.end_row();
+                    }
+
                     ui.label(RichText::new("Software compatible:").size(11.5).color(theme.text_secondary()));
-                    ui.label(RichText::new(format.compatible_software().join(", ")).size(11.5).color(theme.accent_green()));
+                    ui.label(RichText::new(format.compatible_software().join(", ")).size(11.5));
                     ui.end_row();
                 });
         });
@@ -125,10 +188,12 @@ pub fn render_external_software_guide(
                                 ui.label(RichText::new("Generación con MATLAB o GNU Octave").strong().size(12.5).color(theme.accent_green()));
                                 ui.add_space(4.0);
                                 ui.label("Para guardar señales generadas en MATLAB (arrays complejos con rango [-1.0, 1.0]), utiliza los formatos recomendados:");
+                                ui.label("• RTL-SDR CU8: save_cu8(filename, signal)");
+                                ui.label("• HackRF Int8: save_int8(filename, signal)");
                                 ui.label("• bladeRF SC16 Q11: save_sc16q11(filename, signal)");
                                 ui.label("• GNU Radio float32: save_grcomplex(filename, signal)");
                                 ui.label("• WAV I/Q estéreo: save_wav_iq(filename, signal, sample_rate)");
-                                ui.label("• Librería unificada: iq_files('write', filename, signal, fs, 'sc16q11')");
+                                ui.label("• Librería unificada: iq_files('write', filename, signal, fs, 'cu8')");
                                 ui.add_space(6.0);
                                 ui.horizontal(|ui| {
                                     let repo_url = "https://github.com/tcasaniv/iq-files/tree/main/matlab";
@@ -151,9 +216,10 @@ pub fn render_external_software_guide(
                                 ui.label(RichText::new("Generación con Python (NumPy / SciPy)").strong().size(12.5).color(theme.accent_green()));
                                 ui.add_space(4.0);
                                 ui.label("Crea tu señal como array numpy.complex64 y guárdala con scripts independientes o la librería iq_files:");
-                                ui.label("• bladeRF SC16 Q11: save_sc16q11.save_sc16q11(filename, signal)");
+                                ui.label("• RTL-SDR CU8: load_cu8.save_cu8(filename, signal)");
+                                ui.label("• HackRF Int8: save_int8.save_int8(filename, signal)");
                                 ui.label("• GNU Radio float32: signal.astype(np.complex64).tofile(filename)");
-                                ui.label("• Librería unificada: iq_files.write_iq(filename, signal, fs, 'sc16q11')");
+                                ui.label("• Librería unificada: iq_files.write_iq(filename, signal, fs, 'cu8')");
                                 ui.add_space(6.0);
                                 ui.horizontal(|ui| {
                                     let repo_url = "https://github.com/tcasaniv/iq-files/tree/main/python";
@@ -195,7 +261,7 @@ pub fn render_external_software_guide(
                                 ui.add_space(4.0);
                                 ui.label("Agrega el crate iq-files a tu Cargo.toml y guarda las muestras complejas fácilmente:");
                                 ui.monospace("use iq_files::{write_iq_file, IqFormat};");
-                                ui.monospace("write_iq_file(\"signal.bin\", &samples, 288_000, IqFormat::RawSc16Q11)?;");
+                                ui.monospace("write_iq_file(\"signal.bin\", &samples, 288_000, IqFormat::RawCu8)?;");
                                 ui.add_space(6.0);
                                 ui.horizontal(|ui| {
                                     let repo_url = "https://github.com/tcasaniv/iq-files/tree/main/rust";
@@ -217,9 +283,10 @@ pub fn render_external_software_guide(
                             .show(ui, |ui| {
                                 ui.label(RichText::new("Captura directa desde la Terminal").strong().size(12.5).color(theme.accent_green()));
                                 ui.add_space(4.0);
-                                ui.label("• HackRF: hackrf_transfer -r capture.raw -f 433000000 -s 2000000 -> Formato RAW Int8");
-                                ui.label("• bladeRF: bladeRF-cli -e 'rx config file=capture.bin format=sc16_q11' -> Formato RAW SC16 Q11");
-                                ui.label("• RTL-SDR: rtl_sdr capture.raw -f 100100000 -s 2048000 -> Formato RAW Int8 / UInt8");
+                                ui.label("• RTL-SDR: rtl_sdr captura.cu8 -f 433920000 -s 2048000 -> Formato RAW CU8");
+                                ui.label("• HackRF: hackrf_transfer -r captura.raw -f 433000000 -s 2000000 -> Formato RAW Int8");
+                                ui.label("• bladeRF: bladeRF-cli -e 'rx config file=captura.bin format=sc16_q11' -> Formato RAW SC16 Q11");
+                                ui.label("• USRP: rx_samples_to_file --file captura.bin --type short -> Formato RAW SC16 Full Scale");
                             });
                     }
                 }
@@ -295,7 +362,7 @@ pub fn render_load_in_external_software_guide(
                             IqFormat::RawFloat32 => {
                                 ui.label("• Usa el bloque File Source con Output Type = 'Complex'.");
                             }
-                            IqFormat::WavIq16 => {
+                            IqFormat::WavIq16 | IqFormat::WavRf64 => {
                                 ui.label("• Usa el bloque Wav File Source de 2 canales y convierte a complejo (Float to Complex).");
                             }
                             IqFormat::RawSc16Full | IqFormat::RawSc16Q11 => {
@@ -303,6 +370,9 @@ pub fn render_load_in_external_software_guide(
                             }
                             IqFormat::RawInt8 => {
                                 ui.label("• Usa el bloque File Source con Output Type = 'Byte' / 'Char'.");
+                            }
+                            IqFormat::RawCu8 => {
+                                ui.label("• Usa el bloque File Source con Output Type = 'Byte' / 'UChar' y resta 127.5.");
                             }
                             _ => {
                                 ui.label("• Conecta el bloque File Source con el tipo de muestra adecuado.");
