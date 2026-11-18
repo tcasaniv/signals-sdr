@@ -50,6 +50,7 @@ pub struct TransmissionTabState {
     pub copied_feedback: Option<(String, web_time::Instant)>,
     // Estado Archivo I/Q
     pub export_format: IqExportFormat,
+    pub external_tool: crate::ui::iq_format_card::ExternalSoftwareTool,
     pub output_filename: String,
     pub custom_output_dir: Option<PathBuf>,
     pub export_status_message: Option<(String, bool)>, // (Mensaje, es_error)
@@ -91,6 +92,7 @@ impl Default for TransmissionTabState {
             detected_devices: Vec::new(),
             copied_feedback: None,
             export_format: IqExportFormat::WavIq16,
+            external_tool: crate::ui::iq_format_card::ExternalSoftwareTool::Matlab,
             output_filename: "senal_iq".to_string(),
             custom_output_dir: None,
             export_status_message: None,
@@ -1257,16 +1259,23 @@ fn render_file_panel(
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Formato de salida I/Q:");
                     egui::ComboBox::from_id_salt("export_format_combo")
-                        .selected_text(state.export_format.name())
+                        .selected_text(state.export_format.short_name())
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::WavIq16, IqExportFormat::WavIq16.name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawSc16Q11, IqExportFormat::RawSc16Q11.name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawSc16Full, IqExportFormat::RawSc16Full.name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawInt8, IqExportFormat::RawInt8.name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawFloat32, IqExportFormat::RawFloat32.name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::WavAudioMono, IqExportFormat::WavAudioMono.name());
+                            ui.selectable_value(&mut state.export_format, IqExportFormat::WavIq16, IqExportFormat::WavIq16.short_name());
+                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawSc16Q11, IqExportFormat::RawSc16Q11.short_name());
+                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawSc16Full, IqExportFormat::RawSc16Full.short_name());
+                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawInt8, IqExportFormat::RawInt8.short_name());
+                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawFloat32, IqExportFormat::RawFloat32.short_name());
+                            ui.selectable_value(&mut state.export_format, IqExportFormat::WavAudioMono, IqExportFormat::WavAudioMono.short_name());
+                            ui.selectable_value(&mut state.export_format, IqExportFormat::CsvIq, IqExportFormat::CsvIq.short_name());
                         });
                 });
+
+                ui.add_space(6.0);
+                crate::ui::iq_format_card::render_iq_format_spec_card(ui, theme, state.export_format);
+
+                ui.add_space(6.0);
+                crate::ui::iq_format_card::render_load_in_external_software_guide(ui, theme, &mut state.external_tool, state.export_format);
 
                 ui.add_space(6.0);
 

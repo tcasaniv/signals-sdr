@@ -10,6 +10,20 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 ## [0.5.0] - 2026-11-14
 
 ### Añadido (Features)
+- **Monorepo `iq-files`, Desacoplamiento DSP y Explorador Universal de Archivos I/Q**:
+  - **Desacoplamiento Estricto de Formatos I/Q**: Se traslada toda la lógica DSP, codificación y decodificación de formatos I/Q al nuevo crate independiente `iq-files` v0.1.0 (ubicado en el monorepo `iq-files/rust`, publicable en `crates.io`).
+  - **Monorepo Multilingüe `iq-files` (Rust, Python, MATLAB/GNU Octave)**:
+    - Subcarpetas organizadas con funciones independientes que inician estrictamente con `load_` o `save_` (ej. `load_sc16q11.m`, `save_sc16q11.py`, `save_grcomplex.rs`), permitiendo copiar un solo archivo sin dependencias a la carpeta local del usuario.
+    - Módulos unificadores (`iq_files.m`, `iq_files.py`, `lib.rs`) con su respectivo `README.md` y `CHANGELOG.md` en cada subcarpeta.
+  - **Subpestañas de Origen en `GenericIqPipeline` (Paso 1: "1. Elegir fuente")**:
+    - `Archivo I/Q`: Carga de archivos con selector universal, ficha técnica del formato (`IqFormat::short_name()`) y caché en memoria para re-interpretación en caliente al cambiar de formato sin reabrir el diálogo.
+    - `Generar I/Q Sintético`: Generador integrado de portadoras y tonos complejos I/Q con frecuencia y duración configurables.
+    - `Generar en software externo`: Guía interactiva para MATLAB/Octave, Python, GNU Radio (uso del bloque `File Sink`), Rust y comandos CLI de hardware SDR, con enlaces directos a las subcarpetas del monorepo en GitHub.
+  - **Orientación para Cargar en Software Externo en Paso 4 (Exportación I/Q)**:
+    - Guía de importación para MATLAB, Python, GNU Radio (bloque `File Source`) y Rust adaptada al formato de exportación seleccionado.
+  - **Explorador Universal de Archivos (`pick_file_with_filters_async`)**:
+    - Filtro predeterminado `Todos los archivos (*.*)` para abrir cualquier archivo con o sin extensión (`.sc16q11`, `.sigmf-data`, `.gr`, `.data`, `.grcomplex`, `.iq`, `.biniq`).
+    - Filtro combinado de formatos I/Q y WAV, y filtros específicos por formato.
 - **Duración Configurable en Modulaciones Digitales (`DigitalModPipeline`)**:
   - Control deslizante interactivo de duración objetivo (`target_duration_secs`) de 0.5 s a 30.0 s (por defecto 3.0 s) integrado en todas las fuentes de datos.
   - En **DIP Switch (8 bits)**: se añade control conjunto de duración y factor de repetición (`repeat_count`), con desglose en tiempo real de bits totales a modular y duración resultante en segundos.

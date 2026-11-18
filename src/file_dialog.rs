@@ -32,6 +32,45 @@ impl FileDialog {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct FileFilter {
+    pub name: &'static str,
+    pub extensions: &'static [&'static str],
+}
+
+pub const IQ_FILE_FILTERS: &[FileFilter] = &[
+    FileFilter {
+        name: "Todos los archivos (*.*)",
+        extensions: &["*"],
+    },
+    FileFilter {
+        name: "Todos los formatos I/Q y WAV",
+        extensions: &[
+            "wav", "raw", "bin", "iq", "sc16", "dat", "sc16q11", "sigmf-data", "gr", "data", "grcomplex", "biniq", "csv",
+        ],
+    },
+    FileFilter {
+        name: "Archivos WAV I/Q Estéreo / Audio (*.wav)",
+        extensions: &["wav"],
+    },
+    FileFilter {
+        name: "Archivos RAW SC16 bladeRF / Full Scale (*.bin, *.raw, *.sc16, *.sc16q11)",
+        extensions: &["bin", "raw", "sc16", "sc16q11"],
+    },
+    FileFilter {
+        name: "Archivos RAW Float32 GNU Radio / SigMF (*.iq, *.bin, *.raw, *.dat, *.grcomplex, *.sigmf-data)",
+        extensions: &["iq", "bin", "raw", "dat", "grcomplex", "sigmf-data", "data"],
+    },
+    FileFilter {
+        name: "Archivos RAW Int8 HackRF / RTL-SDR (*.raw, *.bin, *.dat)",
+        extensions: &["raw", "bin", "dat"],
+    },
+    FileFilter {
+        name: "Archivos CSV I/Q (*.csv, *.txt)",
+        extensions: &["csv", "txt"],
+    },
+];
+
 /// Selecciona un archivo de forma asíncrona tanto en Desktop como en WebAssembly (rfd).
 /// En Web abre el selector nativo del navegador; en Desktop abre el explorador nativo.
 #[cfg(not(target_arch = "wasm32"))]
@@ -42,6 +81,29 @@ where
     std::thread::spawn(move || {
         let mut dialog = rfd::FileDialog::new();
         dialog = dialog.add_filter(filter_name, extensions);
+        dialog = dialog.add_filter("Todos los archivos (*.*)", &["*"]);
+        if let Some(path) = dialog.pick_file() {
+            let filename = path
+                .file_name()
+                .map(|f| f.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.display().to_string());
+            if let Ok(bytes) = std::fs::read(&path) {
+                on_loaded(filename, bytes);
+            }
+        }
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn pick_file_with_filters_async<F>(filters: &'static [FileFilter], on_loaded: F)
+where
+    F: FnOnce(String, Vec<u8>) + Send + 'static,
+{
+    std::thread::spawn(move || {
+        let mut dialog = rfd::FileDialog::new();
+        for f in filters {
+            dialog = dialog.add_filter(f.name, f.extensions);
+        }
         if let Some(path) = dialog.pick_file() {
             let filename = path
                 .file_name()
@@ -59,20 +121,41 @@ pub fn pick_file_async<F>(_filter_name: &'static str, extensions: &'static [&'st
 where
     F: FnOnce(String, Vec<u8>) + 'static,
 {
+    pick_file_with_filters_async(
+        &[FileFilter {
+            name: _filter_name,
+            extensions,
+        }],
+        on_loaded,
+    );
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn pick_file_with_filters_async<F>(filters: &'static [FileFilter], on_loaded: F)
+where
+    F: FnOnce(String, Vec<u8>) + 'static,
+{
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast, JsValue};
 
-    let accept = extensions
-        .iter()
-        .map(|ext| {
-            if ext.starts_with('.') {
-                ext.to_string()
-            } else {
-                format!(".{}", ext)
+    let has_all_files = filters.iter().any(|f| f.extensions.iter().any(|e| *e == "*"));
+    let accept = if has_all_files {
+        "*/*".to_string()
+    } else {
+        let mut exts = Vec::new();
+        for f in filters {
+            for ext in f.extensions {
+                if ext.starts_with('.') {
+                    exts.push(ext.to_string());
+                } else {
+                    exts.push(format!(".{}", ext));
+                }
             }
-        })
-        .collect::<Vec<_>>()
-        .join(",");
+        }
+        exts.sort();
+        exts.dedup();
+        exts.join(",")
+    };
 
     let mut callback_slot = Some(on_loaded);
     let closure = Closure::once(move |name: String, u8_array: js_sys::Uint8Array| {
