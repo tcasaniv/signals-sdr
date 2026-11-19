@@ -25,6 +25,7 @@ pub struct MorseCwPipeline {
     pub mod_mode: CwModMode,
     pub sdr_sample_rate: u32,
     pub audio_player: AudioPlayerWidget,
+    pub audio_path: Option<String>,
     pub audio_samples: Vec<f32>,
     pub iq_samples: Vec<(f32, f32)>,
     pub status_message: String,
@@ -46,6 +47,7 @@ impl Default for MorseCwPipeline {
             mod_mode: CwModMode::PureCarrierCw,
             sdr_sample_rate: 48_000,
             audio_player: AudioPlayerWidget::new(),
+            audio_path: None,
             audio_samples: Vec::new(),
             iq_samples: Vec::new(),
             status_message: "Listo para codificar texto a código Morse CW.".to_string(),
@@ -93,7 +95,7 @@ impl MorseCwPipeline {
         step_bar(ui, theme, &mut self.current_step, "2. Modular");
 
         match self.current_step {
-            0 => self.render_step_source(ui, theme),
+            0 => self.render_step_source(ui, theme, config),
             1 => self.render_step_modulate(ui, theme),
             2 => {
                 let default_freq = 7_030_000.0; // 7.030 MHz Banda HF 40m CW
@@ -137,7 +139,7 @@ impl MorseCwPipeline {
         }
     }
 
-    fn render_step_source(&mut self, ui: &mut Ui, theme: &AppTheme) {
+    fn render_step_source(&mut self, ui: &mut Ui, theme: &AppTheme, config: &AppConfig) {
         ui.vertical(|ui| {
             Frame::new()
                 .fill(theme.card_bg())
@@ -175,20 +177,34 @@ impl MorseCwPipeline {
 
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if ui.button(RichText::new("Generar Audio Sidetone").strong()).clicked() {
-                            let cfg = CwConfig {
-                                wpm: self.wpm,
-                                sample_rate: self.sdr_sample_rate,
-                                tone_freq_hz: self.tone_freq_hz,
-                                rise_fall_ms: self.rise_fall_ms,
-                                carrier_freq_hz: 0.0,
-                            };
-                            self.audio_samples = generate_cw_audio(&self.text_input, &cfg);
+                        let synth_label = format!(
+                            "{} Generar Audio Sidetone",
+                            crate::icons::ICON_TUNE.codepoint
+                        );
+                        let synth_btn = egui::Button::new(RichText::new(synth_label).strong().size(12.0).color(egui::Color32::WHITE))
+                            .fill(theme.accent_blue())
+                            .corner_radius(5.0);
+                        if ui.add(synth_btn).clicked() {
+                            self.generate_and_load_sidetone(config);
                         }
                     });
 
                     if !self.audio_samples.is_empty() {
+                        ui.add_space(8.0);
+                        self.audio_player.render(ui, theme, self.audio_path.as_deref());
+
                         ui.add_space(6.0);
+                        let dur = self.audio_samples.len() as f32 / self.sdr_sample_rate as f32;
+                        ui.label(
+                            RichText::new(format!(
+                                "Tasa de muestreo original: {} Hz | Canales: 1 | Muestras cargadas: {} ({:.2} s)",
+                                self.sdr_sample_rate, self.audio_samples.len(), dur
+                            ))
+                            .size(12.0)
+                            .color(theme.accent_green()),
+                        );
+
+                        ui.add_space(8.0);
                         crate::ui::spectrum::render_audio_waveform(
                             ui,
                             theme,
@@ -269,5 +285,84 @@ impl MorseCwPipeline {
 
         self.iq_samples = generate_cw_iq(&self.text_input, &cfg);
         self.audio_samples = generate_cw_audio(&self.text_input, &cfg);
+    }
+
+    pub fn generate_and_load_sidetone(&mut self, config: &AppConfig) {
+        let cfg = CwConfig {
+            wpm: self.wpm,
+            sample_rate: self.sdr_sample_rate,
+            tone_freq_hz: self.tone_freq_hz,
+            rise_fall_ms: self.rise_fall_ms,
+            carrier_freq_hz: 0.0,
+        };
+
+        let samples = generate_cw_audio(&self.text_input, &cfg);
+        if samples.is_empty() {
+            return;
+        }
+
+        let num_samples = samples.len();
+        let mut i16_samples = Vec::with_capacity(num_samples);
+        for &s in &samples {
+            i16_samples.push((s.clamp(-1.0, 1.0) * 32767.0) as i16);
+        }
+
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: self.sdr_sample_rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        if let Ok(mut writer) = hound::WavWriter::new(&mut cursor, spec) {
+            for &s in &i16_samples {
+                let _ = writer.write_sample(s);
+            }
+            let _ = writer.finalize();
+        }
+        let wav_bytes = cursor.into_inner();
+        let fname = format!("sidetone_morse_{:.0}hz.wav", self.tone_freq_hz);
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let out_dir = config.get_pipeline_dir("morse_cw");
+            let wav_path = out_dir.join(&fname);
+            let _ = std::fs::write(&wav_path, &wav_bytes);
+            self.audio_path = Some(wav_path.to_string_lossy().to_string());
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = config;
+            self.audio_path = Some(fname.clone());
+        }
+
+        let duration_sec = num_samples as f32 / self.sdr_sample_rate as f32;
+        self.audio_player.load_bytes(&fname, wav_bytes);
+        self.audio_player.total_duration_sec = duration_sec;
+        self.audio_player.current_time_sec = 0.0;
+        self.status_message = format!("Audio sidetone generado exitosamente: {:.2} s ({} muestras).", duration_sec, num_samples);
+        self.audio_samples = samples;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_morse_cw_audio_generation_and_player() {
+        let mut pipeline = MorseCwPipeline::default();
+        pipeline.text_input = "SOS".to_string();
+        pipeline.tone_freq_hz = 800.0;
+        pipeline.wpm = 25.0;
+        let config = AppConfig::default();
+
+        pipeline.generate_and_load_sidetone(&config);
+
+        assert!(!pipeline.audio_samples.is_empty());
+        assert!(pipeline.audio_player.has_audio());
+        assert!(pipeline.audio_player.total_duration_sec > 0.0);
+        assert_eq!(pipeline.audio_player.loaded_name, Some("sidetone_morse_800hz.wav".to_string()));
     }
 }

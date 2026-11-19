@@ -7,9 +7,23 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
-## [0.5.0] - 2026-11-14
+## [0.5.0] - 2026-11-19
 
 ### Añadido (Features)
+- **Reproductor de Audio Sidetone en Pipeline de Código Morse (CW)**:
+  - Generación acústica de alta pureza con envolvente coseno alzado anti-clicks configurable (WPM, tono en Hz y rampa en ms).
+  - Empaquetado automático en formato WAV PCM mono de 16 bits a 48,000 Hz (`sidetone_morse_{freq}hz.wav`) persistido en disco y memoria.
+  - Integración completa del componente `AudioPlayerWidget` con botones interactivos de Play/Pause, barra de búsqueda temporal elástica (*seek*), etiquetas de tiempo transcurrido y total, y botón para abrir en el reproductor multimedia predeterminado del sistema operativo.
+  - Panel informativo con estadísticas del audio (tasa de muestreo, canales, cantidad de muestras y duración total en segundos) y oscilograma interactivo con zoom y exportación PNG.
+  - Prueba unitaria automatizada `test_morse_cw_audio_generation_and_player`.
+- **Cascada (Waterfall) Calibrada en Tiempo Real y Marcadores Dinámicos Móviles**:
+  - **Calibración Temporal de Señal**: Corrección del avance de cascada desacoplando la medición de cuadros de interfaz (GPU) del tiempo físico de señal, eliminando la colisión del contador de tiempo.
+  - **Sensibilidad a la Velocidad de Reproducción**: La tasa de desplazamiento de la cascada responde proporcionalmente a la velocidad seleccionada (`0.1x`, `0.25x`, `0.5x`, `1.0x`, `2.0x`, `5.0x`, `10.0x`), permitiendo inspección ultra-lenta o barridos acelerados.
+  - **Marcadores de Tiempo Dinámicos Vinculados a la Señal**: Las líneas de retícula temporal (`0.5s`, `1.0s`, `2.0s`, `5.0s`, etc.) ya no son fijas en pantalla; nacen en la parte superior cuando la señal cruza cada múltiplo del intervalo y descienden físicamente junto a las tramas del espectro, con etiquetas legibles en el eje vertical (`MM:SS.s` o `SS.ss`).
+  - **Detección Automática de Discontinuidades Temporales (*Seek*)**: Al desplazar manualmente el cursor en el slider temporal o pulsar el botón de reinicio, el sistema purga el historial desfasado y sincroniza de inmediato las marcas y tramas al nuevo instante de la señal.
+- **Migración a `iq-files` v0.1.0 desde crates.io**:
+  - Se actualiza la especificación de dependencias en `Cargo.toml` para consumir la versión oficial publicada en crates.io (`iq-files = "0.1.0"`), eliminando dependencias de rutas relativas locales.
+
 - **Monorepo `iq-files`, Desacoplamiento DSP y Explorador Universal de Archivos I/Q**:
   - **Desacoplamiento Estricto de Formatos I/Q**: Se traslada toda la lógica DSP, codificación y decodificación de formatos I/Q al nuevo crate independiente `iq-files` v0.1.0 (ubicado en el monorepo `iq-files/rust`, publicable en `crates.io`).
   - **Monorepo Multilingüe `iq-files` (Rust, Python, MATLAB/GNU Octave)**:

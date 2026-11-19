@@ -367,6 +367,8 @@ pub struct VirtualSinkModal {
     pub waterfall_history: VecDeque<Vec<f32>>,
     pub waterfall_timestamps: VecDeque<f32>,
     pub waterfall_elapsed_time: f32,
+    pub waterfall_time_accumulator: f32,
+    pub last_playback_dt_signal: f32,
     pub max_waterfall_rows: usize,
     pub waterfall_resolution_mode: usize, // 0=64, 1=128, 2=256, 3=512, 4=Nativa
     pub waterfall_show_freq_axis: bool,
@@ -474,6 +476,8 @@ impl Default for VirtualSinkModal {
             waterfall_history: VecDeque::new(),
             waterfall_timestamps: VecDeque::new(),
             waterfall_elapsed_time: 0.0,
+            waterfall_time_accumulator: 0.0,
+            last_playback_dt_signal: 0.0,
             max_waterfall_rows: 80,
             waterfall_resolution_mode: 2, // 256 columnas (Alta)
             waterfall_show_freq_axis: true,
@@ -1178,21 +1182,30 @@ impl VirtualSinkModal {
     pub fn close(&mut self) {
         self.open = false;
         self.last_tick = None;
+        self.last_playback_dt_signal = 0.0;
+        self.waterfall_time_accumulator = 0.0;
     }
 
     /// Actualiza el cursor de reproducción según el tiempo transcurrido y la tasa de muestreo
     pub fn update_playback(&mut self, total_samples: usize, sample_rate: u32) {
         if total_samples == 0 || sample_rate == 0 {
+            self.last_playback_dt_signal = 0.0;
             return;
         }
 
         let now = Instant::now();
         if let Some(prev) = self.last_tick {
             if self.is_playing {
-                let dt = now.duration_since(prev).as_secs_f32();
-                let samples_to_advance = (sample_rate as f32 * dt * self.playback_speed).round() as usize;
+                let dt_wall = now.duration_since(prev).as_secs_f32().clamp(0.0, 0.2);
+                let dt_signal = dt_wall * self.playback_speed;
+                self.last_playback_dt_signal = dt_signal;
+                let samples_to_advance = (sample_rate as f32 * dt_signal).round() as usize;
                 self.sample_cursor = (self.sample_cursor + samples_to_advance) % total_samples;
+            } else {
+                self.last_playback_dt_signal = 0.0;
             }
+        } else {
+            self.last_playback_dt_signal = 0.0;
         }
         self.last_tick = Some(now);
     }
@@ -3342,6 +3355,9 @@ impl VirtualSinkModal {
                     let slider = egui::Slider::new(&mut cursor_val, 0..=total_samples).show_value(false);
                     if ui.add_sized([full_w, 18.0], slider).changed() {
                         self.sample_cursor = cursor_val;
+                        self.waterfall_history.clear();
+                        self.waterfall_timestamps.clear();
+                        self.waterfall_time_accumulator = 0.0;
                     }
                 }
 
@@ -3401,6 +3417,8 @@ impl VirtualSinkModal {
                         self.sample_cursor = 0;
                         self.reset_peaks();
                         self.waterfall_history.clear();
+                        self.waterfall_timestamps.clear();
+                        self.waterfall_time_accumulator = 0.0;
                     }
 
                     // Slider y tiempo con ancho elástico adaptativo
@@ -3413,6 +3431,9 @@ impl VirtualSinkModal {
                         let slider = egui::Slider::new(&mut cursor_val, 0..=total_samples).show_value(false);
                         if ui.add_sized([slider_w, 18.0], slider).changed() {
                             self.sample_cursor = cursor_val;
+                            self.waterfall_history.clear();
+                            self.waterfall_timestamps.clear();
+                            self.waterfall_time_accumulator = 0.0;
                         }
 
                         ui.label(
@@ -3519,6 +3540,8 @@ impl VirtualSinkModal {
                     self.sample_cursor = 0;
                     self.reset_peaks();
                     self.waterfall_history.clear();
+                    self.waterfall_timestamps.clear();
+                    self.waterfall_time_accumulator = 0.0;
                 }
 
                 ui.add_space(4.0);
@@ -3535,6 +3558,9 @@ impl VirtualSinkModal {
 
                     if ui.add_sized([slider_w, 20.0], slider).changed() {
                         self.sample_cursor = cursor_val;
+                        self.waterfall_history.clear();
+                        self.waterfall_timestamps.clear();
+                        self.waterfall_time_accumulator = 0.0;
                     }
 
                     ui.label(
@@ -3963,19 +3989,45 @@ impl VirtualSinkModal {
         center_freq_hz: f64,
         size: Vec2,
     ) {
-        let db_vals = self.compute_current_fft(samples);
+        // Sincronizar tiempo de señal actual con el cursor
+        let current_signal_time = if sample_rate > 0 {
+            self.sample_cursor as f32 / sample_rate as f32
+        } else {
+            0.0
+        };
 
-        // Agregar fila a la historia de la cascada con tiempo transcurrido de señal real
-        let now = Instant::now();
+        // Detección automática de salto de tiempo (Seek discontinuo)
+        if let Some(&latest_recorded_t) = self.waterfall_timestamps.front() {
+            let diff = (current_signal_time - latest_recorded_t).abs();
+            // Si la diferencia excede 0.35s de discontinuidad, se produjo un salto manual en la señal
+            if diff > 0.35 {
+                self.waterfall_history.clear();
+                self.waterfall_timestamps.clear();
+                self.waterfall_time_accumulator = 0.0;
+            }
+        }
+        self.waterfall_elapsed_time = current_signal_time;
+
+        // Agregar fila a la historia de la cascada con tiempo transcurrido de señal real calibrado
         if self.is_playing {
-            let dt_signal = if let Some(prev) = self.last_tick {
-                now.duration_since(prev).as_secs_f32() * self.playback_speed
-            } else {
-                0.016 * self.playback_speed
-            };
-            self.waterfall_elapsed_time += dt_signal;
-            self.waterfall_history.push_front(db_vals);
-            self.waterfall_timestamps.push_front(self.waterfall_elapsed_time);
+            // Tasa calibrada: una fila de cascada representa un intervalo de tiempo nominal de señal (ej. 35 ms)
+            let dt_slice = 0.035f32;
+            self.waterfall_time_accumulator += self.last_playback_dt_signal;
+
+            // Limitar el número de pasos por frame a un máximo de 5 para evitar congelamientos en cambios bruscos de ventana
+            let mut steps = 0;
+            while self.waterfall_time_accumulator >= dt_slice && steps < 5 {
+                self.waterfall_time_accumulator -= dt_slice;
+                let db_vals = self.compute_current_fft(samples);
+                self.waterfall_history.push_front(db_vals);
+                self.waterfall_timestamps.push_front(current_signal_time);
+                steps += 1;
+            }
+
+            // Si por algún motivo se quedó muy rezagado (ej. ventana minimizada mucho tiempo), descartar exceso
+            if self.waterfall_time_accumulator > dt_slice * 5.0 {
+                self.waterfall_time_accumulator = 0.0;
+            }
 
             while self.waterfall_history.len() > self.max_waterfall_rows {
                 self.waterfall_history.pop_back();
@@ -4096,75 +4148,70 @@ impl VirtualSinkModal {
 
         let axis_text_col = if *theme == AppTheme::Dark { Color32::from_rgb(160, 175, 195) } else { Color32::from_rgb(70, 85, 105) };
 
-        // 1. Eje de Tiempo y Retícula Horizontal (Intervalos calibrados en tiempo de señal)
+        // 1. Eje de Tiempo y Retícula Horizontal (Marcadores de tiempo dinámicos que se mueven con la señal)
         let t_newest = self.waterfall_timestamps.front().copied().unwrap_or(0.0);
         let t_oldest = self.waterfall_timestamps.back().copied().unwrap_or(0.0);
         let actual_time_span = (t_newest - t_oldest).max(0.0);
         let interval_secs = self.waterfall_time_grid_interval_secs.max(0.05);
 
-        if self.waterfall_show_time_axis || self.waterfall_show_time_grid {
-            // Marca superior inicial t = 0.0s
-            if self.waterfall_show_time_axis {
-                painter.line_segment(
-                    [Pos2::new(plot_rect.min.x - 4.0, plot_rect.min.y), Pos2::new(plot_rect.min.x, plot_rect.min.y)],
-                    Stroke::new(1.0, axis_text_col),
-                );
-                painter.text(
-                    Pos2::new(plot_rect.min.x - 6.0, plot_rect.min.y),
-                    egui::Align2::RIGHT_CENTER,
-                    "0.0s",
-                    egui::FontId::monospace(9.5),
-                    axis_text_col,
-                );
-            }
+        if (self.waterfall_show_time_axis || self.waterfall_show_time_grid) && actual_time_span > 0.001 {
+            // Identificar los instantes exactos de tiempo M * interval_secs que caen entre t_oldest y t_newest
+            let min_m = (t_oldest / interval_secs).ceil() as i64;
+            let max_m = (t_newest / interval_secs).floor() as i64;
 
-            if actual_time_span > 0.001 {
-                // Dibujar marcadores periódicos de tiempo exactos a intervalos de 'interval_secs'
-                let max_k = (actual_time_span / interval_secs).floor() as usize;
-                for k in 1..=max_k.min(50) {
-                    let target_dt = k as f32 * interval_secs;
-                    let frac_y = (target_dt / actual_time_span).clamp(0.0, 1.0);
-                    let y_k = plot_rect.min.y + frac_y * plot_rect.height();
+            for m in min_m..=max_m {
+                let target_t = m as f32 * interval_secs;
+                if target_t < t_oldest || target_t > t_newest {
+                    continue;
+                }
 
-                    if y_k > plot_rect.max.y - 2.0 {
-                        break;
-                    }
+                // Interpolar la posición Y exacta del instante target_t.
+                // Como las filas más nuevas están arriba (y = min.y) y las más viejas abajo (y = max.y):
+                let frac_y = ((t_newest - target_t) / actual_time_span).clamp(0.0, 1.0);
+                let y_k = plot_rect.min.y + frac_y * plot_rect.height();
 
-                    // Línea horizontal discontinua de alto contraste visible sobre cualquier color
-                    if self.waterfall_show_time_grid {
-                        let dash_len = 6.0;
-                        let gap_len = 4.0;
-                        let mut cur_x = plot_rect.min.x;
-                        while cur_x < plot_rect.max.x {
-                            let next_x = (cur_x + dash_len).min(plot_rect.max.x);
-                            painter.line_segment(
-                                [Pos2::new(cur_x, y_k), Pos2::new(next_x, y_k)],
-                                Stroke::new(1.2, Color32::from_rgba_premultiplied(255, 255, 255, 210)),
-                            );
-                            cur_x += dash_len + gap_len;
-                        }
-                    }
+                if y_k < plot_rect.min.y + 1.0 || y_k > plot_rect.max.y - 2.0 {
+                    continue;
+                }
 
-                    if self.waterfall_show_time_axis {
+                // Línea horizontal discontinua de alto contraste que viaja junto con la señal
+                if self.waterfall_show_time_grid {
+                    let dash_len = 6.0;
+                    let gap_len = 4.0;
+                    let mut cur_x = plot_rect.min.x;
+                    while cur_x < plot_rect.max.x {
+                        let next_x = (cur_x + dash_len).min(plot_rect.max.x);
                         painter.line_segment(
-                            [Pos2::new(plot_rect.min.x - 4.0, y_k), Pos2::new(plot_rect.min.x, y_k)],
-                            Stroke::new(1.0, axis_text_col),
+                            [Pos2::new(cur_x, y_k), Pos2::new(next_x, y_k)],
+                            Stroke::new(1.2, Color32::from_rgba_premultiplied(255, 255, 255, 220)),
                         );
-
-                        let t_str = if interval_secs >= 60.0 {
-                            format!("-{:.1}m", target_dt / 60.0)
-                        } else {
-                            format!("-{:.1}s", target_dt)
-                        };
-
-                        painter.text(
-                            Pos2::new(plot_rect.min.x - 6.0, y_k),
-                            egui::Align2::RIGHT_CENTER,
-                            t_str,
-                            egui::FontId::monospace(9.5),
-                            axis_text_col,
-                        );
+                        cur_x += dash_len + gap_len;
                     }
+                }
+
+                // Etiqueta del marcador temporal en el eje vertical
+                if self.waterfall_show_time_axis {
+                    painter.line_segment(
+                        [Pos2::new(plot_rect.min.x - 4.0, y_k), Pos2::new(plot_rect.min.x, y_k)],
+                        Stroke::new(1.0, axis_text_col),
+                    );
+
+                    // Formato exacto de tiempo de señal (ej. 01:23.5 o 12.0s)
+                    let t_str = if target_t >= 60.0 {
+                        let mins = (target_t / 60.0).floor() as u32;
+                        let secs = target_t % 60.0;
+                        format!("{:02}:{:04.1}", mins, secs)
+                    } else {
+                        format!("{:.1}s", target_t)
+                    };
+
+                    painter.text(
+                        Pos2::new(plot_rect.min.x - 6.0, y_k),
+                        egui::Align2::RIGHT_CENTER,
+                        t_str,
+                        egui::FontId::monospace(9.5),
+                        axis_text_col,
+                    );
                 }
             }
         }
