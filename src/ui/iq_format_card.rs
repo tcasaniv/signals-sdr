@@ -95,39 +95,44 @@ pub fn render_iq_format_spec_card(ui: &mut Ui, theme: &AppTheme, format: IqForma
             });
 
             ui.add_space(4.0);
-            egui::Grid::new("iq_format_spec_grid")
-                .num_columns(2)
-                .spacing([12.0, 4.0])
+            egui::ScrollArea::horizontal()
+                .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.label(RichText::new("Ecosistema / Hardware:").size(11.5).color(theme.text_secondary()));
-                    ui.label(RichText::new(format.primary_hardware_ecosystem()).size(11.5).strong().color(theme.accent_green()));
-                    ui.end_row();
+                    egui::Grid::new("iq_format_spec_grid")
+                        .num_columns(2)
+                        .min_col_width(140.0)
+                        .spacing([14.0, 6.0])
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("Ecosistema / Hardware:").size(11.5).color(theme.text_secondary()).strong());
+                            ui.label(RichText::new(format.primary_hardware_ecosystem()).size(11.5).strong().color(theme.accent_green()));
+                            ui.end_row();
 
-                    ui.label(RichText::new("Tipo de dato elemental:").size(11.5).color(theme.text_secondary()));
-                    ui.label(RichText::new(format.data_type_desc()).size(11.5).strong());
-                    ui.end_row();
+                            ui.label(RichText::new("Tipo de dato elemental:").size(11.5).color(theme.text_secondary()).strong());
+                            ui.label(RichText::new(format.data_type_desc()).size(11.5).strong());
+                            ui.end_row();
 
-                    ui.label(RichText::new("Disposición de muestras:").size(11.5).color(theme.text_secondary()));
-                    ui.label(RichText::new(format!("{} ({} B/muestra)", format.interleaving_desc(), format.bytes_per_sample())).size(11.5).strong());
-                    ui.end_row();
+                            ui.label(RichText::new("Disposición de muestras:").size(11.5).color(theme.text_secondary()).strong());
+                            ui.label(RichText::new(format!("{} ({} B/muestra)", format.interleaving_desc(), format.bytes_per_sample())).size(11.5).strong());
+                            ui.end_row();
 
-                    ui.label(RichText::new("Rango y normalización:").size(11.5).color(theme.text_secondary()));
-                    ui.label(RichText::new(format.dynamic_range_desc()).size(11.5).strong());
-                    ui.end_row();
+                            ui.label(RichText::new("Rango y normalización:").size(11.5).color(theme.text_secondary()).strong());
+                            ui.label(RichText::new(format.dynamic_range_desc()).size(11.5).strong());
+                            ui.end_row();
 
-                    ui.label(RichText::new("Punto cero de tensión:").size(11.5).color(theme.text_secondary()));
-                    ui.label(RichText::new(format.zero_point_desc()).size(11.5).strong());
-                    ui.end_row();
+                            ui.label(RichText::new("Punto cero de tensión:").size(11.5).color(theme.text_secondary()).strong());
+                            ui.label(RichText::new(format.zero_point_desc()).size(11.5).strong());
+                            ui.end_row();
 
-                    if let Some(cmd) = format.typical_capture_command() {
-                        ui.label(RichText::new("Comando de captura típico:").size(11.5).color(theme.text_secondary()));
-                        ui.label(RichText::new(cmd).monospace().size(11.0).color(theme.accent_blue()));
-                        ui.end_row();
-                    }
+                            if let Some(cmd) = format.typical_capture_command() {
+                                ui.label(RichText::new("Comando de captura típico:").size(11.5).color(theme.text_secondary()).strong());
+                                ui.label(RichText::new(cmd).monospace().size(11.0).color(theme.accent_blue()));
+                                ui.end_row();
+                            }
 
-                    ui.label(RichText::new("Software compatible:").size(11.5).color(theme.text_secondary()));
-                    ui.label(RichText::new(format.compatible_software().join(", ")).size(11.5));
-                    ui.end_row();
+                            ui.label(RichText::new("Software compatible:").size(11.5).color(theme.text_secondary()).strong());
+                            ui.label(RichText::new(format.compatible_software().join(", ")).size(11.5));
+                            ui.end_row();
+                        });
                 });
         });
 }
@@ -197,12 +202,14 @@ pub fn render_external_software_guide(
                                 ui.add_space(6.0);
                                 ui.horizontal(|ui| {
                                     let repo_url = "https://github.com/tcasaniv/iq-files/tree/main/matlab";
-                                    ui.hyperlink_to(
+                                    let link_btn = ui.link(
                                         RichText::new(format!("{} Abrir subcarpeta de MATLAB en GitHub (iq-files/matlab)", icons::ICON_OPEN_IN_NEW.codepoint))
                                             .strong()
                                             .color(theme.accent_blue()),
-                                        repo_url,
                                     );
+                                    if link_btn.clicked() {
+                                        crate::utils::open_path_or_url(repo_url);
+                                    }
                                 });
                             });
                     }
@@ -223,12 +230,14 @@ pub fn render_external_software_guide(
                                 ui.add_space(6.0);
                                 ui.horizontal(|ui| {
                                     let repo_url = "https://github.com/tcasaniv/iq-files/tree/main/python";
-                                    ui.hyperlink_to(
+                                    let link_btn = ui.link(
                                         RichText::new(format!("{} Abrir subcarpeta de Python en GitHub (iq-files/python)", icons::ICON_OPEN_IN_NEW.codepoint))
                                             .strong()
                                             .color(theme.accent_blue()),
-                                        repo_url,
                                     );
+                                    if link_btn.clicked() {
+                                        crate::utils::open_path_or_url(repo_url);
+                                    }
                                 });
                             });
                     }
@@ -265,12 +274,14 @@ pub fn render_external_software_guide(
                                 ui.add_space(6.0);
                                 ui.horizontal(|ui| {
                                     let repo_url = "https://github.com/tcasaniv/iq-files/tree/main/rust";
-                                    ui.hyperlink_to(
+                                    let link_btn = ui.link(
                                         RichText::new(format!("{} Abrir subcarpeta de Rust en GitHub (iq-files/rust)", icons::ICON_OPEN_IN_NEW.codepoint))
                                             .strong()
                                             .color(theme.accent_blue()),
-                                        repo_url,
                                     );
+                                    if link_btn.clicked() {
+                                        crate::utils::open_path_or_url(repo_url);
+                                    }
                                 });
                             });
                     }
@@ -342,19 +353,23 @@ pub fn render_load_in_external_software_guide(
                         let (load_fn, _) = current_format.standalone_function_names();
                         ui.label(RichText::new(format!("En MATLAB: Usa '{}.m' o la función unificadora 'iq_files':", load_fn)).size(11.5).strong());
                         ui.monospace(format!("[signal, fs] = {}(\"nombre_archivo.{}\");", load_fn, current_format.default_extension()));
-                        ui.hyperlink_to(
+                        let link_btn = ui.link(
                             RichText::new("Ver funciones en GitHub (iq-files/matlab)").size(11.0).color(theme.accent_blue()),
-                            "https://github.com/tcasaniv/iq-files/tree/main/matlab",
                         );
+                        if link_btn.clicked() {
+                            crate::utils::open_path_or_url("https://github.com/tcasaniv/iq-files/tree/main/matlab");
+                        }
                     }
                     ExternalSoftwareTool::Python => {
                         let (load_fn, _) = current_format.standalone_function_names();
                         ui.label(RichText::new(format!("En Python: Usa '{}.py' o la librería 'iq_files':", load_fn)).size(11.5).strong());
                         ui.monospace(format!("import {}; signal = {}.{}(\"nombre_archivo.{}\")", load_fn, load_fn, load_fn, current_format.default_extension()));
-                        ui.hyperlink_to(
+                        let link_btn = ui.link(
                             RichText::new("Ver módulos en GitHub (iq-files/python)").size(11.0).color(theme.accent_blue()),
-                            "https://github.com/tcasaniv/iq-files/tree/main/python",
                         );
+                        if link_btn.clicked() {
+                            crate::utils::open_path_or_url("https://github.com/tcasaniv/iq-files/tree/main/python");
+                        }
                     }
                     ExternalSoftwareTool::GnuRadio => {
                         ui.label(RichText::new("En GNU Radio:").size(11.5).strong());
@@ -382,10 +397,12 @@ pub fn render_load_in_external_software_guide(
                     ExternalSoftwareTool::Rust => {
                         ui.label(RichText::new("En Rust:").size(11.5).strong());
                         ui.monospace(format!("let (samples, fs) = iq_files::read_iq_file(\"archivo.{}\", IqFormat::{:?})?;", current_format.default_extension(), current_format));
-                        ui.hyperlink_to(
+                        let link_btn = ui.link(
                             RichText::new("Ver crate en GitHub (iq-files/rust)").size(11.0).color(theme.accent_blue()),
-                            "https://github.com/tcasaniv/iq-files/tree/main/rust",
                         );
+                        if link_btn.clicked() {
+                            crate::utils::open_path_or_url("https://github.com/tcasaniv/iq-files/tree/main/rust");
+                        }
                     }
                     _ => {}
                 }

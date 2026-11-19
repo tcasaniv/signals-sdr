@@ -1594,54 +1594,60 @@ impl VirtualSinkModal {
             .corner_radius(6.0)
             .inner_margin(egui::Margin::symmetric(8, 6))
             .show(ui, |ui| {
-                egui::Grid::new("spectrum_marker_table_grid_main")
-                    .num_columns(6)
-                    .spacing([14.0, 4.0])
-                    .striped(true)
+                ui.set_width(ui.available_width());
+                egui::ScrollArea::horizontal()
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.label(RichText::new("Marcador").strong().size(11.0).color(theme.text_secondary()));
-                        ui.label(RichText::new("Tipo").strong().size(11.0).color(theme.text_secondary()));
-                        ui.label(RichText::new("Frecuencia").strong().size(11.0).color(theme.text_secondary()));
-                        ui.label(RichText::new("Potencia").strong().size(11.0).color(theme.text_secondary()));
-                        ui.label(RichText::new("Δ Frecuencia").strong().size(11.0).color(theme.text_secondary()));
-                        ui.label(RichText::new("Δ Potencia").strong().size(11.0).color(theme.text_secondary()));
-                        ui.end_row();
+                        egui::Grid::new("spectrum_marker_table_grid_main")
+                            .num_columns(6)
+                            .min_col_width(75.0)
+                            .spacing([18.0, 6.0])
+                            .striped(true)
+                            .show(ui, |ui| {
+                                ui.add(egui::Label::new(RichText::new("Marcador").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                ui.add(egui::Label::new(RichText::new("Tipo").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                ui.add(egui::Label::new(RichText::new("Frecuencia").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                ui.add(egui::Label::new(RichText::new("Potencia").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                ui.add(egui::Label::new(RichText::new("Δ Frec").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                ui.add(egui::Label::new(RichText::new("Δ Pot").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                ui.end_row();
 
-                        for (i, m) in self.spectrum_markers.iter().enumerate() {
-                            if !m.enabled { continue; }
-                            let t = ((m.freq_hz - start_freq_hz) / span_hz).clamp(0.0, 1.0);
-                            let b = if n > 1 { ((t * (n - 1) as f64).round() as usize).min(n - 1) } else { 0 };
-                            let pwr = if n > 1 { db_vals[b] } else { -100.0 };
+                                for (i, m) in self.spectrum_markers.iter().enumerate() {
+                                    if !m.enabled { continue; }
+                                    let t = ((m.freq_hz - start_freq_hz) / span_hz).clamp(0.0, 1.0);
+                                    let b = if n > 1 { ((t * (n - 1) as f64).round() as usize).min(n - 1) } else { 0 };
+                                    let pwr = if n > 1 { db_vals[b] } else { -100.0 };
 
-                            let freq_str = if center_freq_hz > 0.0 {
-                                format!("{:.4} MHz", m.freq_hz / 1e6)
-                            } else {
-                                format!("{:+.2} kHz", m.freq_hz / 1e3)
-                            };
+                                    let freq_str = if center_freq_hz > 0.0 {
+                                        format!("{:.4} MHz", m.freq_hz / 1e6)
+                                    } else {
+                                        format!("{:+.2} kHz", m.freq_hz / 1e3)
+                                    };
 
-                            let (delta_f_str, delta_pwr_str) = if i > 0 && self.spectrum_markers[0].enabled {
-                                (
-                                    format!("{:+.2} kHz", (m.freq_hz - ref_freq) / 1e3),
-                                    format!("{:+.2} dB", pwr - ref_pwr),
-                                )
-                            } else if i == 0 {
-                                ("Ref (M1)".to_string(), "0.0 dB".to_string())
-                            } else {
-                                ("-".to_string(), "-".to_string())
-                            };
+                                    let (delta_f_str, delta_pwr_str) = if i > 0 && self.spectrum_markers[0].enabled {
+                                        (
+                                            format!("{:+.2} kHz", (m.freq_hz - ref_freq) / 1e3),
+                                            format!("{:+.2} dB", pwr - ref_pwr),
+                                        )
+                                    } else if i == 0 {
+                                        ("Ref (M1)".to_string(), "0.0 dB".to_string())
+                                    } else {
+                                        ("-".to_string(), "-".to_string())
+                                    };
 
-                            let col = marker_colors[i];
-                            ui.label(RichText::new(format!("M{}", i + 1)).strong().size(11.0).color(col));
-                            ui.label(RichText::new(match m.mode {
-                                SpectrumMarkerMode::Normal => "Normal",
-                                SpectrumMarkerMode::Delta => "Delta M1",
-                            }).size(11.0).color(theme.text_secondary()));
-                            ui.label(RichText::new(freq_str).monospace().size(11.0).color(col));
-                            ui.label(RichText::new(format!("{:+.1} dBFS", pwr)).monospace().size(11.0).color(theme.text_primary()));
-                            ui.label(RichText::new(delta_f_str).monospace().size(11.0).color(theme.text_secondary()));
-                            ui.label(RichText::new(delta_pwr_str).monospace().size(11.0).color(theme.text_secondary()));
-                            ui.end_row();
-                        }
+                                    let col = marker_colors[i];
+                                    ui.add(egui::Label::new(RichText::new(format!("M{}", i + 1)).strong().size(11.0).color(col)).wrap_mode(egui::TextWrapMode::Extend));
+                                    ui.add(egui::Label::new(RichText::new(match m.mode {
+                                        SpectrumMarkerMode::Normal => "Normal",
+                                        SpectrumMarkerMode::Delta => "Delta M1",
+                                    }).size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                    ui.add(egui::Label::new(RichText::new(freq_str).monospace().size(11.0).color(col)).wrap_mode(egui::TextWrapMode::Extend));
+                                    ui.add(egui::Label::new(RichText::new(format!("{:+.1} dBFS", pwr)).monospace().size(11.0).color(theme.text_primary())).wrap_mode(egui::TextWrapMode::Extend));
+                                    ui.add(egui::Label::new(RichText::new(delta_f_str).monospace().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                    ui.add(egui::Label::new(RichText::new(delta_pwr_str).monospace().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                    ui.end_row();
+                                }
+                            });
                     });
             });
     }
@@ -2707,57 +2713,57 @@ impl VirtualSinkModal {
                         egui::ScrollArea::horizontal()
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
-                                egui::Grid::new("spectrum_marker_table_grid")
-                                    .num_columns(6)
-                                    .min_col_width(70.0)
-                                    .spacing([18.0, 6.0])
-                                    .striped(true)
-                                    .show(ui, |ui| {
-                                        // Encabezados de tabla estructurada estilo laboratorio
-                                        ui.label(RichText::new("Marcador").strong().size(11.0).color(theme.text_secondary()));
-                                        ui.label(RichText::new("Tipo").strong().size(11.0).color(theme.text_secondary()));
-                                        ui.label(RichText::new("Frecuencia").strong().size(11.0).color(theme.text_secondary()));
-                                        ui.label(RichText::new("Potencia").strong().size(11.0).color(theme.text_secondary()));
-                                        ui.label(RichText::new("Δ Frecuencia").strong().size(11.0).color(theme.text_secondary()));
-                                        ui.label(RichText::new("Δ Potencia").strong().size(11.0).color(theme.text_secondary()));
-                                        ui.end_row();
-
-                                        for (i, m) in self.spectrum_markers.iter().enumerate() {
-                                            if !m.enabled { continue; }
-                                            let t = ((m.freq_hz - full_start_hz) / full_span_hz).clamp(0.0, 1.0);
-                                            let b = if n > 1 { ((t * (n - 1) as f64).round() as usize).min(n - 1) } else { 0 };
-                                            let pwr = if n > 1 { db_vals[b] } else { -100.0 };
-
-                                            let freq_str = if center_freq_hz > 0.0 {
-                                                format!("{:.4} MHz", m.freq_hz / 1e6)
-                                            } else {
-                                                format!("{:+.2} kHz", m.freq_hz / 1e3)
-                                            };
-
-                                            let (delta_f_str, delta_pwr_str) = if i > 0 && self.spectrum_markers[0].enabled {
-                                                (
-                                                    format!("{:+.2} kHz", (m.freq_hz - ref_freq) / 1e3),
-                                                    format!("{:+.2} dB", pwr - ref_pwr),
-                                                )
-                                            } else if i == 0 {
-                                                ("Ref (M1)".to_string(), "0.0 dB".to_string())
-                                            } else {
-                                                ("-".to_string(), "-".to_string())
-                                            };
-
-                                            let col = marker_colors[i];
-                                            ui.label(RichText::new(format!("M{}", i + 1)).strong().size(11.0).color(col));
-                                            ui.label(RichText::new(match m.mode {
-                                                SpectrumMarkerMode::Normal => "Normal",
-                                                SpectrumMarkerMode::Delta => "Delta M1",
-                                            }).size(11.0).color(theme.text_secondary()));
-                                            ui.label(RichText::new(freq_str).monospace().size(11.0).color(col));
-                                            ui.label(RichText::new(format!("{:+.1} dBFS", pwr)).monospace().size(11.0).color(theme.text_primary()));
-                                            ui.label(RichText::new(delta_f_str).monospace().size(11.0).color(theme.text_secondary()));
-                                            ui.label(RichText::new(delta_pwr_str).monospace().size(11.0).color(theme.text_secondary()));
+                                    egui::Grid::new("spectrum_marker_table_grid")
+                                        .num_columns(6)
+                                        .min_col_width(75.0)
+                                        .spacing([18.0, 6.0])
+                                        .striped(true)
+                                        .show(ui, |ui| {
+                                            // Encabezados de tabla estructurada estilo laboratorio
+                                            ui.add(egui::Label::new(RichText::new("Marcador").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                            ui.add(egui::Label::new(RichText::new("Tipo").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                            ui.add(egui::Label::new(RichText::new("Frecuencia").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                            ui.add(egui::Label::new(RichText::new("Potencia").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                            ui.add(egui::Label::new(RichText::new("Δ Frec").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                            ui.add(egui::Label::new(RichText::new("Δ Pot").strong().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
                                             ui.end_row();
-                                        }
-                                    });
+
+                                            for (i, m) in self.spectrum_markers.iter().enumerate() {
+                                                if !m.enabled { continue; }
+                                                let t = ((m.freq_hz - full_start_hz) / full_span_hz).clamp(0.0, 1.0);
+                                                let b = if n > 1 { ((t * (n - 1) as f64).round() as usize).min(n - 1) } else { 0 };
+                                                let pwr = if n > 1 { db_vals[b] } else { -100.0 };
+
+                                                let freq_str = if center_freq_hz > 0.0 {
+                                                    format!("{:.4} MHz", m.freq_hz / 1e6)
+                                                } else {
+                                                    format!("{:+.2} kHz", m.freq_hz / 1e3)
+                                                };
+
+                                                let (delta_f_str, delta_pwr_str) = if i > 0 && self.spectrum_markers[0].enabled {
+                                                    (
+                                                        format!("{:+.2} kHz", (m.freq_hz - ref_freq) / 1e3),
+                                                        format!("{:+.2} dB", pwr - ref_pwr),
+                                                    )
+                                                } else if i == 0 {
+                                                    ("Ref (M1)".to_string(), "0.0 dB".to_string())
+                                                } else {
+                                                    ("-".to_string(), "-".to_string())
+                                                };
+
+                                                let col = marker_colors[i];
+                                                ui.add(egui::Label::new(RichText::new(format!("M{}", i + 1)).strong().size(11.0).color(col)).wrap_mode(egui::TextWrapMode::Extend));
+                                                ui.add(egui::Label::new(RichText::new(match m.mode {
+                                                    SpectrumMarkerMode::Normal => "Normal",
+                                                    SpectrumMarkerMode::Delta => "Delta M1",
+                                                }).size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                                ui.add(egui::Label::new(RichText::new(freq_str).monospace().size(11.0).color(col)).wrap_mode(egui::TextWrapMode::Extend));
+                                                ui.add(egui::Label::new(RichText::new(format!("{:+.1} dBFS", pwr)).monospace().size(11.0).color(theme.text_primary())).wrap_mode(egui::TextWrapMode::Extend));
+                                                ui.add(egui::Label::new(RichText::new(delta_f_str).monospace().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                                ui.add(egui::Label::new(RichText::new(delta_pwr_str).monospace().size(11.0).color(theme.text_secondary())).wrap_mode(egui::TextWrapMode::Extend));
+                                                ui.end_row();
+                                            }
+                                        });
                             });
                     });
             }
@@ -3345,13 +3351,15 @@ impl VirtualSinkModal {
 
                     egui::ComboBox::from_id_salt("sink_speed_combo")
                         .selected_text(format!("{}x", self.playback_speed))
-                        .width(52.0)
+                        .width(58.0)
                         .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.playback_speed, 0.1, "0.1x");
                             ui.selectable_value(&mut self.playback_speed, 0.25, "0.25x");
                             ui.selectable_value(&mut self.playback_speed, 0.5, "0.5x");
-                            ui.selectable_value(&mut self.playback_speed, 1.0, "1.0x");
+                            ui.selectable_value(&mut self.playback_speed, 1.0, "1.0x (Real)");
                             ui.selectable_value(&mut self.playback_speed, 2.0, "2.0x");
                             ui.selectable_value(&mut self.playback_speed, 5.0, "5.0x");
+                            ui.selectable_value(&mut self.playback_speed, 10.0, "10.0x");
                         });
 
                     let save_btn = egui::Button::new(
@@ -3431,11 +3439,13 @@ impl VirtualSinkModal {
                         .selected_text(format!("{}x", self.playback_speed))
                         .width(60.0)
                         .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.playback_speed, 0.1, "0.1x");
                             ui.selectable_value(&mut self.playback_speed, 0.25, "0.25x");
                             ui.selectable_value(&mut self.playback_speed, 0.5, "0.5x");
                             ui.selectable_value(&mut self.playback_speed, 1.0, "1.0x (Real)");
                             ui.selectable_value(&mut self.playback_speed, 2.0, "2.0x");
                             ui.selectable_value(&mut self.playback_speed, 5.0, "5.0x");
+                            ui.selectable_value(&mut self.playback_speed, 10.0, "10.0x");
                         });
 
                     // Botón Guardar Captura PNG
@@ -3548,11 +3558,13 @@ impl VirtualSinkModal {
                     .selected_text(format!("{}x", self.playback_speed))
                     .width(60.0)
                     .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.playback_speed, 0.1, "0.1x");
                         ui.selectable_value(&mut self.playback_speed, 0.25, "0.25x");
                         ui.selectable_value(&mut self.playback_speed, 0.5, "0.5x");
                         ui.selectable_value(&mut self.playback_speed, 1.0, "1.0x (Real)");
                         ui.selectable_value(&mut self.playback_speed, 2.0, "2.0x");
                         ui.selectable_value(&mut self.playback_speed, 5.0, "5.0x");
+                        ui.selectable_value(&mut self.playback_speed, 10.0, "10.0x");
                     });
 
                 // Botón Guardar Captura PNG
@@ -3953,15 +3965,15 @@ impl VirtualSinkModal {
     ) {
         let db_vals = self.compute_current_fft(samples);
 
-        // Agregar fila a la historia de la cascada con tiempo transcurrido
+        // Agregar fila a la historia de la cascada con tiempo transcurrido de señal real
         let now = Instant::now();
         if self.is_playing {
-            let dt = if let Some(prev) = self.last_tick {
+            let dt_signal = if let Some(prev) = self.last_tick {
                 now.duration_since(prev).as_secs_f32() * self.playback_speed
             } else {
-                0.016
+                0.016 * self.playback_speed
             };
-            self.waterfall_elapsed_time += dt;
+            self.waterfall_elapsed_time += dt_signal;
             self.waterfall_history.push_front(db_vals);
             self.waterfall_timestamps.push_front(self.waterfall_elapsed_time);
 
@@ -4084,11 +4096,11 @@ impl VirtualSinkModal {
 
         let axis_text_col = if *theme == AppTheme::Dark { Color32::from_rgb(160, 175, 195) } else { Color32::from_rgb(70, 85, 105) };
 
-        // 1. Eje de Tiempo y Retícula Horizontal (Intervalos en segundos/minutos)
+        // 1. Eje de Tiempo y Retícula Horizontal (Intervalos calibrados en tiempo de señal)
         let t_newest = self.waterfall_timestamps.front().copied().unwrap_or(0.0);
         let t_oldest = self.waterfall_timestamps.back().copied().unwrap_or(0.0);
         let actual_time_span = (t_newest - t_oldest).max(0.0);
-        let interval_secs = self.waterfall_time_grid_interval_secs.max(0.1);
+        let interval_secs = self.waterfall_time_grid_interval_secs.max(0.05);
 
         if self.waterfall_show_time_axis || self.waterfall_show_time_grid {
             // Marca superior inicial t = 0.0s
@@ -4106,7 +4118,8 @@ impl VirtualSinkModal {
                 );
             }
 
-            if actual_time_span >= interval_secs * 0.4 {
+            if actual_time_span > 0.001 {
+                // Dibujar marcadores periódicos de tiempo exactos a intervalos de 'interval_secs'
                 let max_k = (actual_time_span / interval_secs).floor() as usize;
                 for k in 1..=max_k.min(50) {
                     let target_dt = k as f32 * interval_secs;
@@ -4150,43 +4163,6 @@ impl VirtualSinkModal {
                             t_str,
                             egui::FontId::monospace(9.5),
                             axis_text_col,
-                        );
-                    }
-                }
-            } else {
-                // Buffer inicial o tiempo muy breve: proyectar retícula de referencia siempre visible
-                let n_divisions = 4;
-                for d in 1..=n_divisions {
-                    let frac_y = d as f32 / n_divisions as f32;
-                    let y_k = plot_rect.min.y + frac_y * plot_rect.height();
-                    let t_est = (d as f32 * interval_secs) / n_divisions as f32;
-
-                    if self.waterfall_show_time_grid && y_k < plot_rect.max.y - 2.0 {
-                        let dash_len = 5.0;
-                        let gap_len = 4.0;
-                        let mut cur_x = plot_rect.min.x;
-                        while cur_x < plot_rect.max.x {
-                            let next_x = (cur_x + dash_len).min(plot_rect.max.x);
-                            painter.line_segment(
-                                [Pos2::new(cur_x, y_k), Pos2::new(next_x, y_k)],
-                                Stroke::new(1.0, Color32::from_rgba_premultiplied(255, 255, 255, 140)),
-                            );
-                            cur_x += dash_len + gap_len;
-                        }
-                    }
-
-                    if self.waterfall_show_time_axis && y_k < plot_rect.max.y - 4.0 {
-                        painter.line_segment(
-                            [Pos2::new(plot_rect.min.x - 3.0, y_k), Pos2::new(plot_rect.min.x, y_k)],
-                            Stroke::new(1.0, axis_text_col.gamma_multiply(0.7)),
-                        );
-                        let t_str = format!("-{:.2}s", t_est);
-                        painter.text(
-                            Pos2::new(plot_rect.min.x - 5.0, y_k),
-                            egui::Align2::RIGHT_CENTER,
-                            t_str,
-                            egui::FontId::monospace(9.0),
-                            axis_text_col.gamma_multiply(0.7),
                         );
                     }
                 }
