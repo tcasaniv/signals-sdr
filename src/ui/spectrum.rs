@@ -448,11 +448,7 @@ pub fn render_signal_visualizer(
                 // Interacción con mouse en el osciloscopio: rueda para zoom X, arrastre para desplazamiento X
                 handle_scope_mouse_interaction(&resp, ui, &mut state);
 
-                let bg_fill = if *theme == AppTheme::Dark {
-                    Color32::from_rgb(12, 16, 24)
-                } else {
-                    Color32::from_rgb(238, 244, 252)
-                };
+                let bg_fill = theme.plot_bg();
                 ui.painter().rect_filled(rect, 4.0, bg_fill);
                 ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme.card_border()), egui::StrokeKind::Inside);
 
@@ -474,8 +470,8 @@ pub fn render_signal_visualizer(
                 // Dibujar cuadrícula de referencia (líneas horizontales de nivel)
                 let center_y = rect.center().y;
                 let p = ui.painter();
-                let grid_stroke = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(128, 128, 128, 45));
-                let zero_stroke = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(160, 160, 160, 80));
+                let grid_stroke = Stroke::new(1.0_f32, theme.plot_grid());
+                let zero_stroke = Stroke::new(1.2_f32, theme.plot_grid());
 
                 let y_top_ref = center_y - (1.0 * state.scale_y).clamp(0.0, 1.0) * (display_h * 0.44);
                 let y_bot_ref = center_y + (1.0 * state.scale_y).clamp(0.0, 1.0) * (display_h * 0.44);
@@ -488,8 +484,8 @@ pub fn render_signal_visualizer(
                 p.text(Pos2::new(rect.left() + 4.0, center_y + 2.0), egui::Align2::LEFT_TOP, " 0.0", egui::FontId::proportional(9.5), theme.text_secondary());
                 p.text(Pos2::new(rect.left() + 4.0, y_bot_ref - 12.0), egui::Align2::LEFT_TOP, "-1.0", egui::FontId::proportional(9.5), theme.text_secondary());
 
-                let i_color = theme.accent_blue();
-                let q_color = Color32::from_rgb(245, 140, 30); // Naranja suave para Q
+                let i_color = theme.trace_i();
+                let q_color = theme.trace_q();
 
                 let width_px = (rect.width() as usize).max(10);
                 let visible_len = visible_samples.len();
@@ -799,11 +795,7 @@ pub fn render_audio_waveform(
 
                 handle_scope_mouse_interaction(&resp, ui, &mut state);
 
-                let bg_fill = if *theme == AppTheme::Dark {
-                    Color32::from_rgb(12, 16, 24)
-                } else {
-                    Color32::from_rgb(238, 244, 252)
-                };
+                let bg_fill = theme.plot_bg();
                 ui.painter().rect_filled(rect, 4.0, bg_fill);
                 ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme.card_border()), egui::StrokeKind::Inside);
 

@@ -107,7 +107,7 @@ pub fn step_bar(
                     };
                     let bg_color = if is_selected {
                         theme.accent_blue()
-                    } else if *theme == AppTheme::Dark {
+                    } else if theme.is_dark() {
                         Color32::from_rgb(26, 32, 42)
                     } else {
                         Color32::from_rgb(238, 242, 248)
@@ -155,7 +155,7 @@ pub fn step_bar(
 
                 let bg_color = if is_selected {
                     theme.accent_blue()
-                } else if *theme == AppTheme::Dark {
+                } else if theme.is_dark() {
                     Color32::from_rgb(26, 32, 42)
                 } else {
                     Color32::from_rgb(238, 242, 248)
@@ -386,7 +386,7 @@ pub fn image_input_card(
 
                 if slot.is_loading {
                     let loading_box = Frame::new()
-                        .fill(if *theme == AppTheme::Dark { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
+                        .fill(if theme.is_dark() { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
                         .stroke(Stroke::new(1.0_f32, theme.card_border()))
                         .corner_radius(8.0)
                         .inner_margin(12.0);
@@ -403,7 +403,7 @@ pub fn image_input_card(
                 } else if let Some(ref color_img) = slot.color_image {
                     let preview_height = 150.0;
                     let img_box = Frame::new()
-                        .fill(if *theme == AppTheme::Dark { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
+                        .fill(if theme.is_dark() { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
                         .stroke(Stroke::new(1.0_f32, theme.card_border()))
                         .corner_radius(8.0)
                         .inner_margin(6.0);
@@ -450,8 +450,8 @@ pub fn image_input_card(
                     }
 
                     let drop_bg = if is_hovered {
-                        if *theme == AppTheme::Dark { Color32::from_rgb(32, 40, 52) } else { Color32::from_rgb(235, 244, 255) }
-                    } else if *theme == AppTheme::Dark {
+                        if theme.is_dark() { Color32::from_rgb(32, 40, 52) } else { Color32::from_rgb(235, 244, 255) }
+                    } else if theme.is_dark() {
                         Color32::from_rgb(20, 25, 34)
                     } else {
                         Color32::from_rgb(247, 250, 253)
@@ -589,7 +589,7 @@ pub fn intermediate_preview_card(
                     let preview_height = 140.0;
 
                     let img_box = Frame::new()
-                        .fill(if *theme == AppTheme::Dark { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
+                        .fill(if theme.is_dark() { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
                         .stroke(Stroke::new(1.0_f32, theme.card_border()))
                         .corner_radius(8.0)
                         .inner_margin(6.0);
@@ -661,7 +661,7 @@ pub fn intermediate_preview_card(
                         egui::Sense::hover(),
                     );
 
-                    let bg = if *theme == AppTheme::Dark { Color32::from_rgb(20, 24, 32) } else { Color32::from_rgb(245, 247, 250) };
+                    let bg = if theme.is_dark() { Color32::from_rgb(20, 24, 32) } else { Color32::from_rgb(245, 247, 250) };
                     ui.painter().rect(rect, 8.0, bg, Stroke::new(1.0_f32, theme.card_border()), egui::StrokeKind::Inside);
 
                     ui.painter().text(
@@ -753,7 +753,7 @@ pub fn accordion_section<R>(
             let is_hovered = header_resp.hovered();
             if is_hovered {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                let hover_bg = if *theme == AppTheme::Dark {
+                let hover_bg = if theme.is_dark() {
                     Color32::from_rgba_unmultiplied(255, 255, 255, 6)
                 } else {
                     Color32::from_rgba_unmultiplied(0, 0, 0, 6)

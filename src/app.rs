@@ -1,4 +1,4 @@
-use crate::config::AppConfig;
+use crate::config::{AppConfig, ThemeId, WaterfallPalette};
 use crate::pipelines::{PipelineId, PipelinesState};
 use crate::sdr::SdrTransmissionController;
 use crate::theme::AppTheme;
@@ -47,11 +47,7 @@ impl Default for SignalsSdrApp {
 
 impl eframe::App for SignalsSdrApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        let theme = if self.dark_mode {
-            AppTheme::Dark
-        } else {
-            AppTheme::Light
-        };
+        let theme = self.config.current_theme();
         let c = theme.bg_canvas();
         [
             c.r() as f32 / 255.0,
@@ -62,18 +58,12 @@ impl eframe::App for SignalsSdrApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let theme = if self.dark_mode {
-            AppTheme::Dark
-        } else {
-            AppTheme::Light
-        };
-
-        // Actualizar configuración si cambia el tema
-        if self.config.is_dark_mode != self.dark_mode {
-            self.config.is_dark_mode = self.dark_mode;
-            self.config.save();
+        // Conmutación rápida inteligente al pulsar el botón del Navigation Rail
+        if self.dark_mode != self.config.active_theme.is_dark() {
+            self.toggle_dark_light();
         }
 
+        let theme = self.config.current_theme();
         theme.apply_to_context(ui.ctx());
 
         // Liberar recursos de pipelines inactivos si cambió el pipeline seleccionado
@@ -300,18 +290,171 @@ impl SignalsSdrApp {
         });
     }
 
+    pub fn toggle_dark_light(&mut self) {
+        if self.config.active_theme.is_dark() {
+            self.config.last_dark_theme = self.config.active_theme;
+            self.config.active_theme = self.config.last_light_theme;
+            self.config.is_dark_mode = false;
+            self.dark_mode = false;
+        } else {
+            self.config.last_light_theme = self.config.active_theme;
+            self.config.active_theme = self.config.last_dark_theme;
+            self.config.is_dark_mode = true;
+            self.dark_mode = true;
+        }
+        self.config.save();
+    }
+
+    pub fn set_active_theme(&mut self, theme_id: ThemeId) {
+        self.config.active_theme = theme_id;
+        self.config.is_dark_mode = theme_id.is_dark();
+        self.dark_mode = theme_id.is_dark();
+        if theme_id.is_dark() {
+            self.config.last_dark_theme = theme_id;
+        } else {
+            self.config.last_light_theme = theme_id;
+        }
+        self.config.save();
+    }
+
+    pub fn set_waterfall_palette(&mut self, palette: WaterfallPalette) {
+        self.config.waterfall_palette = palette;
+        self.config.save();
+    }
+
     fn render_settings_appearance(&mut self, ui: &mut Ui, theme: &AppTheme) {
         ui.vertical(|ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Apariencia y Tema Visual").strong().size(18.0).color(theme.text_primary()));
+            ui.label(RichText::new("Apariencia y Combinaciones de Colores").strong().size(18.0).color(theme.text_primary()));
             ui.label(
-                RichText::new("Personalice el modo de color y contraste visual de la interfaz.")
+                RichText::new("Personalice el tema visual, los contrastes cromáticos y las paletas de instrumentación de laboratorio.")
                     .size(13.0)
                     .color(theme.text_secondary()),
             );
             ui.add_space(14.0);
 
-            // Tarjeta de modo de color
+            // =================================================================
+            // 1. TARJETA DE PREVISUALIZACIÓN EN VIVO (LIVE COMPONENT PREVIEW)
+            // =================================================================
+            Frame::new()
+                .fill(theme.card_bg())
+                .stroke(Stroke::new(1.0_f32, theme.card_border()))
+                .corner_radius(10.0)
+                .inner_margin(14.0)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            let (dot_rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), egui::Sense::hover());
+                            ui.painter().circle_filled(dot_rect.center(), 4.5, theme.accent_primary());
+                            ui.label(
+                                RichText::new(format!("Previsualización en Vivo: {}", self.config.active_theme.display_name()))
+                                    .strong()
+                                    .size(13.5)
+                                    .color(theme.accent_primary()),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new(if theme.is_dark() { "Entorno Oscuro" } else { "Entorno Claro" })
+                                        .size(11.0)
+                                        .color(theme.text_secondary()),
+                                );
+                            });
+                        });
+                        ui.add_space(8.0);
+
+                        // Miniatura de Osciloscopio con Trazas I/Q reales del tema
+                        let preview_h = 70.0;
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), preview_h), egui::Sense::hover());
+                        let p = ui.painter();
+
+                        // Fondo y Borde del Lienzo
+                        p.rect_filled(rect, 6.0, theme.plot_bg());
+                        p.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, theme.card_border()), egui::StrokeKind::Inside);
+
+                        // Cuadrícula central de nivel
+                        let cy = rect.center().y;
+                        p.line_segment([egui::Pos2::new(rect.left(), cy), egui::Pos2::new(rect.right(), cy)], Stroke::new(1.0_f32, theme.plot_grid()));
+
+                        let step_pts = 64;
+                        let i_col = theme.trace_i();
+                        let q_col = theme.trace_q();
+                        let amp = (preview_h * 0.38) as f32;
+
+                        let mut prev_i = None;
+                        let mut prev_q = None;
+                        for k in 0..=step_pts {
+                            let frac = k as f32 / step_pts as f32;
+                            let x = rect.left() + frac * rect.width();
+                            let angle = frac * std::f32::consts::PI * 4.0;
+                            let y_i = cy - angle.cos() * amp;
+                            let y_q = cy - angle.sin() * amp;
+
+                            let cur_i = egui::Pos2::new(x, y_i);
+                            let cur_q = egui::Pos2::new(x, y_q);
+
+                            if let Some(pi) = prev_i {
+                                p.line_segment([pi, cur_i], Stroke::new(1.8_f32, i_col));
+                            }
+                            if let Some(pq) = prev_q {
+                                p.line_segment([pq, cur_q], Stroke::new(1.4_f32, q_col));
+                            }
+                            prev_i = Some(cur_i);
+                            prev_q = Some(cur_q);
+                        }
+
+                        // Leyenda de trazas superpuesta en esquina
+                        p.text(
+                            egui::Pos2::new(rect.left() + 8.0, rect.top() + 6.0),
+                            egui::Align2::LEFT_TOP,
+                            "Canal I (En fase)",
+                            egui::FontId::proportional(10.5),
+                            i_col,
+                        );
+                        p.text(
+                            egui::Pos2::new(rect.left() + 115.0, rect.top() + 6.0),
+                            egui::Align2::LEFT_TOP,
+                            "Canal Q (Cuadratura)",
+                            egui::FontId::proportional(10.5),
+                            q_col,
+                        );
+
+                        ui.add_space(8.0);
+
+                        // Fila de controles de muestra
+                        ui.horizontal(|ui| {
+                            let btn = egui::Button::new(
+                                RichText::new("▶ Iniciar Transmisión SDR")
+                                    .size(11.5)
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            )
+                            .fill(theme.accent_primary())
+                            .corner_radius(6.0);
+                            let _ = ui.add(btn);
+
+                            let pill_btn = egui::Button::new(
+                                RichText::new("1. Elegir fuente")
+                                    .size(11.5)
+                                    .color(theme.accent_primary()),
+                            )
+                            .fill(theme.active_pill())
+                            .stroke(Stroke::new(1.0_f32, theme.accent_primary()))
+                            .corner_radius(6.0);
+                            let _ = ui.add(pill_btn);
+
+                            let badge_text = RichText::new("Fs: 250 kHz • Envolvente Activa")
+                                .size(11.0)
+                                .color(theme.text_secondary());
+                            ui.label(badge_text);
+                        });
+                    });
+                });
+            ui.add_space(14.0);
+
+            // =================================================================
+            // 2. CONMUTADOR RÁPIDO DE MODO BASE (OSCURO / CLARO)
+            // =================================================================
             Frame::new()
                 .fill(theme.card_bg())
                 .stroke(Stroke::new(1.0_f32, theme.card_border()))
@@ -320,10 +463,10 @@ impl SignalsSdrApp {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.vertical(|ui| {
-                        ui.label(RichText::new("Modo de Color").strong().size(14.0).color(theme.accent_blue()));
-                        ui.add_space(6.0);
+                        ui.label(RichText::new("Modo Rápido de Contraste").strong().size(14.0).color(theme.accent_primary()));
+                        ui.add_space(4.0);
                         ui.label(
-                            RichText::new("Seleccione el tema visual para el entorno de trabajo:")
+                            RichText::new("Alterne rápidamente entre el último tema oscuro y el último tema claro seleccionado:")
                                 .size(12.0)
                                 .color(theme.text_secondary()),
                         );
@@ -331,20 +474,200 @@ impl SignalsSdrApp {
 
                         ui.horizontal(|ui| {
                             let dark_label = format!("{} Modo Oscuro", crate::icons::ICON_DARK_MODE.codepoint);
-                            if ui.selectable_label(self.dark_mode, dark_label).clicked() {
-                                self.dark_mode = true;
-                                self.config.is_dark_mode = true;
-                                self.config.save();
+                            if ui.selectable_label(self.dark_mode, dark_label).clicked() && !self.dark_mode {
+                                self.toggle_dark_light();
                             }
                             let light_label = format!("{} Modo Claro", crate::icons::ICON_LIGHT_MODE.codepoint);
-                            if ui.selectable_label(!self.dark_mode, light_label).clicked() {
-                                self.dark_mode = false;
-                                self.config.is_dark_mode = false;
-                                self.config.save();
+                            if ui.selectable_label(!self.dark_mode, light_label).clicked() && self.dark_mode {
+                                self.toggle_dark_light();
                             }
                         });
                     });
                 });
+            ui.add_space(14.0);
+
+            // =================================================================
+            // 3. GALERÍA DE COMBINACIONES DE COLORES: TEMAS OSCUROS
+            // =================================================================
+            ui.label(RichText::new("Temas Oscuros").strong().size(15.0).color(theme.text_primary()));
+            ui.label(
+                RichText::new("Paletas de fondo oscuro diseñadas para trabajo nocturno y estaciones de radio:")
+                    .size(12.0)
+                    .color(theme.text_secondary()),
+            );
+            ui.add_space(8.0);
+
+            for &t_id in ThemeId::all_dark() {
+                let is_active = self.config.active_theme == t_id;
+                let th_instance = AppTheme::new(t_id);
+
+                Frame::new()
+                    .fill(if is_active { theme.active_pill() } else { theme.card_bg() })
+                    .stroke(Stroke::new(
+                        if is_active { 1.5_f32 } else { 1.0_f32 },
+                        if is_active { theme.accent_primary() } else { theme.card_border() },
+                    ))
+                    .corner_radius(8.0)
+                    .inner_margin(12.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            // Tira de Muestras de Color (Color Swatch Strip)
+                            let swatches = th_instance.swatch_colors();
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 3.0;
+                                for col in swatches {
+                                    let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
+                                    ui.painter().rect_filled(sw_rect, 3.0, col);
+                                    ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
+                                }
+                            });
+                            ui.add_space(10.0);
+
+                            // Nombre y Descripción
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
+                                ui.label(RichText::new(t_id.description()).size(11.5).color(theme.text_secondary()));
+                            });
+
+                            // Botón de Selección / Indicador de Activo
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if is_active {
+                                    ui.label(RichText::new("✓ ACTIVO").strong().size(12.0).color(theme.accent_primary()));
+                                } else {
+                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5)).corner_radius(6.0);
+                                    if ui.add(btn).clicked() {
+                                        self.set_active_theme(t_id);
+                                    }
+                                }
+                            });
+                        });
+                    });
+                ui.add_space(6.0);
+            }
+            ui.add_space(14.0);
+
+            // =================================================================
+            // 4. GALERÍA DE COMBINACIONES DE COLORES: TEMAS CLAROS
+            // =================================================================
+            ui.label(RichText::new("Temas Claros").strong().size(15.0).color(theme.text_primary()));
+            ui.label(
+                RichText::new("Paletas claras calibradas con alto contraste para aulas, proyecciones y ambientes iluminados:")
+                    .size(12.0)
+                    .color(theme.text_secondary()),
+            );
+            ui.add_space(8.0);
+
+            for &t_id in ThemeId::all_light() {
+                let is_active = self.config.active_theme == t_id;
+                let th_instance = AppTheme::new(t_id);
+
+                Frame::new()
+                    .fill(if is_active { theme.active_pill() } else { theme.card_bg() })
+                    .stroke(Stroke::new(
+                        if is_active { 1.5_f32 } else { 1.0_f32 },
+                        if is_active { theme.accent_primary() } else { theme.card_border() },
+                    ))
+                    .corner_radius(8.0)
+                    .inner_margin(12.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            // Tira de Muestras de Color (Color Swatch Strip)
+                            let swatches = th_instance.swatch_colors();
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 3.0;
+                                for col in swatches {
+                                    let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
+                                    ui.painter().rect_filled(sw_rect, 3.0, col);
+                                    ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
+                                }
+                            });
+                            ui.add_space(10.0);
+
+                            // Nombre y Descripción
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
+                                ui.label(RichText::new(t_id.description()).size(11.5).color(theme.text_secondary()));
+                            });
+
+                            // Botón de Selección / Indicador de Activo
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if is_active {
+                                    ui.label(RichText::new("✓ ACTIVO").strong().size(12.0).color(theme.accent_primary()));
+                                } else {
+                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5)).corner_radius(6.0);
+                                    if ui.add(btn).clicked() {
+                                        self.set_active_theme(t_id);
+                                    }
+                                }
+                            });
+                        });
+                    });
+                ui.add_space(6.0);
+            }
+            ui.add_space(14.0);
+
+            // =================================================================
+            // 5. PALETAS DE CASCADA ESPECTRAL / WATERFALL
+            // =================================================================
+            ui.label(RichText::new("Paleta de Cascada Espectral (Waterfall RF)").strong().size(15.0).color(theme.text_primary()));
+            ui.label(
+                RichText::new("Mapa de color térmico utilizado para representar la densidad espectral de potencia:")
+                    .size(12.0)
+                    .color(theme.text_secondary()),
+            );
+            ui.add_space(8.0);
+
+            for &palette in WaterfallPalette::all() {
+                let is_active = self.config.waterfall_palette == palette;
+
+                Frame::new()
+                    .fill(if is_active { theme.active_pill() } else { theme.card_bg() })
+                    .stroke(Stroke::new(
+                        if is_active { 1.5_f32 } else { 1.0_f32 },
+                        if is_active { theme.accent_primary() } else { theme.card_border() },
+                    ))
+                    .corner_radius(8.0)
+                    .inner_margin(10.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            // Miniatura de Gradiente en tiempo real
+                            let (grad_rect, _) = ui.allocate_exact_size(Vec2::new(90.0, 16.0), egui::Sense::hover());
+                            let p = ui.painter();
+                            let steps = 40;
+                            let w_step = grad_rect.width() / steps as f32;
+                            for s in 0..steps {
+                                let t_val = s as f32 / (steps - 1) as f32;
+                                let [r, g, b, _] = palette.color(t_val);
+                                let x0 = grad_rect.left() + s as f32 * w_step;
+                                let x1 = x0 + w_step + 0.5;
+                                p.rect_filled(
+                                    egui::Rect::from_min_max(egui::Pos2::new(x0, grad_rect.top()), egui::Pos2::new(x1, grad_rect.bottom())),
+                                    0.0,
+                                    Color32::from_rgb(r, g, b),
+                                );
+                            }
+                            p.rect_stroke(grad_rect, 2.0, Stroke::new(1.0, Color32::from_black_alpha(60)), egui::StrokeKind::Inside);
+
+                            ui.add_space(10.0);
+                            ui.label(RichText::new(palette.name()).strong().size(12.5).color(theme.text_primary()));
+
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if is_active {
+                                    ui.label(RichText::new("✓ ACTIVO").strong().size(12.0).color(theme.accent_primary()));
+                                } else {
+                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5)).corner_radius(6.0);
+                                    if ui.add(btn).clicked() {
+                                        self.set_waterfall_palette(palette);
+                                    }
+                                }
+                            });
+                        });
+                    });
+                ui.add_space(6.0);
+            }
         });
     }
 

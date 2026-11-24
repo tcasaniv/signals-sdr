@@ -356,7 +356,7 @@ pub fn render_m3_chip(
     is_selected: bool,
 ) -> egui::Response {
     let font_id = egui::FontId::proportional(10.5);
-    let is_dark = *theme == AppTheme::Dark;
+    let is_dark = theme.is_dark();
 
     let text_color = if is_selected {
         theme.accent_blue()

@@ -1,40 +1,52 @@
+use crate::config::ThemeId;
 use egui::{Color32, Visuals};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AppTheme {
-    Dark,
-    Light,
+pub struct AppTheme {
+    pub id: ThemeId,
 }
 
 impl AppTheme {
+    #[allow(non_upper_case_globals)]
+    pub const Dark: Self = Self { id: ThemeId::SignalsSlate };
+    #[allow(non_upper_case_globals)]
+    pub const Light: Self = Self { id: ThemeId::SignalsCrisp };
+    pub const DARK: Self = Self { id: ThemeId::SignalsSlate };
+    pub const LIGHT: Self = Self { id: ThemeId::SignalsCrisp };
+
+    pub const fn new(id: ThemeId) -> Self {
+        Self { id }
+    }
+
+    pub const fn is_dark(&self) -> bool {
+        self.id.is_dark()
+    }
+
     pub fn apply(&self, ctx: &egui::Context) {
-        match self {
-            AppTheme::Dark => {
-                let mut visuals = Visuals::dark();
-                visuals.window_fill = Color32::from_rgb(15, 18, 23);
-                visuals.panel_fill = Color32::from_rgb(18, 22, 28);
-                visuals.faint_bg_color = Color32::from_rgb(26, 32, 42);
-                visuals.extreme_bg_color = Color32::from_rgb(10, 12, 16);
-                visuals.override_text_color = Some(Color32::from_rgb(240, 245, 255));
-                visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(24, 30, 38);
-                visuals.widgets.inactive.bg_fill = Color32::from_rgb(32, 40, 52);
-                visuals.widgets.hovered.bg_fill = Color32::from_rgb(42, 54, 70);
-                visuals.widgets.active.bg_fill = Color32::from_rgb(52, 68, 88);
-                ctx.set_visuals(visuals);
-            }
-            AppTheme::Light => {
-                let mut visuals = Visuals::light();
-                visuals.window_fill = Color32::from_rgb(248, 250, 252);
-                visuals.panel_fill = Color32::from_rgb(241, 245, 249);
-                visuals.faint_bg_color = Color32::from_rgb(235, 240, 246);
-                visuals.extreme_bg_color = Color32::from_rgb(255, 255, 255);
-                visuals.override_text_color = Some(Color32::from_rgb(15, 23, 42));
-                visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(241, 245, 249);
-                visuals.widgets.inactive.bg_fill = Color32::from_rgb(226, 232, 240);
-                visuals.widgets.hovered.bg_fill = Color32::from_rgb(203, 213, 225);
-                visuals.widgets.active.bg_fill = Color32::from_rgb(191, 219, 254);
-                ctx.set_visuals(visuals);
-            }
+        if self.is_dark() {
+            let mut visuals = Visuals::dark();
+            visuals.window_fill = self.bg_canvas();
+            visuals.panel_fill = self.surface_subtle();
+            visuals.faint_bg_color = self.surface_container_high();
+            visuals.extreme_bg_color = self.plot_bg();
+            visuals.override_text_color = Some(self.text_primary());
+            visuals.widgets.noninteractive.bg_fill = self.card_bg();
+            visuals.widgets.inactive.bg_fill = self.surface_container_high();
+            visuals.widgets.hovered.bg_fill = self.active_pill();
+            visuals.widgets.active.bg_fill = self.accent_primary();
+            ctx.set_visuals(visuals);
+        } else {
+            let mut visuals = Visuals::light();
+            visuals.window_fill = self.bg_canvas();
+            visuals.panel_fill = self.surface_subtle();
+            visuals.faint_bg_color = self.surface_subtle();
+            visuals.extreme_bg_color = self.plot_bg();
+            visuals.override_text_color = Some(self.text_primary());
+            visuals.widgets.noninteractive.bg_fill = self.surface_subtle();
+            visuals.widgets.inactive.bg_fill = self.surface_container_high();
+            visuals.widgets.hovered.bg_fill = self.active_pill();
+            visuals.widgets.active.bg_fill = self.accent_primary();
+            ctx.set_visuals(visuals);
         }
 
         for theme in [egui::Theme::Dark, egui::Theme::Light] {
@@ -51,11 +63,26 @@ impl AppTheme {
         }
     }
 
+    pub fn apply_to_context(&self, ctx: &egui::Context) {
+        self.apply(ctx);
+    }
+
     /// Superficie estándar de tarjetas y contenedores elevados (M3 Surface Container)
     pub fn card_bg(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(24, 30, 40),
-            AppTheme::Light => Color32::from_rgb(255, 255, 255),
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(24, 30, 40),
+            ThemeId::CyberCyan => Color32::from_rgb(18, 27, 36),
+            ThemeId::CrtPhosphor => Color32::from_rgb(16, 28, 18),
+            ThemeId::SolarizedDark => Color32::from_rgb(10, 64, 78),
+            ThemeId::NordDark => Color32::from_rgb(59, 66, 82),
+            ThemeId::AmberRadar => Color32::from_rgb(32, 24, 14),
+            // Claros
+            ThemeId::SignalsCrisp => Color32::from_rgb(255, 255, 255),
+            ThemeId::SolarizedLight => Color32::from_rgb(255, 251, 240),
+            ThemeId::NordLight => Color32::from_rgb(248, 250, 252),
+            ThemeId::PaperLab => Color32::from_rgb(255, 255, 255),
+            ThemeId::EmeraldClean => Color32::from_rgb(255, 255, 255),
         }
     }
 
@@ -65,9 +92,20 @@ impl AppTheme {
 
     /// Superficie baja para rails, headers y barras de herramientas (M3 Surface Container Low)
     pub fn surface_subtle(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(17, 21, 28),
-            AppTheme::Light => Color32::from_rgb(241, 245, 249),
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(17, 21, 28),
+            ThemeId::CyberCyan => Color32::from_rgb(13, 19, 26),
+            ThemeId::CrtPhosphor => Color32::from_rgb(10, 18, 12),
+            ThemeId::SolarizedDark => Color32::from_rgb(7, 54, 66),
+            ThemeId::NordDark => Color32::from_rgb(46, 52, 64),
+            ThemeId::AmberRadar => Color32::from_rgb(22, 17, 10),
+            // Claros
+            ThemeId::SignalsCrisp => Color32::from_rgb(241, 245, 249),
+            ThemeId::SolarizedLight => Color32::from_rgb(238, 232, 213),
+            ThemeId::NordLight => Color32::from_rgb(229, 233, 240),
+            ThemeId::PaperLab => Color32::from_rgb(230, 235, 242),
+            ThemeId::EmeraldClean => Color32::from_rgb(220, 248, 227),
         }
     }
 
@@ -77,25 +115,58 @@ impl AppTheme {
 
     /// Superficie alta para inputs de búsqueda, chips y estados hover (M3 Surface Container High)
     pub fn surface_container_high(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(34, 42, 56),
-            AppTheme::Light => Color32::from_rgb(226, 232, 240),
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(34, 42, 56),
+            ThemeId::CyberCyan => Color32::from_rgb(28, 40, 54),
+            ThemeId::CrtPhosphor => Color32::from_rgb(24, 42, 28),
+            ThemeId::SolarizedDark => Color32::from_rgb(18, 78, 94),
+            ThemeId::NordDark => Color32::from_rgb(67, 76, 94),
+            ThemeId::AmberRadar => Color32::from_rgb(48, 36, 20),
+            // Claros
+            ThemeId::SignalsCrisp => Color32::from_rgb(226, 232, 240),
+            ThemeId::SolarizedLight => Color32::from_rgb(224, 217, 197),
+            ThemeId::NordLight => Color32::from_rgb(216, 222, 233),
+            ThemeId::PaperLab => Color32::from_rgb(215, 222, 232),
+            ThemeId::EmeraldClean => Color32::from_rgb(187, 240, 202),
         }
     }
 
     /// Fondo base de canvas / viewport (M3 Background)
     pub fn bg_canvas(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(12, 15, 20),
-            AppTheme::Light => Color32::from_rgb(248, 250, 252),
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(12, 15, 20),
+            ThemeId::CyberCyan => Color32::from_rgb(8, 12, 16),
+            ThemeId::CrtPhosphor => Color32::from_rgb(6, 12, 8),
+            ThemeId::SolarizedDark => Color32::from_rgb(0, 43, 54),
+            ThemeId::NordDark => Color32::from_rgb(36, 41, 51),
+            ThemeId::AmberRadar => Color32::from_rgb(14, 11, 7),
+            // Claros
+            ThemeId::SignalsCrisp => Color32::from_rgb(248, 250, 252),
+            ThemeId::SolarizedLight => Color32::from_rgb(253, 246, 227),
+            ThemeId::NordLight => Color32::from_rgb(236, 239, 244),
+            ThemeId::PaperLab => Color32::from_rgb(241, 245, 249),
+            ThemeId::EmeraldClean => Color32::from_rgb(240, 253, 244),
         }
     }
 
-    /// Borde sutil de 1px (M3 Outline Variant)
+    /// Borde sutil y nítido para tarjetas y divisores
     pub fn card_border(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(44, 54, 70),
-            AppTheme::Light => Color32::from_rgb(220, 228, 238),
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(44, 54, 70),
+            ThemeId::CyberCyan => Color32::from_rgb(36, 60, 80),
+            ThemeId::CrtPhosphor => Color32::from_rgb(34, 68, 40),
+            ThemeId::SolarizedDark => Color32::from_rgb(30, 95, 110),
+            ThemeId::NordDark => Color32::from_rgb(76, 86, 106),
+            ThemeId::AmberRadar => Color32::from_rgb(70, 52, 28),
+            // Claros (Contraste reforzado Slate-300 / nítido)
+            ThemeId::SignalsCrisp => Color32::from_rgb(203, 213, 225),
+            ThemeId::SolarizedLight => Color32::from_rgb(203, 195, 172),
+            ThemeId::NordLight => Color32::from_rgb(195, 203, 216),
+            ThemeId::PaperLab => Color32::from_rgb(148, 163, 184),
+            ThemeId::EmeraldClean => Color32::from_rgb(167, 225, 185),
         }
     }
 
@@ -103,68 +174,226 @@ impl AppTheme {
         self.card_border()
     }
 
-    /// Píldora de selección activa (M3 Secondary Container / Pill Indicator)
+    /// Píldora de selección activa
     pub fn active_pill(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(32, 56, 88),
-            AppTheme::Light => Color32::from_rgb(219, 234, 254),
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(32, 56, 88),
+            ThemeId::CyberCyan => Color32::from_rgb(18, 64, 84),
+            ThemeId::CrtPhosphor => Color32::from_rgb(18, 60, 32),
+            ThemeId::SolarizedDark => Color32::from_rgb(15, 75, 95),
+            ThemeId::NordDark => Color32::from_rgb(67, 95, 120),
+            ThemeId::AmberRadar => Color32::from_rgb(65, 45, 15),
+            // Claros
+            ThemeId::SignalsCrisp => Color32::from_rgb(219, 234, 254),
+            ThemeId::SolarizedLight => Color32::from_rgb(220, 235, 248),
+            ThemeId::NordLight => Color32::from_rgb(216, 228, 242),
+            ThemeId::PaperLab => Color32::from_rgb(203, 213, 225),
+            ThemeId::EmeraldClean => Color32::from_rgb(209, 250, 229),
         }
     }
 
-    pub fn accent_blue(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(88, 166, 255),
-            AppTheme::Light => Color32::from_rgb(37, 99, 235),
+    /// Color de acento primario
+    pub fn accent_primary(&self) -> Color32 {
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(88, 166, 255),
+            ThemeId::CyberCyan => Color32::from_rgb(34, 211, 238),
+            ThemeId::CrtPhosphor => Color32::from_rgb(52, 211, 153),
+            ThemeId::SolarizedDark => Color32::from_rgb(38, 139, 210),
+            ThemeId::NordDark => Color32::from_rgb(136, 192, 208),
+            ThemeId::AmberRadar => Color32::from_rgb(251, 191, 36),
+            // Claros
+            ThemeId::SignalsCrisp => Color32::from_rgb(37, 99, 235),
+            ThemeId::SolarizedLight => Color32::from_rgb(38, 139, 210),
+            ThemeId::NordLight => Color32::from_rgb(94, 129, 172),
+            ThemeId::PaperLab => Color32::from_rgb(15, 23, 42),
+            ThemeId::EmeraldClean => Color32::from_rgb(5, 150, 105),
         }
+    }
+
+    /// Alias transparente para retrocompatibilidad con las llamadas existentes
+    pub fn accent_blue(&self) -> Color32 {
+        self.accent_primary()
     }
 
     pub fn active_indicator(&self) -> Color32 {
-        self.accent_blue()
+        self.accent_primary()
     }
 
     pub fn info_card_bg(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(20, 26, 36),
-            AppTheme::Light => Color32::from_rgb(240, 246, 254),
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(20, 26, 36),
+            ThemeId::CyberCyan => Color32::from_rgb(14, 22, 30),
+            ThemeId::CrtPhosphor => Color32::from_rgb(12, 24, 15),
+            ThemeId::SolarizedDark => Color32::from_rgb(8, 50, 60),
+            ThemeId::NordDark => Color32::from_rgb(50, 56, 70),
+            ThemeId::AmberRadar => Color32::from_rgb(28, 20, 10),
+            // Claros
+            ThemeId::SignalsCrisp => Color32::from_rgb(240, 246, 254),
+            ThemeId::SolarizedLight => Color32::from_rgb(250, 245, 230),
+            ThemeId::NordLight => Color32::from_rgb(240, 244, 248),
+            ThemeId::PaperLab => Color32::from_rgb(248, 250, 252),
+            ThemeId::EmeraldClean => Color32::from_rgb(240, 253, 244),
         }
     }
 
     pub fn info_card_border(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(38, 58, 88),
-            AppTheme::Light => Color32::from_rgb(190, 215, 245),
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(38, 58, 88),
+            ThemeId::CyberCyan => Color32::from_rgb(30, 70, 95),
+            ThemeId::CrtPhosphor => Color32::from_rgb(25, 75, 35),
+            ThemeId::SolarizedDark => Color32::from_rgb(25, 85, 100),
+            ThemeId::NordDark => Color32::from_rgb(70, 85, 110),
+            ThemeId::AmberRadar => Color32::from_rgb(75, 55, 20),
+            // Claros
+            ThemeId::SignalsCrisp => Color32::from_rgb(180, 210, 245),
+            ThemeId::SolarizedLight => Color32::from_rgb(215, 205, 180),
+            ThemeId::NordLight => Color32::from_rgb(190, 205, 220),
+            ThemeId::PaperLab => Color32::from_rgb(160, 175, 195),
+            ThemeId::EmeraldClean => Color32::from_rgb(150, 220, 175),
         }
     }
 
     pub fn text_primary(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(240, 245, 255),
-            AppTheme::Light => Color32::from_rgb(15, 23, 42),
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(240, 245, 255),
+            ThemeId::CyberCyan => Color32::from_rgb(236, 254, 255),
+            ThemeId::CrtPhosphor => Color32::from_rgb(220, 252, 231),
+            ThemeId::SolarizedDark => Color32::from_rgb(253, 246, 227),
+            ThemeId::NordDark => Color32::from_rgb(236, 239, 244),
+            ThemeId::AmberRadar => Color32::from_rgb(254, 243, 199),
+            // Claros (Contraste alto y nítido)
+            ThemeId::SignalsCrisp => Color32::from_rgb(15, 23, 42),
+            ThemeId::SolarizedLight => Color32::from_rgb(7, 54, 66),
+            ThemeId::NordLight => Color32::from_rgb(46, 52, 64),
+            ThemeId::PaperLab => Color32::from_rgb(15, 23, 42),
+            ThemeId::EmeraldClean => Color32::from_rgb(6, 78, 59),
         }
     }
 
     pub fn text_secondary(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(150, 165, 185),
-            AppTheme::Light => Color32::from_rgb(100, 116, 139),
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(150, 165, 185),
+            ThemeId::CyberCyan => Color32::from_rgb(140, 185, 200),
+            ThemeId::CrtPhosphor => Color32::from_rgb(134, 185, 145),
+            ThemeId::SolarizedDark => Color32::from_rgb(147, 161, 161),
+            ThemeId::NordDark => Color32::from_rgb(165, 175, 195),
+            ThemeId::AmberRadar => Color32::from_rgb(217, 180, 130),
+            // Claros (Contraste Slate-600 ~ 7:1)
+            ThemeId::SignalsCrisp => Color32::from_rgb(71, 85, 105),
+            ThemeId::SolarizedLight => Color32::from_rgb(88, 110, 117),
+            ThemeId::NordLight => Color32::from_rgb(76, 86, 106),
+            ThemeId::PaperLab => Color32::from_rgb(51, 65, 85),
+            ThemeId::EmeraldClean => Color32::from_rgb(22, 101, 52),
         }
     }
 
-    pub fn apply_to_context(&self, ctx: &egui::Context) {
-        self.apply(ctx);
-    }
-
     pub fn accent_green(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(52, 211, 153),
-            AppTheme::Light => Color32::from_rgb(16, 185, 129),
+        if self.is_dark() {
+            Color32::from_rgb(52, 211, 153)
+        } else {
+            Color32::from_rgb(16, 185, 129)
         }
     }
 
     pub fn accent_red(&self) -> Color32 {
-        match self {
-            AppTheme::Dark => Color32::from_rgb(248, 113, 113),
-            AppTheme::Light => Color32::from_rgb(239, 68, 68),
+        if self.is_dark() {
+            Color32::from_rgb(248, 113, 113)
+        } else {
+            Color32::from_rgb(239, 68, 68)
         }
+    }
+
+    // =========================================================================
+    // PROPIEDADES DE INSTRUMENTOS DE LABORATORIO (OSCILOSCOPIO, VSA, FFT)
+    // =========================================================================
+
+    /// Fondo del lienzo del osciloscopio o analizador de espectro
+    pub fn plot_bg(&self) -> Color32 {
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(10, 14, 20),
+            ThemeId::CyberCyan => Color32::from_rgb(6, 10, 14),
+            ThemeId::CrtPhosphor => Color32::from_rgb(4, 9, 5),
+            ThemeId::SolarizedDark => Color32::from_rgb(0, 32, 40),
+            ThemeId::NordDark => Color32::from_rgb(26, 30, 38),
+            ThemeId::AmberRadar => Color32::from_rgb(10, 8, 5),
+            // Claros (Lienzo blanco o pergamino de alto contraste)
+            ThemeId::SignalsCrisp => Color32::from_rgb(255, 255, 255),
+            ThemeId::SolarizedLight => Color32::from_rgb(255, 251, 240),
+            ThemeId::NordLight => Color32::from_rgb(255, 255, 255),
+            ThemeId::PaperLab => Color32::from_rgb(255, 255, 255),
+            ThemeId::EmeraldClean => Color32::from_rgb(255, 255, 255),
+        }
+    }
+
+    /// Color de las líneas de cuadrícula del instrumento
+    pub fn plot_grid(&self) -> Color32 {
+        if self.is_dark() {
+            Color32::from_rgba_premultiplied(255, 255, 255, 30)
+        } else {
+            Color32::from_rgba_premultiplied(100, 116, 139, 55)
+        }
+    }
+
+    /// Color del borde del lienzo del instrumento
+    pub fn plot_border(&self) -> Color32 {
+        self.card_border()
+    }
+
+    /// Color del Canal I (En fase)
+    pub fn trace_i(&self) -> Color32 {
+        match self.id {
+            // Oscuros (Colores fluorescentes sobre negro)
+            ThemeId::SignalsSlate => Color32::from_rgb(88, 166, 255),
+            ThemeId::CyberCyan => Color32::from_rgb(34, 211, 238),
+            ThemeId::CrtPhosphor => Color32::from_rgb(52, 211, 153),
+            ThemeId::SolarizedDark => Color32::from_rgb(42, 161, 152),
+            ThemeId::NordDark => Color32::from_rgb(129, 161, 193),
+            ThemeId::AmberRadar => Color32::from_rgb(251, 191, 36),
+            // Claros (Colores profundos y saturados sobre blanco)
+            ThemeId::SignalsCrisp => Color32::from_rgb(29, 78, 216),    // Azul Cobalto intenso
+            ThemeId::SolarizedLight => Color32::from_rgb(7, 122, 114),  // Cian Oscuro profundo
+            ThemeId::NordLight => Color32::from_rgb(76, 86, 106),       // Azul Pizarra nórdico
+            ThemeId::PaperLab => Color32::from_rgb(2, 132, 199),        // Azul Tinta
+            ThemeId::EmeraldClean => Color32::from_rgb(4, 120, 87),     // Verde Bosque
+        }
+    }
+
+    /// Color del Canal Q (Cuadratura)
+    pub fn trace_q(&self) -> Color32 {
+        match self.id {
+            // Oscuros
+            ThemeId::SignalsSlate => Color32::from_rgb(245, 140, 30),
+            ThemeId::CyberCyan => Color32::from_rgb(244, 63, 94),
+            ThemeId::CrtPhosphor => Color32::from_rgb(250, 204, 21),
+            ThemeId::SolarizedDark => Color32::from_rgb(203, 75, 22),
+            ThemeId::NordDark => Color32::from_rgb(208, 135, 112),
+            ThemeId::AmberRadar => Color32::from_rgb(249, 115, 22),
+            // Claros (Saturación y contraste ergonómico en fondo claro)
+            ThemeId::SignalsCrisp => Color32::from_rgb(194, 65, 12),    // Naranja Óxido profundo
+            ThemeId::SolarizedLight => Color32::from_rgb(203, 75, 22),  // Bermellón
+            ThemeId::NordLight => Color32::from_rgb(191, 97, 106),      // Rojo Ártico
+            ThemeId::PaperLab => Color32::from_rgb(220, 38, 38),        // Carmín nítido
+            ThemeId::EmeraldClean => Color32::from_rgb(180, 83, 9),     // Ámbar Dorado
+        }
+    }
+
+    /// Retorna 6 muestras de color para la tira de previsualización (Color Swatch Strip):
+    /// [Fondo, Superficie, Borde, Acento, Traza I, Traza Q]
+    pub fn swatch_colors(&self) -> [Color32; 6] {
+        [
+            self.bg_canvas(),
+            self.card_bg(),
+            self.card_border(),
+            self.accent_primary(),
+            self.trace_i(),
+            self.trace_q(),
+        ]
     }
 }

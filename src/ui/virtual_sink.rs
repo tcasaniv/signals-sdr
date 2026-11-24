@@ -1288,7 +1288,7 @@ impl VirtualSinkModal {
 
             // Marco del contenido ocupando el ancho completo del panel flexible derecho
             Frame::new()
-                .fill(if *theme == AppTheme::Dark { Color32::from_rgb(14, 18, 25) } else { Color32::from_rgb(248, 250, 252) })
+                .fill(if theme.is_dark() { Color32::from_rgb(14, 18, 25) } else { Color32::from_rgb(248, 250, 252) })
                 .stroke(Stroke::new(1.0, theme.card_border()))
                 .corner_radius(10.0)
                 .inner_margin(12.0)
@@ -1342,7 +1342,7 @@ impl VirtualSinkModal {
 
                     // Panel lateral derecho vertical de menús y submenús (ajustado para no desbordar)
                     Frame::new()
-                        .fill(if *theme == AppTheme::Dark { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
+                        .fill(if theme.is_dark() { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
                         .stroke(Stroke::new(1.0, theme.card_border()))
                         .corner_radius(8.0)
                         .inner_margin(egui::Margin::symmetric(margin_h as i8, 8))
@@ -1361,7 +1361,7 @@ impl VirtualSinkModal {
             // con botón Atrás / Cerrar, sin romper el diseño ni colocarse debajo del gráfico.
             if show_side_panel {
                 Frame::new()
-                    .fill(if *theme == AppTheme::Dark { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
+                    .fill(if theme.is_dark() { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
                     .stroke(Stroke::new(1.0, theme.accent_blue()))
                     .corner_radius(8.0)
                     .inner_margin(egui::Margin::symmetric(12, 10))
@@ -1448,7 +1448,7 @@ impl VirtualSinkModal {
             };
             let avail_size = Vec2::new(avail_w, plot_h);
             Frame::new()
-                .fill(if *theme == AppTheme::Dark { Color32::from_rgb(8, 12, 18) } else { Color32::from_rgb(255, 255, 255) })
+                .fill(if theme.is_dark() { Color32::from_rgb(8, 12, 18) } else { Color32::from_rgb(255, 255, 255) })
                 .stroke(Stroke::new(1.0, theme.card_border()))
                 .corner_radius(8.0)
                 .inner_margin(8.0)
@@ -1602,7 +1602,7 @@ impl VirtualSinkModal {
         ];
 
         Frame::new()
-            .fill(if *theme == AppTheme::Dark { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+            .fill(if theme.is_dark() { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
             .stroke(Stroke::new(1.0, theme.card_border()))
             .corner_radius(6.0)
             .inner_margin(egui::Margin::symmetric(8, 6))
@@ -1677,7 +1677,7 @@ impl VirtualSinkModal {
         let total_window_secs = n as f32 / eff_rate;
 
         Frame::new()
-            .fill(if *theme == AppTheme::Dark { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+            .fill(if theme.is_dark() { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
             .stroke(Stroke::new(1.0, theme.card_border()))
             .corner_radius(6.0)
             .inner_margin(egui::Margin::symmetric(8, 4))
@@ -2717,7 +2717,7 @@ impl VirtualSinkModal {
                 ];
 
                 Frame::new()
-                    .fill(if *theme == AppTheme::Dark { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+                    .fill(if theme.is_dark() { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
                     .stroke(Stroke::new(1.0, theme.card_border()))
                     .corner_radius(6.0)
                     .inner_margin(egui::Margin::symmetric(8, 6))
@@ -2947,7 +2947,7 @@ impl VirtualSinkModal {
                 let total_window_secs = n as f32 / eff_rate;
 
                 Frame::new()
-                    .fill(if *theme == AppTheme::Dark { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+                    .fill(if theme.is_dark() { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
                     .stroke(Stroke::new(1.0, theme.card_border()))
                     .corner_radius(6.0)
                     .inner_margin(egui::Margin::symmetric(8, 4))
@@ -3750,7 +3750,7 @@ impl VirtualSinkModal {
         let painter = ui.painter_at(rect);
 
         // Fondo oscuro de cuadrícula
-        painter.rect_filled(rect, 4.0, if *theme == AppTheme::Dark { Color32::from_rgb(6, 10, 16) } else { Color32::from_rgb(245, 247, 250) });
+        painter.rect_filled(rect, 4.0, theme.plot_bg());
 
         let margin_l = 48.0;
         let margin_b = 25.0;
@@ -3777,7 +3777,7 @@ impl VirtualSinkModal {
         }
 
         // Eje y cuadrícula
-        let is_dark = *theme == AppTheme::Dark;
+        let is_dark = theme.is_dark();
         let grid_col = if is_dark {
             Color32::from_rgb(32, 44, 60)
         } else {
@@ -4041,7 +4041,7 @@ impl VirtualSinkModal {
         let painter = ui.painter_at(rect);
 
         // Fondo oscuro de laboratorio
-        painter.rect_filled(rect, 4.0, if *theme == AppTheme::Dark { Color32::from_rgb(6, 10, 16) } else { Color32::from_rgb(245, 247, 250) });
+        painter.rect_filled(rect, 4.0, theme.plot_bg());
 
         let rows = self.waterfall_history.len();
         if rows == 0 {
@@ -4146,7 +4146,7 @@ impl VirtualSinkModal {
         // Borde nítido del lienzo de la cascada
         painter.rect_stroke(plot_rect, 2.0, Stroke::new(1.0, theme.card_border()), egui::StrokeKind::Inside);
 
-        let axis_text_col = if *theme == AppTheme::Dark { Color32::from_rgb(160, 175, 195) } else { Color32::from_rgb(70, 85, 105) };
+        let axis_text_col = if theme.is_dark() { Color32::from_rgb(160, 175, 195) } else { Color32::from_rgb(70, 85, 105) };
 
         // 1. Eje de Tiempo y Retícula Horizontal (Marcadores de tiempo dinámicos que se mueven con la señal)
         let t_newest = self.waterfall_timestamps.front().copied().unwrap_or(0.0);
@@ -4318,7 +4318,7 @@ impl VirtualSinkModal {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect);
 
-        painter.rect_filled(rect, 4.0, if *theme == AppTheme::Dark { Color32::from_rgb(6, 10, 16) } else { Color32::from_rgb(245, 247, 250) });
+        painter.rect_filled(rect, 4.0, theme.plot_bg());
 
         let margin_l = 40.0;
         let margin_b = 25.0;
@@ -4327,7 +4327,7 @@ impl VirtualSinkModal {
             Pos2::new(rect.max.x - 10.0, rect.max.y - margin_b),
         );
 
-        let is_dark = *theme == AppTheme::Dark;
+        let is_dark = theme.is_dark();
         let grid_col = if is_dark {
             Color32::from_rgb(32, 44, 60)
         } else {
@@ -4525,7 +4525,7 @@ impl VirtualSinkModal {
         // Leyenda
         let legend_pos = Pos2::new(plot_rect.max.x - 170.0, plot_rect.min.y + 12.0);
         let legend_rect = Rect::from_min_size(legend_pos, Vec2::new(160.0, 48.0));
-        let (leg_bg, leg_stroke, leg_text) = if *theme == AppTheme::Dark {
+        let (leg_bg, leg_stroke, leg_text) = if theme.is_dark() {
             (Color32::from_black_alpha(190), Stroke::new(1.0, Color32::from_white_alpha(30)), Color32::WHITE)
         } else {
             (Color32::from_rgb(243, 246, 250), Stroke::new(1.0, theme.card_border()), Color32::from_rgb(30, 41, 59))
@@ -4554,7 +4554,7 @@ impl VirtualSinkModal {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect);
 
-        painter.rect_filled(rect, 4.0, if *theme == AppTheme::Dark { Color32::from_rgb(6, 10, 16) } else { Color32::from_rgb(245, 247, 250) });
+        painter.rect_filled(rect, 4.0, theme.plot_bg());
 
         let plot_side = (rect.width().min(rect.height()) - 40.0).max(100.0);
         let plot_rect = Rect::from_center_size(rect.center(), Vec2::splat(plot_side));
@@ -4562,7 +4562,7 @@ impl VirtualSinkModal {
         let center = plot_rect.center();
         let scale = plot_side * 0.40 * self.constellation_zoom;
 
-        let is_dark = *theme == AppTheme::Dark;
+        let is_dark = theme.is_dark();
         let grid_col = if is_dark {
             Color32::from_rgb(32, 46, 66)
         } else {
@@ -4672,7 +4672,7 @@ impl VirtualSinkModal {
             }
         };
         let badge_rect = Rect::from_min_size(Pos2::new(plot_rect.min.x + 8.0, plot_rect.min.y + 8.0), Vec2::new(badge_w, 20.0));
-        let (badge_bg, badge_stroke, badge_text_col) = if *theme == AppTheme::Dark {
+        let (badge_bg, badge_stroke, badge_text_col) = if theme.is_dark() {
             (Color32::from_black_alpha(190), Stroke::new(1.0, theme.accent_blue().gamma_multiply(0.4)), theme.accent_blue())
         } else {
             (Color32::from_rgb(238, 242, 248), Stroke::new(1.0, theme.accent_blue().gamma_multiply(0.5)), theme.accent_blue())
@@ -4833,7 +4833,7 @@ impl VirtualSinkModal {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect);
 
-        let is_dark = *theme == AppTheme::Dark;
+        let is_dark = theme.is_dark();
         let bg_col = if is_dark { Color32::from_rgb(6, 10, 16) } else { Color32::from_rgb(245, 247, 250) };
         painter.rect_filled(rect, 4.0, bg_col);
 
@@ -5387,7 +5387,7 @@ impl VirtualSinkModal {
         theme: &AppTheme,
     ) -> image::RgbaImage {
         let is_dark = match self.png_config.theme_mode {
-            PngThemeMode::Auto => *theme == AppTheme::Dark,
+            PngThemeMode::Auto => theme.is_dark(),
             PngThemeMode::ForceLight => false,
             PngThemeMode::ForceDark => true,
         };
@@ -5611,7 +5611,7 @@ impl VirtualSinkModal {
         theme: &AppTheme,
     ) -> image::RgbaImage {
         let is_dark = match self.png_config.theme_mode {
-            PngThemeMode::Auto => *theme == AppTheme::Dark,
+            PngThemeMode::Auto => theme.is_dark(),
             PngThemeMode::ForceLight => false,
             PngThemeMode::ForceDark => true,
         };
@@ -5722,7 +5722,7 @@ impl VirtualSinkModal {
         theme: &AppTheme,
     ) -> image::RgbaImage {
         let is_dark = match self.png_config.theme_mode {
-            PngThemeMode::Auto => *theme == AppTheme::Dark,
+            PngThemeMode::Auto => theme.is_dark(),
             PngThemeMode::ForceLight => false,
             PngThemeMode::ForceDark => true,
         };
@@ -5958,7 +5958,7 @@ impl VirtualSinkModal {
         theme: &AppTheme,
     ) -> image::RgbaImage {
         let is_dark = match self.png_config.theme_mode {
-            PngThemeMode::Auto => *theme == AppTheme::Dark,
+            PngThemeMode::Auto => theme.is_dark(),
             PngThemeMode::ForceLight => false,
             PngThemeMode::ForceDark => true,
         };
@@ -6135,7 +6135,7 @@ impl VirtualSinkModal {
         theme: &AppTheme,
     ) -> image::RgbaImage {
         let is_dark = match self.png_config.theme_mode {
-            PngThemeMode::Auto => *theme == AppTheme::Dark,
+            PngThemeMode::Auto => theme.is_dark(),
             PngThemeMode::ForceLight => false,
             PngThemeMode::ForceDark => true,
         };

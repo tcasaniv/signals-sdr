@@ -958,24 +958,7 @@ pub fn fft_radix2(buffer: &mut [Complex32]) {
 
 /// Mapeo de intensidad normalizada [0.0, 1.0] a mapa de calor RF de alta definición estilo SDR#
 pub fn rf_waterfall_colormap(t: f32) -> [u8; 4] {
-    let t = t.clamp(0.0, 1.0);
-    let (r, g, b) = if t < 0.20 {
-        let f = t / 0.20;
-        (lerp(12.0, 0.0, f), lerp(16.0, 120.0, f), lerp(48.0, 210.0, f))
-    } else if t < 0.45 {
-        let f = (t - 0.20) / 0.25;
-        (lerp(0.0, 20.0, f), lerp(120.0, 190.0, f), lerp(210.0, 80.0, f))
-    } else if t < 0.70 {
-        let f = (t - 0.45) / 0.25;
-        (lerp(20.0, 245.0, f), lerp(190.0, 210.0, f), lerp(80.0, 20.0, f))
-    } else if t < 0.90 {
-        let f = (t - 0.70) / 0.20;
-        (lerp(245.0, 240.0, f), lerp(210.0, 50.0, f), lerp(20.0, 20.0, f))
-    } else {
-        let f = (t - 0.90) / 0.10;
-        (lerp(240.0, 255.0, f), lerp(50.0, 255.0, f), lerp(20.0, 240.0, f))
-    };
-    [r as u8, g as u8, b as u8, 255]
+    crate::config::WaterfallPalette::Turbo.color(t)
 }
 
 #[inline]

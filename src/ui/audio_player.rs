@@ -340,7 +340,7 @@ impl AudioPlayerWidget {
                             egui::Sense::click_and_drag(),
                         );
 
-                        let bg_fill = if *theme == AppTheme::Dark {
+                        let bg_fill = if theme.is_dark() {
                             Color32::from_rgb(32, 40, 52)
                         } else {
                             Color32::from_rgb(220, 228, 238)

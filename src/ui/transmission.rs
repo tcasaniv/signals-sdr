@@ -1460,7 +1460,7 @@ fn render_gnuradio_panel(
                             ("DETENIDO", Color32::from_rgb(156, 163, 175))
                         };
                         let badge_frame = Frame::new()
-                            .fill(if *theme == AppTheme::Dark { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
+                            .fill(if theme.is_dark() { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
                             .stroke(Stroke::new(1.0, badge_col))
                             .corner_radius(4.0)
                             .inner_margin(egui::Margin::symmetric(6, 2));
@@ -1605,7 +1605,7 @@ fn render_gnuradio_panel(
                 // Diagnóstico y métricas en vivo
                 if stats.is_running {
                     ui.add_space(10.0);
-                    let metrics_bg = if *theme == AppTheme::Dark { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
+                    let metrics_bg = if theme.is_dark() { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
                     Frame::new()
                         .fill(metrics_bg)
                         .stroke(Stroke::new(1.0, theme.card_border()))
@@ -1661,7 +1661,7 @@ fn render_rtl_tcp_panel(
                             ("OFFLINE", Color32::from_rgb(156, 163, 175))
                         };
                         let badge_frame = Frame::new()
-                            .fill(if *theme == AppTheme::Dark { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
+                            .fill(if theme.is_dark() { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
                             .stroke(Stroke::new(1.0, badge_col))
                             .corner_radius(4.0)
                             .inner_margin(egui::Margin::symmetric(6, 2));
@@ -1877,7 +1877,7 @@ fn render_rtl_tcp_panel(
 
                 if stats.is_running {
                     ui.add_space(10.0);
-                    let metrics_bg = if *theme == AppTheme::Dark { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
+                    let metrics_bg = if theme.is_dark() { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
                     Frame::new()
                         .fill(metrics_bg)
                         .stroke(Stroke::new(1.0, theme.card_border()))
@@ -1966,7 +1966,7 @@ fn render_virtual_sink_panel(
                             ("LISTO", Color32::from_rgb(56, 189, 248))
                         };
                         let badge_frame = Frame::new()
-                            .fill(if *theme == AppTheme::Dark { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
+                            .fill(if theme.is_dark() { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
                             .stroke(Stroke::new(1.0, badge_col))
                             .corner_radius(4.0)
                             .inner_margin(egui::Margin::symmetric(6, 2));
@@ -2044,7 +2044,7 @@ fn render_virtual_sink_panel(
                 ui.add_space(10.0);
 
                 // Cuadro resumen de parámetros activos
-                let summary_bg = if *theme == AppTheme::Dark { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
+                let summary_bg = if theme.is_dark() { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
                 Frame::new()
                     .fill(summary_bg)
                     .stroke(Stroke::new(1.0, theme.card_border()))
