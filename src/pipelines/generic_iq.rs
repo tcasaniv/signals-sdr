@@ -833,6 +833,7 @@ impl GenericIqPipeline {
         });
     }
 
+    #[allow(dead_code)]
     fn load_selected_file(&mut self) {
         if self.cached_file_bytes.is_some() {
             self.decode_cached_bytes();

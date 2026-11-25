@@ -261,7 +261,7 @@ impl Default for AppConfig {
 
 impl AppConfig {
     pub fn current_theme(&self) -> AppTheme {
-        AppTheme::new(self.active_theme)
+        AppTheme::with_palette(self.active_theme, self.waterfall_palette)
     }
 
     /// Obtiene y crea (si no existe) la subcarpeta organizada correspondiente a un pipeline

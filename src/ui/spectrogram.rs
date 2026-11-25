@@ -16,6 +16,7 @@ pub struct SpectrogramState {
     pub cached_pan_x: f32,
     pub cached_zoom_y: f32,
     pub cached_pan_y: f32,
+    pub cached_palette: Option<crate::config::WaterfallPalette>,
     pub zoom_x: f32,  // 1.0 a 50_000.0x
     pub pan_x: f32,   // 0.0 a 1.0
     pub zoom_y: f32,  // 1.0 a 50.0x
@@ -30,6 +31,7 @@ impl SpectrogramState {
         self.raw_image = None;
         self.cached_samples_len = 0;
         self.cached_sample_rate = 0;
+        self.cached_palette = None;
     }
 }
 
@@ -44,6 +46,7 @@ impl Default for SpectrogramState {
             cached_pan_x: 0.0,
             cached_zoom_y: 1.0,
             cached_pan_y: 0.0,
+            cached_palette: None,
             zoom_x: 1.0,
             pan_x: 0.0,
             zoom_y: 1.0,
@@ -90,6 +93,7 @@ pub fn generate_spectrogram_image(
     pan_x: f32,
     zoom_y: f32,
     pan_y: f32,
+    palette: crate::config::WaterfallPalette,
 ) -> (ColorImage, image::RgbaImage) {
     let w = TIME_COLUMNS;
     let h = FFT_SIZE;
@@ -159,7 +163,7 @@ pub fn generate_spectrogram_image(
         for x in 0..w {
             let val_db = db_matrix[x][fft_y];
             let norm = ((val_db - min_db) / range).clamp(0.0, 1.0);
-            let color = rf_waterfall_colormap(norm);
+            let color = palette.color(norm);
 
             let idx = (y * w + x) * 4;
             pixels[idx] = color[0];
@@ -433,8 +437,9 @@ pub fn render_spectrogram_widget(
         return;
     }
 
-    // Actualizar textura si las muestras cambiaron o los controles de zoom/pan se modificaron
+    // Actualizar textura si las muestras cambiaron, la paleta se modificó o los controles de zoom/pan cambiaron
     let needs_update = state.texture.is_none()
+        || state.cached_palette != Some(theme.waterfall_palette)
         || state.cached_samples_len != samples.len()
         || state.cached_sample_rate != sample_rate
         || (state.cached_zoom_x - state.zoom_x).abs() > 0.001
@@ -450,6 +455,7 @@ pub fn render_spectrogram_widget(
             state.pan_x,
             state.zoom_y,
             state.pan_y,
+            theme.waterfall_palette,
         );
         state.texture = Some(ui.ctx().load_texture(
             format!("spectrogram_{}", pipeline_name),
@@ -463,6 +469,7 @@ pub fn render_spectrogram_widget(
         state.cached_pan_x = state.pan_x;
         state.cached_zoom_y = state.zoom_y;
         state.cached_pan_y = state.pan_y;
+        state.cached_palette = Some(theme.waterfall_palette);
     }
 
     Frame::new()
@@ -879,8 +886,7 @@ pub fn render_spectrogram_widget(
                     let y1 = bar_rect.top() + f1 * spectro_h;
 
                     let norm_val = 1.0 - (f0 + f1) * 0.5;
-                    let color = rf_waterfall_colormap(norm_val);
-                    let c32 = Color32::from_rgb(color[0], color[1], color[2]);
+                    let c32 = theme.waterfall_color(norm_val);
 
                     p.rect_filled(
                         Rect::from_min_max(Pos2::new(bar_x, y0), Pos2::new(bar_x + bar_w, y1)),
@@ -1225,7 +1231,7 @@ mod tests {
             samples.push((phase.cos(), phase.sin()));
         }
 
-        let (color_img, raw_img) = generate_spectrogram_image(&samples, sample_rate, 1.0, 0.0, 1.0, 0.0);
+        let (color_img, raw_img) = generate_spectrogram_image(&samples, sample_rate, 1.0, 0.0, 1.0, 0.0, crate::config::WaterfallPalette::Turbo);
 
         assert_eq!(color_img.width(), TIME_COLUMNS);
         assert_eq!(color_img.height(), FFT_SIZE);

@@ -1,21 +1,49 @@
-use crate::config::ThemeId;
+pub use crate::config::{ThemeId, WaterfallPalette};
 use egui::{Color32, Visuals};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppTheme {
     pub id: ThemeId,
+    pub waterfall_palette: WaterfallPalette,
 }
 
 impl AppTheme {
     #[allow(non_upper_case_globals)]
-    pub const Dark: Self = Self { id: ThemeId::SignalsSlate };
+    pub const Dark: Self = Self {
+        id: ThemeId::SignalsSlate,
+        waterfall_palette: WaterfallPalette::Turbo,
+    };
     #[allow(non_upper_case_globals)]
-    pub const Light: Self = Self { id: ThemeId::SignalsCrisp };
-    pub const DARK: Self = Self { id: ThemeId::SignalsSlate };
-    pub const LIGHT: Self = Self { id: ThemeId::SignalsCrisp };
+    pub const Light: Self = Self {
+        id: ThemeId::SignalsCrisp,
+        waterfall_palette: WaterfallPalette::Turbo,
+    };
+    pub const DARK: Self = Self::Dark;
+    pub const LIGHT: Self = Self::Light;
 
     pub const fn new(id: ThemeId) -> Self {
-        Self { id }
+        Self {
+            id,
+            waterfall_palette: WaterfallPalette::Turbo,
+        }
+    }
+
+    pub const fn with_palette(id: ThemeId, palette: WaterfallPalette) -> Self {
+        Self {
+            id,
+            waterfall_palette: palette,
+        }
+    }
+
+    #[inline]
+    pub fn waterfall_color(&self, t: f32) -> Color32 {
+        let [r, g, b, _] = self.waterfall_palette.color(t);
+        Color32::from_rgb(r, g, b)
+    }
+
+    #[inline]
+    pub fn waterfall_rgba(&self, t: f32) -> [u8; 4] {
+        self.waterfall_palette.color(t)
     }
 
     pub const fn is_dark(&self) -> bool {

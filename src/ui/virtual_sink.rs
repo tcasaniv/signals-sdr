@@ -1288,7 +1288,7 @@ impl VirtualSinkModal {
 
             // Marco del contenido ocupando el ancho completo del panel flexible derecho
             Frame::new()
-                .fill(if theme.is_dark() { Color32::from_rgb(14, 18, 25) } else { Color32::from_rgb(248, 250, 252) })
+                .fill(theme.card_bg())
                 .stroke(Stroke::new(1.0, theme.card_border()))
                 .corner_radius(10.0)
                 .inner_margin(12.0)
@@ -1342,7 +1342,7 @@ impl VirtualSinkModal {
 
                     // Panel lateral derecho vertical de menús y submenús (ajustado para no desbordar)
                     Frame::new()
-                        .fill(if theme.is_dark() { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
+                        .fill(theme.surface_subtle())
                         .stroke(Stroke::new(1.0, theme.card_border()))
                         .corner_radius(8.0)
                         .inner_margin(egui::Margin::symmetric(margin_h as i8, 8))
@@ -1361,7 +1361,7 @@ impl VirtualSinkModal {
             // con botón Atrás / Cerrar, sin romper el diseño ni colocarse debajo del gráfico.
             if show_side_panel {
                 Frame::new()
-                    .fill(if theme.is_dark() { Color32::from_rgb(11, 15, 22) } else { Color32::from_rgb(243, 246, 250) })
+                    .fill(theme.surface_subtle())
                     .stroke(Stroke::new(1.0, theme.accent_blue()))
                     .corner_radius(8.0)
                     .inner_margin(egui::Margin::symmetric(12, 10))
@@ -1448,7 +1448,7 @@ impl VirtualSinkModal {
             };
             let avail_size = Vec2::new(avail_w, plot_h);
             Frame::new()
-                .fill(if theme.is_dark() { Color32::from_rgb(8, 12, 18) } else { Color32::from_rgb(255, 255, 255) })
+                .fill(theme.plot_bg())
                 .stroke(Stroke::new(1.0, theme.card_border()))
                 .corner_radius(8.0)
                 .inner_margin(8.0)
@@ -1602,7 +1602,7 @@ impl VirtualSinkModal {
         ];
 
         Frame::new()
-            .fill(if theme.is_dark() { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+            .fill(theme.surface_subtle())
             .stroke(Stroke::new(1.0, theme.card_border()))
             .corner_radius(6.0)
             .inner_margin(egui::Margin::symmetric(8, 6))
@@ -1677,7 +1677,7 @@ impl VirtualSinkModal {
         let total_window_secs = n as f32 / eff_rate;
 
         Frame::new()
-            .fill(if theme.is_dark() { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+            .fill(theme.surface_subtle())
             .stroke(Stroke::new(1.0, theme.card_border()))
             .corner_radius(6.0)
             .inner_margin(egui::Margin::symmetric(8, 4))
@@ -2120,9 +2120,9 @@ impl VirtualSinkModal {
                 }
                 SidePanelMenu::TimeBaseChannels => {
                     ui.label(RichText::new("Canales en Pantalla:").size(11.5).strong().color(theme.accent_blue()));
-                    ui.checkbox(&mut self.show_i, RichText::new("Canal I(t) En Fase").size(11.5).color(Color32::from_rgb(59, 130, 246)));
-                    ui.checkbox(&mut self.show_q, RichText::new("Canal Q(t) Cuadratura").size(11.5).color(Color32::from_rgb(16, 185, 129)));
-                    ui.checkbox(&mut self.show_envelope, RichText::new("Envolvente |IQ|").size(11.5).color(Color32::from_rgb(245, 158, 11)));
+                    ui.checkbox(&mut self.show_i, RichText::new("Canal I(t) En Fase").size(11.5).color(theme.trace_i()));
+                    ui.checkbox(&mut self.show_q, RichText::new("Canal Q(t) Cuadratura").size(11.5).color(theme.trace_q()));
+                    ui.checkbox(&mut self.show_envelope, RichText::new("Envolvente |IQ|").size(11.5).color(theme.accent_primary()));
                     ui.checkbox(&mut self.show_scope_grid, RichText::new("Cuadrícula / Grilla").size(11.5));
 
                     ui.add_space(8.0);
@@ -2717,7 +2717,7 @@ impl VirtualSinkModal {
                 ];
 
                 Frame::new()
-                    .fill(if theme.is_dark() { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+                    .fill(theme.surface_subtle())
                     .stroke(Stroke::new(1.0, theme.card_border()))
                     .corner_radius(6.0)
                     .inner_margin(egui::Margin::symmetric(8, 6))
@@ -2808,9 +2808,9 @@ impl VirtualSinkModal {
                     self.auto_set_scope(samples, sample_rate);
                 }
 
-                ui.checkbox(&mut self.show_i, RichText::new("I(t) Fase").size(11.0).color(Color32::from_rgb(59, 130, 246)));
-                ui.checkbox(&mut self.show_q, RichText::new("Q(t) Cuad.").size(11.0).color(Color32::from_rgb(16, 185, 129)));
-                ui.checkbox(&mut self.show_envelope, RichText::new("|IQ| Env.").size(11.0).color(Color32::from_rgb(245, 158, 11)));
+                ui.checkbox(&mut self.show_i, RichText::new("I(t) Fase").size(11.0).color(theme.trace_i()));
+                ui.checkbox(&mut self.show_q, RichText::new("Q(t) Cuad.").size(11.0).color(theme.trace_q()));
+                ui.checkbox(&mut self.show_envelope, RichText::new("|IQ| Env.").size(11.0).color(theme.accent_primary()));
 
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(3.0, 0.0);
@@ -2947,7 +2947,7 @@ impl VirtualSinkModal {
                 let total_window_secs = n as f32 / eff_rate;
 
                 Frame::new()
-                    .fill(if theme.is_dark() { Color32::from_rgb(12, 16, 24) } else { Color32::from_rgb(241, 245, 249) })
+                    .fill(theme.surface_subtle())
                     .stroke(Stroke::new(1.0, theme.card_border()))
                     .corner_radius(6.0)
                     .inner_margin(egui::Margin::symmetric(8, 4))
@@ -3777,17 +3777,8 @@ impl VirtualSinkModal {
         }
 
         // Eje y cuadrícula
-        let is_dark = theme.is_dark();
-        let grid_col = if is_dark {
-            Color32::from_rgb(32, 44, 60)
-        } else {
-            Color32::from_rgb(205, 218, 230)
-        };
-        let text_col = if is_dark {
-            Color32::from_rgb(160, 175, 195)
-        } else {
-            Color32::from_rgb(70, 85, 105)
-        };
+        let grid_col = theme.plot_grid();
+        let text_col = theme.text_secondary();
 
         // Líneas de cuadrícula horizontal dinámicas
         let db_step = if (self.db_max - self.db_min) > 80.0 { 20.0 } else { 10.0 };
@@ -3873,10 +3864,10 @@ impl VirtualSinkModal {
                 }
             }
 
-            // 4. Trazado Espectro Activo (Cian brillante)
+            // 4. Trazado Espectro Activo
             let live_pts = map_trace(&db_vals);
             for w in live_pts.windows(2) {
-                painter.line_segment([w[0], w[1]], Stroke::new(1.5, Color32::from_rgb(56, 189, 248)));
+                painter.line_segment([w[0], w[1]], Stroke::new(1.5, theme.accent_primary()));
             }
         }
 
@@ -4137,7 +4128,7 @@ impl VirtualSinkModal {
                 };
 
                 let norm = ((db - self.db_min) / (self.db_max - self.db_min).max(1.0)).clamp(0.0, 1.0);
-                let col = waterfall_colormap(norm);
+                let col = theme.waterfall_color(norm);
 
                 painter.rect_filled(Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1)), 0.0, col);
             }
@@ -4327,17 +4318,8 @@ impl VirtualSinkModal {
             Pos2::new(rect.max.x - 10.0, rect.max.y - margin_b),
         );
 
-        let is_dark = theme.is_dark();
-        let grid_col = if is_dark {
-            Color32::from_rgb(32, 44, 60)
-        } else {
-            Color32::from_rgb(205, 218, 230)
-        };
-        let text_col = if is_dark {
-            Color32::from_rgb(160, 175, 195)
-        } else {
-            Color32::from_rgb(70, 85, 105)
-        };
+        let grid_col = theme.plot_grid();
+        let text_col = theme.text_secondary();
 
         // Cuadrícula vertical de amplitud (-1.0 a +1.0)
         let amp_ticks = [-1.0, -0.5, 0.0, 0.5, 1.0];
@@ -4438,22 +4420,22 @@ impl VirtualSinkModal {
             pts_env.push(Pos2::new(x, plot_rect.max.y - ty_env * plot_rect.height()));
         }
 
-        // Trazar I (Azul)
+        // Trazar I (Traza I del tema)
         if self.show_i {
             for w in pts_i.windows(2) {
-                painter.line_segment([w[0], w[1]], Stroke::new(1.5, Color32::from_rgb(59, 130, 246)));
+                painter.line_segment([w[0], w[1]], Stroke::new(1.5, theme.trace_i()));
             }
         }
-        // Trazar Q (Verde)
+        // Trazar Q (Traza Q del tema)
         if self.show_q {
             for w in pts_q.windows(2) {
-                painter.line_segment([w[0], w[1]], Stroke::new(1.5, Color32::from_rgb(16, 185, 129)));
+                painter.line_segment([w[0], w[1]], Stroke::new(1.5, theme.trace_q()));
             }
         }
-        // Trazar Envolvente (Naranja / Oro)
+        // Trazar Envolvente (Acento primario del tema)
         if self.show_envelope {
             for w in pts_env.windows(2) {
-                painter.line_segment([w[0], w[1]], Stroke::new(1.2, Color32::from_rgb(245, 158, 11).gamma_multiply(0.8)));
+                painter.line_segment([w[0], w[1]], Stroke::new(1.2, theme.accent_primary().gamma_multiply(0.85)));
             }
         }
 
@@ -4532,11 +4514,11 @@ impl VirtualSinkModal {
         };
         painter.rect_filled(legend_rect, 4.0, leg_bg);
         painter.rect_stroke(legend_rect, 4.0, leg_stroke, egui::StrokeKind::Inside);
-        painter.circle_filled(legend_pos + Vec2::new(12.0, 12.0), 4.0, Color32::from_rgb(59, 130, 246));
+        painter.circle_filled(legend_pos + Vec2::new(12.0, 12.0), 4.0, theme.trace_i());
         painter.text(legend_pos + Vec2::new(22.0, 12.0), egui::Align2::LEFT_CENTER, "En fase: I(t)", egui::FontId::proportional(11.0), leg_text);
-        painter.circle_filled(legend_pos + Vec2::new(12.0, 24.0), 4.0, Color32::from_rgb(16, 185, 129));
+        painter.circle_filled(legend_pos + Vec2::new(12.0, 24.0), 4.0, theme.trace_q());
         painter.text(legend_pos + Vec2::new(22.0, 24.0), egui::Align2::LEFT_CENTER, "Cuadratura: Q(t)", egui::FontId::proportional(11.0), leg_text);
-        painter.circle_filled(legend_pos + Vec2::new(12.0, 36.0), 4.0, Color32::from_rgb(245, 158, 11));
+        painter.circle_filled(legend_pos + Vec2::new(12.0, 36.0), 4.0, theme.accent_primary());
         painter.text(legend_pos + Vec2::new(22.0, 36.0), egui::Align2::LEFT_CENTER, "Envolvente |IQ|", egui::FontId::proportional(11.0), leg_text);
     }
 
@@ -4562,17 +4544,8 @@ impl VirtualSinkModal {
         let center = plot_rect.center();
         let scale = plot_side * 0.40 * self.constellation_zoom;
 
-        let is_dark = theme.is_dark();
-        let grid_col = if is_dark {
-            Color32::from_rgb(32, 46, 66)
-        } else {
-            Color32::from_rgb(195, 210, 225)
-        };
-        let tick_text_col = if is_dark {
-            Color32::from_rgb(160, 175, 195)
-        } else {
-            Color32::from_rgb(70, 85, 105)
-        };
+        let grid_col = theme.plot_grid();
+        let tick_text_col = theme.text_secondary();
 
         let norm_mult = match self.constellation_norm_mode {
             ConstellationNormMode::UnitEnergy => 1.0f32,
@@ -4731,11 +4704,17 @@ impl VirtualSinkModal {
             };
             let display_scale = effective_scale * vsa_norm_gain;
 
+            let dot_base = theme.trace_i();
             for (i, &(i_rot, q_rot)) in vsa_symbols.iter().enumerate() {
                 let pt = Pos2::new(center.x + i_rot * display_scale, center.y - q_rot * display_scale);
                 let age_factor = i as f32 / n_symbols.max(1) as f32;
                 let alpha = (120.0 + age_factor * 135.0) as u8;
-                let dot_col = Color32::from_rgba_premultiplied(56, 189, 248, alpha);
+                let dot_col = Color32::from_rgba_premultiplied(
+                    (dot_base.r() as f32 * (alpha as f32 / 255.0)) as u8,
+                    (dot_base.g() as f32 * (alpha as f32 / 255.0)) as u8,
+                    (dot_base.b() as f32 * (alpha as f32 / 255.0)) as u8,
+                    alpha,
+                );
                 painter.circle_filled(pt, 2.5, dot_col);
             }
         } else {
@@ -4744,6 +4723,7 @@ impl VirtualSinkModal {
             let (cos_rot, sin_rot) = (rot_rad.cos(), rot_rad.sin());
             let n = self.constellation_points.min(total_samples);
             let start = self.sample_cursor;
+            let dot_base = theme.trace_i();
             for i in 0..n {
                 let idx = (start + i) % total_samples;
                 let (raw_i, raw_q) = samples[idx];
@@ -4755,7 +4735,12 @@ impl VirtualSinkModal {
 
                 let age_factor = i as f32 / n as f32;
                 let alpha = (50.0 + age_factor * 180.0) as u8;
-                let dot_col = Color32::from_rgba_premultiplied(56, 189, 248, alpha);
+                let dot_col = Color32::from_rgba_premultiplied(
+                    (dot_base.r() as f32 * (alpha as f32 / 255.0)) as u8,
+                    (dot_base.g() as f32 * (alpha as f32 / 255.0)) as u8,
+                    (dot_base.b() as f32 * (alpha as f32 / 255.0)) as u8,
+                    alpha,
+                );
 
                 painter.circle_filled(pt, 1.8, dot_col);
             }
@@ -4834,7 +4819,7 @@ impl VirtualSinkModal {
         let painter = ui.painter_at(rect);
 
         let is_dark = theme.is_dark();
-        let bg_col = if is_dark { Color32::from_rgb(6, 10, 16) } else { Color32::from_rgb(245, 247, 250) };
+        let bg_col = theme.plot_bg();
         painter.rect_filled(rect, 4.0, bg_col);
 
         let margin = 35.0;
@@ -4845,11 +4830,7 @@ impl VirtualSinkModal {
         let center_y = plot_rect.center().y;
         let y_span = plot_rect.height() * 0.45;
 
-        let grid_col = if is_dark {
-            Color32::from_rgba_premultiplied(40, 55, 80, 80)
-        } else {
-            Color32::from_rgba_premultiplied(210, 220, 230, 120)
-        };
+        let grid_col = theme.plot_grid();
         let axis_col = if is_dark {
             Color32::from_rgba_premultiplied(70, 95, 130, 180)
         } else {
@@ -4878,7 +4859,7 @@ impl VirtualSinkModal {
                 egui::Align2::CENTER_CENTER,
                 format!("{} Ts", s),
                 egui::FontId::monospace(10.0),
-                if is_dark { Color32::from_rgb(120, 145, 180) } else { Color32::from_rgb(100, 116, 139) },
+                theme.text_secondary(),
             );
         }
 
@@ -4912,7 +4893,7 @@ impl VirtualSinkModal {
                     egui::Align2::RIGHT_CENTER,
                     format!("{:+.1}", v),
                     egui::FontId::monospace(10.0),
-                    if is_dark { Color32::from_rgb(120, 145, 180) } else { Color32::from_rgb(100, 116, 139) },
+                    theme.text_secondary(),
                 );
             }
         }
@@ -4990,14 +4971,14 @@ impl VirtualSinkModal {
 
         match self.eye_channel_mode {
             EyeChannelMode::InPhaseI => {
-                render_channel(&painter, false, Color32::from_rgb(56, 189, 248), 0);
+                render_channel(&painter, false, theme.trace_i(), 0);
             }
             EyeChannelMode::QuadratureQ => {
-                render_channel(&painter, true, Color32::from_rgb(52, 211, 153), oqpsk_delay);
+                render_channel(&painter, true, theme.trace_q(), oqpsk_delay);
             }
             EyeChannelMode::BothIQ => {
-                render_channel(&painter, false, Color32::from_rgb(56, 189, 248), 0);
-                render_channel(&painter, true, Color32::from_rgb(52, 211, 153), oqpsk_delay);
+                render_channel(&painter, false, theme.trace_i(), 0);
+                render_channel(&painter, true, theme.trace_q(), oqpsk_delay);
             }
         }
 
@@ -6050,7 +6031,7 @@ impl VirtualSinkModal {
                         };
 
                         let norm = ((db - self.db_min) / (self.db_max - self.db_min).max(1.0)).clamp(0.0, 1.0);
-                        let col = waterfall_colormap(norm);
+                        let col = theme.waterfall_color(norm);
                         draw_rect_filled(&mut img, x0, y0, (x1 - x0).max(1), (y1 - y0).max(1), [col.r(), col.g(), col.b(), 255]);
                     }
                 }
@@ -6107,7 +6088,7 @@ impl VirtualSinkModal {
         draw_rect_outline(&mut img, bar_x, margin_t, bar_w, plot_h, border_col);
         for y in 0..plot_h {
             let norm = 1.0 - (y as f32 / plot_h as f32);
-            let col = waterfall_colormap(norm);
+            let col = theme.waterfall_color(norm);
             draw_line_horizontal(&mut img, bar_x + 1, bar_x + bar_w - 1, margin_t + y, [col.r(), col.g(), col.b(), 255]);
         }
         draw_text_on_image(&mut img, bar_x - 10, margin_t - 14, "POTENCIA", title_col, 1);
@@ -6667,6 +6648,7 @@ pub fn find_best_eye_phase(samples: &[(f32, f32)], start: usize, sps: usize, oqp
     best_phase
 }
 
+#[allow(dead_code)]
 /// Mapa de color para cascada espectral tipo SDR (Azul -> Cian -> Verde -> Amarillo -> Rojo -> Blanco)
 fn waterfall_colormap(t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
