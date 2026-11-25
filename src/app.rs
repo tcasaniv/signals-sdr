@@ -403,7 +403,7 @@ impl SignalsSdrApp {
                             prev_q = Some(cur_q);
                         }
 
-                        // Leyenda de trazas superpuesta en esquina
+                        // Leyenda de trazas sin superposición (una a la izquierda y otra a la derecha)
                         p.text(
                             egui::Pos2::new(rect.left() + 8.0, rect.top() + 6.0),
                             egui::Align2::LEFT_TOP,
@@ -412,8 +412,8 @@ impl SignalsSdrApp {
                             i_col,
                         );
                         p.text(
-                            egui::Pos2::new(rect.left() + 115.0, rect.top() + 6.0),
-                            egui::Align2::LEFT_TOP,
+                            egui::Pos2::new(rect.right() - 8.0, rect.top() + 6.0),
+                            egui::Align2::RIGHT_TOP,
                             "Canal Q (Cuadratura)",
                             egui::FontId::proportional(10.5),
                             q_col,
@@ -427,7 +427,7 @@ impl SignalsSdrApp {
                                 RichText::new("▶ Iniciar Transmisión SDR")
                                     .size(11.5)
                                     .strong()
-                                    .color(Color32::WHITE),
+                                    .color(theme.on_accent_primary()),
                             )
                             .fill(theme.accent_primary())
                             .corner_radius(6.0);
@@ -798,14 +798,14 @@ impl SignalsSdrApp {
 
             let is_available = crate::sdr::is_soapy_available();
             let status_bg = if is_available {
-                if *theme == AppTheme::Dark { Color32::from_rgb(10, 32, 18) } else { Color32::from_rgb(235, 250, 240) }
+                if theme.is_dark() { Color32::from_rgb(10, 32, 18) } else { Color32::from_rgb(235, 250, 240) }
             } else {
-                if *theme == AppTheme::Dark { Color32::from_rgb(32, 24, 10) } else { Color32::from_rgb(254, 249, 235) }
+                theme.status_warning_bg()
             };
             let status_stroke = if is_available {
-                Color32::from_rgb(34, 197, 94)
+                theme.status_success()
             } else {
-                Color32::from_rgb(234, 179, 8)
+                theme.status_warning()
             };
 
             Frame::new()
@@ -1051,14 +1051,14 @@ impl SignalsSdrApp {
                         if let Some((ref msg, is_ok)) = self.desktop_nav.soapy_test_status {
                             ui.add_space(10.0);
                             let color = if is_ok {
-                                Color32::from_rgb(34, 197, 94)
+                                theme.status_success()
                             } else {
-                                Color32::from_rgb(239, 68, 68)
+                                theme.accent_red()
                             };
                             let box_bg = if is_ok {
-                                if *theme == AppTheme::Dark { Color32::from_rgb(10, 30, 20) } else { Color32::from_rgb(235, 250, 240) }
+                                if theme.is_dark() { Color32::from_rgb(10, 30, 20) } else { Color32::from_rgb(235, 250, 240) }
                             } else {
-                                if *theme == AppTheme::Dark { Color32::from_rgb(35, 15, 15) } else { Color32::from_rgb(254, 242, 242) }
+                                if theme.is_dark() { Color32::from_rgb(35, 15, 15) } else { Color32::from_rgb(254, 242, 242) }
                             };
                             Frame::new()
                                 .fill(box_bg)
@@ -1120,12 +1120,12 @@ impl SignalsSdrApp {
 
                         if self.desktop_nav.license_copied_feedback {
                             ui.add_space(4.0);
-                            ui.label(RichText::new("¡Texto completo de la licencia GPLv3 copiado al portapapeles!").size(12.0).color(Color32::from_rgb(34, 197, 94)));
+                            ui.label(RichText::new("¡Texto completo de la licencia GPLv3 copiado al portapapeles!").size(12.0).color(theme.status_success()));
                         }
 
                         ui.add_space(10.0);
 
-                        let bg_box = if *theme == AppTheme::Dark { Color32::from_rgb(15, 18, 24) } else { Color32::from_rgb(243, 244, 246) };
+                        let bg_box = if theme.is_dark() { theme.surface_subtle() } else { Color32::from_rgb(243, 244, 246) };
                         Frame::new()
                             .fill(bg_box)
                             .stroke(Stroke::new(1.0_f32, theme.card_border()))

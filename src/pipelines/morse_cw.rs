@@ -157,7 +157,7 @@ impl MorseCwPipeline {
 
                     ui.add_space(6.0);
                     ui.label(RichText::new("Traducción a Código ITU (. -):").strong().size(12.0));
-                    ui.label(RichText::new(&self.morse_preview).monospace().size(13.0).color(theme.accent_green()));
+                    ui.label(RichText::new(&self.morse_preview).monospace().size(13.0).color(theme.trace_i()));
 
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {

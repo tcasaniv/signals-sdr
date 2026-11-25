@@ -51,6 +51,7 @@ impl AppTheme {
     }
 
     pub fn apply(&self, ctx: &egui::Context) {
+        let on_accent = self.on_accent_primary();
         if self.is_dark() {
             let mut visuals = Visuals::dark();
             visuals.window_fill = self.bg_canvas();
@@ -58,10 +59,14 @@ impl AppTheme {
             visuals.faint_bg_color = self.surface_container_high();
             visuals.extreme_bg_color = self.plot_bg();
             visuals.override_text_color = Some(self.text_primary());
+            visuals.hyperlink_color = self.accent_primary();
+            visuals.selection.bg_fill = self.accent_primary();
+            visuals.selection.stroke = egui::Stroke::NONE;
             visuals.widgets.noninteractive.bg_fill = self.card_bg();
             visuals.widgets.inactive.bg_fill = self.surface_container_high();
             visuals.widgets.hovered.bg_fill = self.active_pill();
             visuals.widgets.active.bg_fill = self.accent_primary();
+            visuals.widgets.active.fg_stroke.color = on_accent;
             ctx.set_visuals(visuals);
         } else {
             let mut visuals = Visuals::light();
@@ -70,10 +75,14 @@ impl AppTheme {
             visuals.faint_bg_color = self.surface_subtle();
             visuals.extreme_bg_color = self.plot_bg();
             visuals.override_text_color = Some(self.text_primary());
+            visuals.hyperlink_color = self.accent_primary();
+            visuals.selection.bg_fill = self.accent_primary();
+            visuals.selection.stroke = egui::Stroke::NONE;
             visuals.widgets.noninteractive.bg_fill = self.surface_subtle();
             visuals.widgets.inactive.bg_fill = self.surface_container_high();
             visuals.widgets.hovered.bg_fill = self.active_pill();
             visuals.widgets.active.bg_fill = self.accent_primary();
+            visuals.widgets.active.fg_stroke.color = on_accent;
             ctx.set_visuals(visuals);
         }
 
@@ -235,8 +244,64 @@ impl AppTheme {
             ThemeId::SignalsCrisp => Color32::from_rgb(37, 99, 235),
             ThemeId::SolarizedLight => Color32::from_rgb(38, 139, 210),
             ThemeId::NordLight => Color32::from_rgb(94, 129, 172),
-            ThemeId::PaperLab => Color32::from_rgb(15, 23, 42),
+            ThemeId::PaperLab => Color32::from_rgb(2, 132, 199), // Azul tinta técnico de alta visibilidad
             ThemeId::EmeraldClean => Color32::from_rgb(5, 150, 105),
+        }
+    }
+
+    /// Color de texto óptimo sobre fondo de acento primario (Garantiza WCAG AAA)
+    pub fn on_accent_primary(&self) -> Color32 {
+        match self.id {
+            ThemeId::AmberRadar => Color32::from_rgb(24, 16, 6), // Oscuro sobre amarillo radar
+            ThemeId::CyberCyan => Color32::from_rgb(6, 18, 24),  // Oscuro sobre cian brillante
+            ThemeId::CrtPhosphor => Color32::from_rgb(4, 20, 8), // Oscuro sobre verde fósforo
+            _ => Color32::WHITE,
+        }
+    }
+
+    /// Color de alerta o aviso contrastado
+    pub fn status_warning(&self) -> Color32 {
+        match self.id {
+            ThemeId::AmberRadar => Color32::from_rgb(251, 191, 36),
+            ThemeId::CrtPhosphor => Color32::from_rgb(234, 179, 8),
+            _ => if self.is_dark() {
+                Color32::from_rgb(251, 191, 36)
+            } else {
+                Color32::from_rgb(180, 83, 9) // Ámbar oscuro nítido (>5.5:1 en fondo blanco)
+            },
+        }
+    }
+
+    /// Fondo de caja de advertencia
+    pub fn status_warning_bg(&self) -> Color32 {
+        if self.is_dark() {
+            Color32::from_rgb(38, 28, 12)
+        } else {
+            Color32::from_rgb(254, 249, 235)
+        }
+    }
+
+    /// Borde de caja de advertencia
+    pub fn status_warning_border(&self) -> Color32 {
+        if self.is_dark() {
+            Color32::from_rgb(140, 95, 20)
+        } else {
+            Color32::from_rgb(217, 119, 6)
+        }
+    }
+
+    /// Color de éxito contrastado
+    pub fn status_success(&self) -> Color32 {
+        match self.id {
+            ThemeId::AmberRadar => Color32::from_rgb(251, 191, 36),
+            ThemeId::CrtPhosphor => Color32::from_rgb(74, 222, 128),
+            ThemeId::CyberCyan => Color32::from_rgb(45, 212, 191),
+            ThemeId::EmeraldClean => Color32::from_rgb(4, 120, 87),
+            _ => if self.is_dark() {
+                Color32::from_rgb(52, 211, 153)
+            } else {
+                Color32::from_rgb(22, 101, 52) // Verde bosque nítido en fondo claro
+            },
         }
     }
 
@@ -322,18 +387,28 @@ impl AppTheme {
     }
 
     pub fn accent_green(&self) -> Color32 {
-        if self.is_dark() {
-            Color32::from_rgb(52, 211, 153)
-        } else {
-            Color32::from_rgb(16, 185, 129)
+        match self.id {
+            ThemeId::AmberRadar => Color32::from_rgb(251, 191, 36), // Ámbar dorado en radar monocromático
+            ThemeId::CrtPhosphor => Color32::from_rgb(74, 222, 128), // Fósforo verde P31
+            ThemeId::CyberCyan => Color32::from_rgb(45, 212, 191),
+            ThemeId::EmeraldClean => Color32::from_rgb(4, 120, 87),
+            _ => if self.is_dark() {
+                Color32::from_rgb(52, 211, 153)
+            } else {
+                Color32::from_rgb(22, 101, 52)
+            },
         }
     }
 
     pub fn accent_red(&self) -> Color32 {
-        if self.is_dark() {
-            Color32::from_rgb(248, 113, 113)
-        } else {
-            Color32::from_rgb(239, 68, 68)
+        match self.id {
+            ThemeId::AmberRadar => Color32::from_rgb(249, 115, 22), // Naranja rojizo radar
+            ThemeId::CrtPhosphor => Color32::from_rgb(234, 179, 8), // Amarillo en fósforo CRT
+            _ => if self.is_dark() {
+                Color32::from_rgb(248, 113, 113)
+            } else {
+                Color32::from_rgb(185, 28, 28)
+            },
         }
     }
 

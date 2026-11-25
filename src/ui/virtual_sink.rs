@@ -1422,6 +1422,7 @@ impl VirtualSinkModal {
 
                     if ui.add(pill).clicked() {
                         self.active_tab = tab;
+                        self.active_side_menu = SidePanelMenu::Root;
                     }
                 }
             });
@@ -1547,7 +1548,7 @@ impl VirtualSinkModal {
                         .on_hover_text("Potencia media cuadrática representativa de la energía de la señal.");
 
                     // Factor de Cresta PAPR
-                    ui.label(RichText::new(format!("PAPR: {:.1} dB", papr_db)).size(11.0).color(Color32::from_rgb(234, 179, 8)))
+                    ui.label(RichText::new(format!("PAPR: {:.1} dB", papr_db)).size(11.0).color(theme.status_warning()))
                         .on_hover_text("Relación entre potencia pico y promedio (Peak-to-Average Power Ratio).");
 
                     // Marcador M1 si está activo en espectro
@@ -4468,14 +4469,14 @@ impl VirtualSinkModal {
             let y_lvl = plot_rect.max.y - t_lvl * plot_rect.height();
             painter.line_segment(
                 [Pos2::new(plot_rect.min.x, y_lvl), Pos2::new(plot_rect.max.x, y_lvl)],
-                Stroke::new(1.0, Color32::from_rgba_premultiplied(234, 179, 8, 180)),
+                Stroke::new(1.0, theme.status_warning().gamma_multiply(0.8)),
             );
             painter.text(
                 Pos2::new(plot_rect.min.x + 6.0, y_lvl - 8.0),
                 egui::Align2::LEFT_BOTTOM,
                 format!("Trig: {:+.2}", self.trigger_level),
                 egui::FontId::monospace(9.5),
-                Color32::from_rgb(234, 179, 8),
+                theme.status_warning(),
             );
         }
 
@@ -4494,7 +4495,7 @@ impl VirtualSinkModal {
         let badge_col = if trigger_found || !self.trigger_enabled {
             theme.accent_blue()
         } else {
-            Color32::from_rgb(234, 179, 8)
+            theme.status_warning()
         };
         painter.text(
             Pos2::new(plot_rect.min.x + 8.0, plot_rect.max.y - 14.0),
@@ -4614,7 +4615,7 @@ impl VirtualSinkModal {
         }
 
         let is_compact_plot = plot_rect.width() < 340.0;
-        let q_label = if is_compact_plot { "+Q" } else { "+Q (Cuadratura)" };
+        let q_label = if is_compact_plot { "+Q" } else { "+Q" };
         let i_label = if is_compact_plot { "+I" } else { "+I (Fase)" };
 
         painter.text(
@@ -4625,7 +4626,7 @@ impl VirtualSinkModal {
             theme.accent_blue(),
         );
         painter.text(
-            Pos2::new(center.x + 8.0, plot_rect.min.y + 12.0),
+            Pos2::new(center.x + 8.0, plot_rect.min.y + 24.0),
             egui::Align2::LEFT_TOP,
             q_label,
             egui::FontId::monospace(if is_compact_plot { 10.0 } else { 11.0 }),
@@ -4670,17 +4671,17 @@ impl VirtualSinkModal {
             let (vsa_symbols, freq_hz, locked) = self.process_vsa_symbols(samples, self.constellation_points, sample_rate);
             let n_symbols = vsa_symbols.len();
 
-            // Distintivo de enganche de Costas PLL al lado del badge de norma
+            // Distintivo de enganche de Costas PLL en esquina superior derecha (evita colisión con eje central y badge izquierdo)
             if self.costas_pll_enabled {
                 let pll_txt = if locked {
                     format!("PLL: BLOQ ({:+.1} Hz)", freq_hz)
                 } else {
                     "PLL: BUSCANDO...".to_string()
                 };
-                let pll_col = if locked { Color32::from_rgb(34, 197, 94) } else { Color32::from_rgb(234, 179, 8) };
+                let pll_col = if locked { theme.status_success() } else { theme.status_warning() };
                 painter.text(
-                    Pos2::new(badge_rect.max.x + 10.0, badge_rect.center().y),
-                    egui::Align2::LEFT_CENTER,
+                    Pos2::new(plot_rect.max.x - 8.0, plot_rect.min.y + 8.0),
+                    egui::Align2::RIGHT_TOP,
                     pll_txt,
                     egui::FontId::monospace(10.0),
                     pll_col,
@@ -4878,7 +4879,7 @@ impl VirtualSinkModal {
                 let tau_sample = (s * sps) as f32 + timing_phase;
                 let frac = tau_sample / total_window_samples as f32;
                 let px = plot_rect.min.x + frac * plot_rect.width();
-                let dec_col = Color32::from_rgba_premultiplied(234, 179, 8, 160);
+                let dec_col = theme.status_warning().gamma_multiply(0.85);
                 painter.line_segment([Pos2::new(px, plot_rect.min.y), Pos2::new(px, plot_rect.max.y)], Stroke::new(1.2, dec_col));
             }
         }
@@ -5013,9 +5014,9 @@ impl VirtualSinkModal {
 
         // Distintivo superior con mediciones en tiempo real
         let (badge_txt, badge_col) = if measured_height > 0.25 {
-            (format!("OJO ABIERTO | Altura: {:.2} V | Apertura: {:.0}% Ts", measured_height, measured_width), Color32::from_rgb(34, 197, 94))
+            (format!("OJO ABIERTO | Altura: {:.2} V | Apertura: {:.0}% Ts", measured_height, measured_width), theme.status_success())
         } else {
-            (format!("OJO CERRADO/RUIDOSO | Altura: {:.2} V", measured_height), Color32::from_rgb(234, 179, 8))
+            (format!("OJO CERRADO/RUIDOSO | Altura: {:.2} V", measured_height), theme.status_warning())
         };
         painter.text(
             Pos2::new(plot_rect.min.x + 8.0, plot_rect.min.y + 12.0),
@@ -5206,7 +5207,7 @@ impl VirtualSinkModal {
                         .on_hover_text("Nivel de amplitud máxima instantánea alcanzada en el buffer. Valores > 0 dBFS causan distorsión por recorte digital (clipping).");
                     ui.label(RichText::new(format!("Potencia RMS: {:.2} dBFS", rms_db)).size(12.0))
                         .on_hover_text("Potencia media cuadrática (Root Mean Square). Representa la energía real promedio transmitida.");
-                    ui.label(RichText::new(format!("PAPR / Cresta: {:.2} dB", papr_db)).size(12.0).color(Color32::from_rgb(234, 179, 8)))
+                    ui.label(RichText::new(format!("PAPR / Cresta: {:.2} dB", papr_db)).size(12.0).color(theme.status_warning()))
                         .on_hover_text("Relación entre potencia pico y potencia promedio (Peak-to-Average Power Ratio). Valores altos requieren amplificadores de potencia (PA) con mayor linealidad.");
                 });
             };
@@ -5222,9 +5223,9 @@ impl VirtualSinkModal {
                         } else {
                             format!("SNR Estimada: {:.1} dB", estimated_snr_db)
                         };
-                        ui.label(RichText::new(snr_txt).size(12.0).color(Color32::from_rgb(34, 197, 94)))
+                        ui.label(RichText::new(snr_txt).size(12.0).color(theme.status_success()))
                             .on_hover_text("Relación señal a ruido estimada. Valores > 25 dB aseguran decodificación sin errores (BER ~ 0).");
-                        ui.label(RichText::new(format!("EVM RMS: {:.2} %", evm_rms_pct)).size(12.0).color(if evm_rms_pct < 15.0 { Color32::from_rgb(34, 197, 94) } else { Color32::from_rgb(234, 179, 8) }))
+                        ui.label(RichText::new(format!("EVM RMS: {:.2} %", evm_rms_pct)).size(12.0).color(if evm_rms_pct < 15.0 { theme.status_success() } else { theme.status_warning() }))
                             .on_hover_text("Error Vector Magnitude RMS: dispersión geométrica de los símbolos. Estándares IEEE/3GPP exigen EVM < 12.5% para QPSK y < 5.6% para 64-QAM.");
                         ui.label(RichText::new(format!("MER: {:.1} dB", mer_db)).size(12.0))
                             .on_hover_text("Modulation Error Ratio: equivalente de SNR medido en el dominio de símbolos. Relaciona la potencia de la constelación con la potencia del vector de error.");
@@ -5237,7 +5238,7 @@ impl VirtualSinkModal {
                         } else {
                             format!("SNR Espectral: {:.1} dB", estimated_snr_db)
                         };
-                        ui.label(RichText::new(snr_txt).size(12.0).color(Color32::from_rgb(34, 197, 94)))
+                        ui.label(RichText::new(snr_txt).size(12.0).color(theme.status_success()))
                             .on_hover_text("Relación señal a ruido obtenida integrando la densidad de potencia sobre el piso de ruido térmico.");
                         ui.label(RichText::new(format!("Ancho Banda: {:.1} kHz", obw_khz)).size(12.0))
                             .on_hover_text("Occupied Bandwidth (OBW): ancho de banda que contiene el 99% de la potencia total de la emisión, de acuerdo a normas UIT-R.");

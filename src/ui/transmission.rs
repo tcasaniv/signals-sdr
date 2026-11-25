@@ -327,14 +327,14 @@ pub fn render_transmission_tab(
                         ui.add_space(6.0);
                         if needs_resample {
                             Frame::new()
-                                .fill(Color32::from_rgba_unmultiplied(234, 179, 8, 25))
-                                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(234, 179, 8)))
+                                .fill(theme.status_warning_bg())
+                                .stroke(Stroke::new(1.0_f32, theme.status_warning_border()))
                                 .corner_radius(6.0)
                                 .inner_margin(8.0)
                                 .show(ui, |ui| {
                                     ui.horizontal_wrapped(|ui| {
                                         let (warn_rect, _) = ui.allocate_exact_size(Vec2::new(14.0, 14.0), egui::Sense::hover());
-                                        icons::draw_warning_icon(ui, warn_rect, Color32::from_rgb(250, 204, 21));
+                                        icons::draw_warning_icon(ui, warn_rect, theme.status_warning());
                                         ui.add(
                                             egui::Label::new(
                                                 RichText::new(format!(
@@ -343,7 +343,7 @@ pub fn render_transmission_tab(
                                                     sample_rate / 1000
                                                 ))
                                                 .size(11.5)
-                                                .color(Color32::from_rgb(250, 204, 21)),
+                                                .color(theme.status_warning()),
                                             )
                                             .wrap(),
                                         );
@@ -357,7 +357,7 @@ pub fn render_transmission_tab(
                                 target_rate / 1000
                             );
                             let resample_btn = egui::Button::new(
-                                RichText::new(resample_btn_text).strong().size(13.0).color(Color32::WHITE),
+                                RichText::new(resample_btn_text).strong().size(13.0).color(theme.on_accent_primary()),
                             )
                             .fill(theme.accent_blue())
                             .corner_radius(6.0);
@@ -918,14 +918,14 @@ fn render_sdr_panel(
                 if (state.tx_config.hw_type == SdrHardwareType::HackRfSoapy || state.tx_config.hw_type == SdrHardwareType::HackRfSeify) && active_sample_rate < 1_000_000 {
                     ui.add_space(4.0);
                     Frame::new()
-                        .fill(Color32::from_rgba_unmultiplied(234, 179, 8, 30))
-                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(234, 179, 8)))
+                        .fill(theme.status_warning_bg())
+                        .stroke(Stroke::new(1.0_f32, theme.status_warning_border()))
                         .corner_radius(6.0)
                         .inner_margin(8.0)
                         .show(ui, |ui| {
                             ui.horizontal_wrapped(|ui| {
                                 let (warn_rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
-                                icons::draw_warning_icon(ui, warn_rect, Color32::from_rgb(250, 204, 21));
+                                icons::draw_warning_icon(ui, warn_rect, theme.status_warning());
                                 ui.add(
                                     egui::Label::new(
                                         RichText::new(format!(
@@ -933,7 +933,7 @@ fn render_sdr_panel(
                                             active_sample_rate
                                         ))
                                         .size(11.5)
-                                        .color(Color32::from_rgb(250, 204, 21)),
+                                        .color(theme.status_warning()),
                                     )
                                     .wrap(),
                                 );
@@ -1144,7 +1144,7 @@ fn render_sdr_panel(
                                 egui::Label::new(
                                     RichText::new("(Debes remuestrear la señal en el panel superior antes de transmitir)")
                                         .size(12.0)
-                                        .color(Color32::from_rgb(234, 179, 8)),
+                                        .color(theme.status_warning()),
                                 )
                                 .wrap(),
                             );
@@ -1410,7 +1410,7 @@ fn render_file_panel(
                     ui.label(
                         RichText::new("(Debes remuestrear la señal en el panel superior antes de guardar)")
                             .size(12.0)
-                            .color(Color32::from_rgb(234, 179, 8)),
+                            .color(theme.status_warning()),
                     );
                 } else if samples.is_empty() {
                     ui.label(RichText::new("(Primero genera la señal en el paso 2)").size(12.0).color(theme.text_secondary()));
@@ -1590,7 +1590,7 @@ fn render_gnuradio_panel(
                     ui.label(
                         RichText::new("(Debes remuestrear la señal en el panel superior antes de transmitir)")
                             .size(12.0)
-                            .color(Color32::from_rgb(234, 179, 8)),
+                            .color(theme.status_warning()),
                     );
                 } else if samples.is_empty() {
                     ui.add_space(4.0);
@@ -1863,7 +1863,7 @@ fn render_rtl_tcp_panel(
                     ui.label(
                         RichText::new("(Debes remuestrear la señal en el panel superior antes de iniciar el servidor)")
                             .size(12.0)
-                            .color(Color32::from_rgb(234, 179, 8)),
+                            .color(theme.status_warning()),
                     );
                 } else if samples.is_empty() {
                     ui.add_space(4.0);
@@ -2021,7 +2021,7 @@ fn render_virtual_sink_panel(
                     ui.label(
                         RichText::new("(Debes remuestrear la señal en el panel superior antes de abrir el instrumento)")
                             .size(12.0)
-                            .color(Color32::from_rgb(234, 179, 8)),
+                            .color(theme.status_warning()),
                     );
                 } else if samples.is_empty() {
                     ui.add_space(4.0);

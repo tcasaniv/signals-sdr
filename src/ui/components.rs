@@ -101,16 +101,14 @@ pub fn step_bar(
                     let (icon, label) = steps[idx];
                     let is_selected = *current_step == idx;
                     let text_color = if is_selected {
-                        Color32::WHITE
+                        theme.on_accent_primary()
                     } else {
                         theme.text_secondary()
                     };
                     let bg_color = if is_selected {
                         theme.accent_blue()
-                    } else if theme.is_dark() {
-                        Color32::from_rgb(26, 32, 42)
                     } else {
-                        Color32::from_rgb(238, 242, 248)
+                        theme.surface_subtle()
                     };
 
                     let btn = egui::Button::new(
@@ -148,17 +146,15 @@ pub fn step_bar(
 
                 let is_selected = *current_step == idx;
                 let text_color = if is_selected {
-                    Color32::WHITE
+                    theme.on_accent_primary()
                 } else {
                     theme.text_secondary()
                 };
 
                 let bg_color = if is_selected {
                     theme.accent_blue()
-                } else if theme.is_dark() {
-                    Color32::from_rgb(26, 32, 42)
                 } else {
-                    Color32::from_rgb(238, 242, 248)
+                    theme.surface_subtle()
                 };
 
                 let pill_btn = egui::Button::new(
@@ -450,11 +446,9 @@ pub fn image_input_card(
                     }
 
                     let drop_bg = if is_hovered {
-                        if theme.is_dark() { Color32::from_rgb(32, 40, 52) } else { Color32::from_rgb(235, 244, 255) }
-                    } else if theme.is_dark() {
-                        Color32::from_rgb(20, 25, 34)
+                        theme.active_pill()
                     } else {
-                        Color32::from_rgb(247, 250, 253)
+                        theme.surface_subtle()
                     };
 
                     let border_stroke = if is_hovered {

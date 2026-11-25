@@ -403,7 +403,7 @@ impl LrptPipeline {
                                 });
                             } else {
                                 let auto_btn = egui::Button::new(
-                                    RichText::new("Procesar Todo").strong().color(Color32::WHITE),
+                                    RichText::new("Procesar Todo").strong().color(theme.on_accent_primary()),
                                 )
                                 .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
                                 .corner_radius(8.0)
@@ -490,7 +490,7 @@ impl LrptPipeline {
                             });
                         } else {
                             let btn1 = egui::Button::new(
-                                RichText::new("1. Comprimir Canales en Bloques JPEG MCU").strong().color(Color32::WHITE),
+                                RichText::new("1. Comprimir Canales en Bloques JPEG MCU").strong().color(theme.on_accent_primary()),
                             )
                             .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
                             .corner_radius(8.0)
@@ -560,7 +560,7 @@ impl LrptPipeline {
                             });
                         } else {
                             let btn2 = egui::Button::new(
-                                RichText::new("2. Estructurar Tramas CCSDS (VCDU) y FEC").strong().color(Color32::WHITE),
+                                RichText::new("2. Estructurar Tramas CCSDS (VCDU) y FEC").strong().color(theme.on_accent_primary()),
                             )
                             .fill(if can_fase2 { theme.accent_blue() } else { theme.surface_subtle() })
                             .corner_radius(8.0)
@@ -652,7 +652,7 @@ impl LrptPipeline {
                             });
                         } else {
                             let btn3 = egui::Button::new(
-                                RichText::new(btn_label).strong().color(Color32::WHITE),
+                                RichText::new(btn_label).strong().color(theme.on_accent_primary()),
                             )
                             .fill(if can_fase3 { theme.accent_blue() } else { theme.surface_subtle() })
                             .corner_radius(8.0)
@@ -667,7 +667,7 @@ impl LrptPipeline {
                             let tx_btn = egui::Button::new(
                                 RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong().size(13.5).color(Color32::WHITE),
                             )
-                            .fill(Color32::from_rgb(34, 197, 94))
+                            .fill(theme.status_success())
                             .corner_radius(8.0)
                             .min_size(Vec2::new(0.0, 36.0));
 
