@@ -6,7 +6,7 @@ use crate::theme::AppTheme;
 use crate::ui::channel_effects::render_channel_effects_tab;
 use crate::ui::components::{accordion_section, info_card, step_bar, AccordionOptions};
 use crate::ui::transmission::{render_transmission_tab, TransmissionTabState};
-use egui::{Color32, Frame, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{Frame, RichText, Sense, Stroke, Ui, Vec2};
 use std::sync::{Arc, Mutex};
 use std::path::PathBuf;
 
@@ -276,17 +276,41 @@ impl GenericIqPipeline {
                 let is_ext = self.source_tab == GenericIqSourceTab::ExternalSoftware;
 
                 let file_label = format!("{} Archivo I/Q", crate::icons::ICON_FOLDER_OPEN.codepoint);
-                if ui.selectable_label(is_file, RichText::new(file_label).strong()).clicked() {
+                let file_btn = egui::Button::new(
+                    RichText::new(file_label)
+                        .strong()
+                        .color(if is_file { theme.on_accent_primary() } else { theme.text_primary() }),
+                )
+                .fill(if is_file { theme.accent_primary() } else { theme.active_pill() })
+                .stroke(if is_file { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
+                .corner_radius(14.0);
+                if ui.add(file_btn).clicked() {
                     self.source_tab = GenericIqSourceTab::IqFile;
                 }
 
                 let synth_label = format!("{} Generar I/Q Sintético", crate::icons::ICON_TUNE.codepoint);
-                if ui.selectable_label(is_synth, RichText::new(synth_label).strong()).clicked() {
+                let synth_btn = egui::Button::new(
+                    RichText::new(synth_label)
+                        .strong()
+                        .color(if is_synth { theme.on_accent_primary() } else { theme.text_primary() }),
+                )
+                .fill(if is_synth { theme.accent_primary() } else { theme.active_pill() })
+                .stroke(if is_synth { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
+                .corner_radius(14.0);
+                if ui.add(synth_btn).clicked() {
                     self.source_tab = GenericIqSourceTab::GenerateSynthetic;
                 }
 
                 let ext_label = format!("{} Generar en software externo", crate::icons::ICON_OPEN_IN_NEW.codepoint);
-                if ui.selectable_label(is_ext, RichText::new(ext_label).strong()).clicked() {
+                let ext_btn = egui::Button::new(
+                    RichText::new(ext_label)
+                        .strong()
+                        .color(if is_ext { theme.on_accent_primary() } else { theme.text_primary() }),
+                )
+                .fill(if is_ext { theme.accent_primary() } else { theme.active_pill() })
+                .stroke(if is_ext { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
+                .corner_radius(14.0);
+                if ui.add(ext_btn).clicked() {
                     self.source_tab = GenericIqSourceTab::ExternalSoftware;
                 }
             });
@@ -310,18 +334,23 @@ impl GenericIqPipeline {
                                         "{} Examinar Archivo I/Q...",
                                         crate::icons::ICON_FOLDER_OPEN.codepoint
                                     );
-                                    let pick_btn = egui::Button::new(RichText::new(pick_label).size(12.5))
-                                        .fill(theme.accent_blue())
-                                        .corner_radius(5.0);
+                                    let pick_btn = egui::Button::new(
+                                        RichText::new(pick_label)
+                                            .size(12.5)
+                                            .strong()
+                                            .color(theme.on_accent_primary()),
+                                    )
+                                    .fill(theme.accent_primary())
+                                    .corner_radius(5.0);
 
                                     if ui.add(pick_btn).clicked() {
                                         let slot = Arc::new(Mutex::new(None));
                                         self.async_file_receiver = Some(slot.clone());
                                         crate::file_dialog::pick_file_with_filters_async(
                                             crate::file_dialog::IQ_FILE_FILTERS,
-                                            move |name, bytes| {
+                                            move |res| {
                                                 if let Ok(mut guard) = slot.lock() {
-                                                    *guard = Some((name, bytes));
+                                                    *guard = res;
                                                 }
                                             },
                                         );
@@ -383,9 +412,13 @@ impl GenericIqPipeline {
                                     ui.add(egui::Slider::new(&mut self.synth_duration_secs, 0.5..=10.0).step_by(0.5).suffix(" s"));
 
                                     ui.add_space(10.0);
-                                    let gen_btn = egui::Button::new(RichText::new(format!("{} Generar Tono I/Q", crate::icons::ICON_TUNE.codepoint)).strong().color(Color32::WHITE))
-                                        .fill(theme.accent_blue())
-                                        .corner_radius(5.0);
+                                    let gen_btn = egui::Button::new(
+                                        RichText::new(format!("{} Generar Tono I/Q", crate::icons::ICON_TUNE.codepoint))
+                                            .strong()
+                                            .color(theme.on_accent_primary()),
+                                    )
+                                    .fill(theme.accent_primary())
+                                    .corner_radius(5.0);
                                     if ui.add(gen_btn).clicked() {
                                         self.generate_synthetic_iq();
                                     }
@@ -446,9 +479,9 @@ impl GenericIqPipeline {
                     RichText::new("  Sin procesamiento  ")
                         .size(13.0)
                         .strong()
-                        .color(if is_without { Color32::WHITE } else { theme.text_secondary() }),
+                        .color(if is_without { theme.on_accent_primary() } else { theme.text_secondary() }),
                 )
-                .fill(if is_without { theme.accent_blue() } else { theme.card_bg() })
+                .fill(if is_without { theme.accent_primary() } else { theme.card_bg() })
                 .stroke(if is_without { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
                 .corner_radius(16.0);
 
@@ -460,9 +493,9 @@ impl GenericIqPipeline {
                     RichText::new("  Con procesamiento  ")
                         .size(13.0)
                         .strong()
-                        .color(if is_with { Color32::WHITE } else { theme.text_secondary() }),
+                        .color(if is_with { theme.on_accent_primary() } else { theme.text_secondary() }),
                 )
-                .fill(if is_with { theme.accent_blue() } else { theme.card_bg() })
+                .fill(if is_with { theme.accent_primary() } else { theme.card_bg() })
                 .stroke(if is_with { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
                 .corner_radius(16.0);
 
@@ -761,9 +794,11 @@ impl GenericIqPipeline {
             // Barra de acciones y estado
             ui.horizontal_wrapped(|ui| {
                 let apply_btn = egui::Button::new(
-                    RichText::new(format!("{} Aplicar Procesamiento", crate::icons::ICON_TUNE.codepoint)).strong().color(Color32::WHITE),
+                    RichText::new(format!("{} Aplicar Procesamiento", crate::icons::ICON_TUNE.codepoint))
+                        .strong()
+                        .color(theme.on_accent_primary()),
                 )
-                .fill(theme.accent_blue())
+                .fill(theme.accent_primary())
                 .corner_radius(6.0);
 
                 if ui.add(apply_btn).clicked() {

@@ -292,9 +292,16 @@ impl ImageSlot {
         let slot = Arc::new(Mutex::new(None));
         self.async_receiver = Some(slot.clone());
 
-        crate::file_dialog::pick_file_async("Imágenes", &["png", "jpg", "jpeg", "bmp", "webp"], move |name, bytes| {
+        crate::file_dialog::pick_file_async("Imágenes", &["png", "jpg", "jpeg", "bmp", "webp"], move |res| {
             if let Ok(mut guard) = slot.lock() {
-                *guard = Some(Ok((name, bytes)));
+                match res {
+                    Some((name, bytes)) => {
+                        *guard = Some(Ok((name, bytes)));
+                    }
+                    None => {
+                        *guard = Some(Err("Cancelado".to_string()));
+                    }
+                }
             }
         });
     }
@@ -389,11 +396,21 @@ pub fn image_input_card(
 
                     loading_box.show(ui, |ui| {
                         ui.vertical_centered(|ui| {
-                            ui.add_space(24.0);
+                            ui.add_space(20.0);
                             ui.spinner();
                             ui.add_space(8.0);
                             ui.label(RichText::new("Cargando / descargando imagen...").size(12.5).color(theme.text_secondary()));
-                            ui.add_space(24.0);
+                            ui.add_space(8.0);
+                            let cancel_btn = egui::Button::new(
+                                RichText::new("Cancelar").size(11.5).color(theme.text_primary())
+                            )
+                            .fill(theme.surface_container_high())
+                            .stroke(Stroke::new(1.0, theme.card_border()))
+                            .corner_radius(6.0);
+                            if ui.add(cancel_btn).clicked() {
+                                slot.clear();
+                            }
+                            ui.add_space(16.0);
                         });
                     });
                 } else if let Some(ref color_img) = slot.color_image {

@@ -364,7 +364,7 @@ impl SignalsSdrApp {
                         ui.add_space(8.0);
 
                         // Miniatura de Osciloscopio con Trazas I/Q reales del tema
-                        let preview_h = 70.0;
+                        let preview_h = 76.0;
                         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), preview_h), egui::Sense::hover());
                         let p = ui.painter();
 
@@ -373,13 +373,13 @@ impl SignalsSdrApp {
                         p.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, theme.card_border()), egui::StrokeKind::Inside);
 
                         // Cuadrícula central de nivel
-                        let cy = rect.center().y;
+                        let cy = rect.top() + (preview_h * 0.58) as f32;
                         p.line_segment([egui::Pos2::new(rect.left(), cy), egui::Pos2::new(rect.right(), cy)], Stroke::new(1.0_f32, theme.plot_grid()));
 
                         let step_pts = 64;
                         let i_col = theme.trace_i();
                         let q_col = theme.trace_q();
-                        let amp = (preview_h * 0.38) as f32;
+                        let amp = (preview_h * 0.28) as f32;
 
                         let mut prev_i = None;
                         let mut prev_q = None;
@@ -403,17 +403,24 @@ impl SignalsSdrApp {
                             prev_q = Some(cur_q);
                         }
 
-                        // Leyenda de trazas sin superposición (una a la izquierda y otra a la derecha)
+                        // Leyenda de trazas con cápsula de respaldo protectora (evita solapamiento con la onda)
+                        let badge_i = egui::Rect::from_min_size(egui::pos2(rect.left() + 6.0, rect.top() + 5.0), Vec2::new(104.0, 18.0));
+                        p.rect_filled(badge_i, 4.0, theme.card_bg());
+                        p.rect_stroke(badge_i, 4.0, Stroke::new(1.0, theme.card_border()), egui::StrokeKind::Inside);
                         p.text(
-                            egui::Pos2::new(rect.left() + 8.0, rect.top() + 6.0),
-                            egui::Align2::LEFT_TOP,
+                            badge_i.center(),
+                            egui::Align2::CENTER_CENTER,
                             "Canal I (En fase)",
                             egui::FontId::proportional(10.5),
                             i_col,
                         );
+
+                        let badge_q = egui::Rect::from_min_size(egui::pos2(rect.right() - 126.0, rect.top() + 5.0), Vec2::new(120.0, 18.0));
+                        p.rect_filled(badge_q, 4.0, theme.card_bg());
+                        p.rect_stroke(badge_q, 4.0, Stroke::new(1.0, theme.card_border()), egui::StrokeKind::Inside);
                         p.text(
-                            egui::Pos2::new(rect.right() - 8.0, rect.top() + 6.0),
-                            egui::Align2::RIGHT_TOP,
+                            badge_q.center(),
+                            egui::Align2::CENTER_CENTER,
                             "Canal Q (Cuadratura)",
                             egui::FontId::proportional(10.5),
                             q_col,

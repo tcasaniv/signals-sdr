@@ -108,19 +108,19 @@ pub fn render_iq_format_spec_card(ui: &mut Ui, theme: &AppTheme, format: IqForma
                             ui.end_row();
 
                             ui.label(RichText::new("Tipo de dato elemental:").size(11.5).color(theme.text_secondary()).strong());
-                            ui.label(RichText::new(format.data_type_desc()).size(11.5).strong());
+                            ui.label(RichText::new(format.data_type_desc()).size(11.5).strong().color(theme.text_primary()));
                             ui.end_row();
 
                             ui.label(RichText::new("Disposición de muestras:").size(11.5).color(theme.text_secondary()).strong());
-                            ui.label(RichText::new(format!("{} ({} B/muestra)", format.interleaving_desc(), format.bytes_per_sample())).size(11.5).strong());
+                            ui.label(RichText::new(format!("{} ({} B/muestra)", format.interleaving_desc(), format.bytes_per_sample())).size(11.5).strong().color(theme.text_primary()));
                             ui.end_row();
 
                             ui.label(RichText::new("Rango y normalización:").size(11.5).color(theme.text_secondary()).strong());
-                            ui.label(RichText::new(format.dynamic_range_desc()).size(11.5).strong());
+                            ui.label(RichText::new(format.dynamic_range_desc()).size(11.5).strong().color(theme.text_primary()));
                             ui.end_row();
 
                             ui.label(RichText::new("Punto cero de tensión:").size(11.5).color(theme.text_secondary()).strong());
-                            ui.label(RichText::new(format.zero_point_desc()).size(11.5).strong());
+                            ui.label(RichText::new(format.zero_point_desc()).size(11.5).strong().color(theme.text_primary()));
                             ui.end_row();
 
                             if let Some(cmd) = format.typical_capture_command() {
@@ -130,7 +130,7 @@ pub fn render_iq_format_spec_card(ui: &mut Ui, theme: &AppTheme, format: IqForma
                             }
 
                             ui.label(RichText::new("Software compatible:").size(11.5).color(theme.text_secondary()).strong());
-                            ui.label(RichText::new(format.compatible_software().join(", ")).size(11.5));
+                            ui.label(RichText::new(format.compatible_software().join(", ")).size(11.5).color(theme.text_primary()));
                             ui.end_row();
                         });
                 });

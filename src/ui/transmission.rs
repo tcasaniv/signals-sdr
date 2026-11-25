@@ -359,7 +359,7 @@ pub fn render_transmission_tab(
                             let resample_btn = egui::Button::new(
                                 RichText::new(resample_btn_text).strong().size(13.0).color(theme.on_accent_primary()),
                             )
-                            .fill(theme.accent_blue())
+                            .fill(theme.accent_primary())
                             .corner_radius(6.0);
 
                             let can_resample = !samples.is_empty();
@@ -1724,9 +1724,9 @@ fn render_rtl_tcp_panel(
                         let resample_btn = egui::Button::new(
                             RichText::new(format!("{} Remuestrear a {:.3} MSps", icons::ICON_SYNC.codepoint, state.target_sample_rate as f32 / 1_000_000.0))
                                 .size(11.5)
-                                .color(Color32::WHITE),
+                                .color(theme.on_accent_primary()),
                         )
-                        .fill(theme.accent_blue())
+                        .fill(theme.accent_primary())
                         .corner_radius(4.0);
                         if ui.add(resample_btn).clicked() {
                             let resampled = crate::utils::resample_iq(samples, sample_rate, state.target_sample_rate);

@@ -189,9 +189,9 @@ impl GenericFmPipeline {
                                 crate::file_dialog::pick_file_async(
                                     "Archivos de audio",
                                     &["wav", "mp3", "flac", "ogg"],
-                                    move |name, bytes| {
+                                    move |res| {
                                         if let Ok(mut guard) = slot.lock() {
-                                            *guard = Some((name, bytes));
+                                            *guard = res;
                                         }
                                     },
                                 );

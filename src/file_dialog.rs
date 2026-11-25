@@ -85,7 +85,7 @@ pub const IQ_FILE_FILTERS: &[FileFilter] = &[
 #[cfg(not(target_arch = "wasm32"))]
 pub fn pick_file_async<F>(filter_name: &'static str, extensions: &'static [&'static str], on_loaded: F)
 where
-    F: FnOnce(String, Vec<u8>) + Send + 'static,
+    F: FnOnce(Option<(String, Vec<u8>)>) + Send + 'static,
 {
     std::thread::spawn(move || {
         let mut dialog = rfd::FileDialog::new();
@@ -97,9 +97,12 @@ where
                 .map(|f| f.to_string_lossy().to_string())
                 .unwrap_or_else(|| path.display().to_string());
             if let Ok(bytes) = std::fs::read(&path) {
-                on_loaded(filename, bytes);
+                on_loaded(Some((filename, bytes)));
+                return;
             }
         }
+        // Notificar cancelación al callback si el usuario canceló el diálogo o falló la lectura
+        on_loaded(None);
     });
 }
 
@@ -107,7 +110,7 @@ where
 #[cfg(not(target_arch = "wasm32"))]
 pub fn pick_file_with_filters_async<F>(filters: &'static [FileFilter], on_loaded: F)
 where
-    F: FnOnce(String, Vec<u8>) + Send + 'static,
+    F: FnOnce(Option<(String, Vec<u8>)>) + Send + 'static,
 {
     std::thread::spawn(move || {
         let mut dialog = rfd::FileDialog::new();
@@ -121,16 +124,19 @@ where
                 .map(|f| f.to_string_lossy().to_string())
                 .unwrap_or_else(|| path.display().to_string());
             if let Ok(bytes) = std::fs::read(&path) {
-                on_loaded(filename, bytes);
+                on_loaded(Some((filename, bytes)));
+                return;
             }
         }
+        // Notificar cancelación al callback si el usuario canceló el diálogo o falló la lectura
+        on_loaded(None);
     });
 }
 
 #[cfg(target_arch = "wasm32")]
 pub fn pick_file_with_filters_async<F>(_filters: &'static [FileFilter], on_loaded: F)
 where
-    F: FnOnce(String, Vec<u8>) + 'static,
+    F: FnOnce(Option<(String, Vec<u8>)>) + 'static,
 {
     pick_file_async("Todos los archivos", &["*"], on_loaded);
 }
@@ -138,7 +144,7 @@ where
 #[cfg(target_arch = "wasm32")]
 pub fn pick_file_async<F>(_filter_name: &'static str, extensions: &'static [&'static str], on_loaded: F)
 where
-    F: FnOnce(String, Vec<u8>) + 'static,
+    F: FnOnce(Option<(String, Vec<u8>)>) + 'static,
 {
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast, JsValue};
@@ -159,7 +165,7 @@ where
     let closure = Closure::once(move |name: String, u8_array: js_sys::Uint8Array| {
         if let Some(cb) = callback_slot.take() {
             let bytes = u8_array.to_vec();
-            cb(name, bytes);
+            cb(Some((name, bytes)));
         }
     });
 

@@ -274,19 +274,27 @@ impl AppTheme {
 
     /// Fondo de caja de advertencia
     pub fn status_warning_bg(&self) -> Color32 {
-        if self.is_dark() {
-            Color32::from_rgb(38, 28, 12)
-        } else {
-            Color32::from_rgb(254, 249, 235)
+        match self.id {
+            ThemeId::CyberCyan => Color32::from_rgb(14, 30, 38), // Fondo cian-petróleo oscuro armónico
+            ThemeId::CrtPhosphor => Color32::from_rgb(18, 28, 14), // Fondo verdoso oscuro armónico
+            _ => if self.is_dark() {
+                Color32::from_rgb(38, 28, 12)
+            } else {
+                Color32::from_rgb(254, 249, 235)
+            },
         }
     }
 
     /// Borde de caja de advertencia
     pub fn status_warning_border(&self) -> Color32 {
-        if self.is_dark() {
-            Color32::from_rgb(140, 95, 20)
-        } else {
-            Color32::from_rgb(217, 119, 6)
+        match self.id {
+            ThemeId::CyberCyan => Color32::from_rgb(34, 140, 160), // Borde cian ámbar armónico
+            ThemeId::CrtPhosphor => Color32::from_rgb(70, 140, 50),
+            _ => if self.is_dark() {
+                Color32::from_rgb(140, 95, 20)
+            } else {
+                Color32::from_rgb(217, 119, 6)
+            },
         }
     }
 
