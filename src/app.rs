@@ -428,8 +428,8 @@ impl SignalsSdrApp {
 
                         ui.add_space(8.0);
 
-                        // Fila de controles de muestra
-                        ui.horizontal(|ui| {
+                        // Fila de controles de muestra responsiva (baja a la siguiente línea si el ancho es reducido)
+                        ui.horizontal_wrapped(|ui| {
                             let btn = egui::Button::new(
                                 RichText::new("▶ Iniciar Transmisión SDR")
                                     .size(11.5)
@@ -518,37 +518,77 @@ impl SignalsSdrApp {
                     .inner_margin(12.0)
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            // Tira de Muestras de Color (Color Swatch Strip)
-                            let swatches = th_instance.swatch_colors();
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 3.0;
-                                for col in swatches {
-                                    let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
-                                    ui.painter().rect_filled(sw_rect, 3.0, col);
-                                    ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
-                                }
-                            });
-                            ui.add_space(10.0);
+                        let card_w = ui.available_width();
+                        let is_compact = card_w < 380.0;
 
-                            // Nombre y Descripción
+                        if is_compact {
+                            // En modo compacto, los botones bajan a la siguiente línea
                             ui.vertical(|ui| {
-                                ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
-                                ui.label(RichText::new(t_id.description()).size(11.5).color(theme.text_secondary()));
-                            });
+                                ui.horizontal(|ui| {
+                                    // Muestras de color
+                                    let swatches = th_instance.swatch_colors();
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 3.0;
+                                        for col in swatches {
+                                            let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(14.0, 14.0), egui::Sense::hover());
+                                            ui.painter().rect_filled(sw_rect, 3.0, col);
+                                            ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
+                                        }
+                                    });
+                                    ui.add_space(6.0);
+                                    ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
+                                });
+                                ui.add_space(4.0);
+                                ui.label(RichText::new(t_id.description()).size(11.0).color(theme.text_secondary()));
+                                ui.add_space(6.0);
 
-                            // Botón de Selección / Indicador de Activo
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if is_active {
-                                    ui.label(RichText::new("✓ ACTIVO").strong().size(12.0).color(theme.accent_primary()));
+                                    Self::render_active_badge(ui, theme);
                                 } else {
-                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5)).corner_radius(6.0);
+                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                        .min_size(Vec2::new(card_w, 28.0))
+                                        .corner_radius(6.0);
                                     if ui.add(btn).clicked() {
                                         self.set_active_theme(t_id);
                                     }
                                 }
                             });
-                        });
+                        } else {
+                            ui.horizontal(|ui| {
+                                // Tira de Muestras de Color (Color Swatch Strip)
+                                let swatches = th_instance.swatch_colors();
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    for col in swatches {
+                                        let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
+                                        ui.painter().rect_filled(sw_rect, 3.0, col);
+                                        ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
+                                    }
+                                });
+                                ui.add_space(10.0);
+
+                                // Nombre y Descripción con ancho flexible
+                                let text_w = (card_w - 240.0).max(100.0);
+                                ui.allocate_ui_with_layout(Vec2::new(text_w, 36.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                    ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
+                                    ui.label(RichText::new(t_id.description()).size(11.5).color(theme.text_secondary()));
+                                });
+
+                                // Botón de Selección / Indicador de Activo a la derecha
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if is_active {
+                                        Self::render_active_badge(ui, theme);
+                                    } else {
+                                        let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                            .min_size(Vec2::new(88.0, 26.0))
+                                            .corner_radius(6.0);
+                                        if ui.add(btn).clicked() {
+                                            self.set_active_theme(t_id);
+                                        }
+                                    }
+                                });
+                            });
+                        }
                     });
                 ui.add_space(6.0);
             }
@@ -579,37 +619,77 @@ impl SignalsSdrApp {
                     .inner_margin(12.0)
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            // Tira de Muestras de Color (Color Swatch Strip)
-                            let swatches = th_instance.swatch_colors();
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 3.0;
-                                for col in swatches {
-                                    let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
-                                    ui.painter().rect_filled(sw_rect, 3.0, col);
-                                    ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
-                                }
-                            });
-                            ui.add_space(10.0);
+                        let card_w = ui.available_width();
+                        let is_compact = card_w < 380.0;
 
-                            // Nombre y Descripción
+                        if is_compact {
+                            // En modo compacto, los botones bajan a la siguiente línea
                             ui.vertical(|ui| {
-                                ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
-                                ui.label(RichText::new(t_id.description()).size(11.5).color(theme.text_secondary()));
-                            });
+                                ui.horizontal(|ui| {
+                                    // Muestras de color
+                                    let swatches = th_instance.swatch_colors();
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 3.0;
+                                        for col in swatches {
+                                            let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(14.0, 14.0), egui::Sense::hover());
+                                            ui.painter().rect_filled(sw_rect, 3.0, col);
+                                            ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
+                                        }
+                                    });
+                                    ui.add_space(6.0);
+                                    ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
+                                });
+                                ui.add_space(4.0);
+                                ui.label(RichText::new(t_id.description()).size(11.0).color(theme.text_secondary()));
+                                ui.add_space(6.0);
 
-                            // Botón de Selección / Indicador de Activo
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if is_active {
-                                    ui.label(RichText::new("✓ ACTIVO").strong().size(12.0).color(theme.accent_primary()));
+                                    Self::render_active_badge(ui, theme);
                                 } else {
-                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5)).corner_radius(6.0);
+                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                        .min_size(Vec2::new(card_w, 28.0))
+                                        .corner_radius(6.0);
                                     if ui.add(btn).clicked() {
                                         self.set_active_theme(t_id);
                                     }
                                 }
                             });
-                        });
+                        } else {
+                            ui.horizontal(|ui| {
+                                // Tira de Muestras de Color (Color Swatch Strip)
+                                let swatches = th_instance.swatch_colors();
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    for col in swatches {
+                                        let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
+                                        ui.painter().rect_filled(sw_rect, 3.0, col);
+                                        ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
+                                    }
+                                });
+                                ui.add_space(10.0);
+
+                                // Nombre y Descripción con ancho flexible
+                                let text_w = (card_w - 240.0).max(100.0);
+                                ui.allocate_ui_with_layout(Vec2::new(text_w, 36.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                    ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
+                                    ui.label(RichText::new(t_id.description()).size(11.5).color(theme.text_secondary()));
+                                });
+
+                                // Botón de Selección / Indicador de Activo a la derecha
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if is_active {
+                                        Self::render_active_badge(ui, theme);
+                                    } else {
+                                        let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                            .min_size(Vec2::new(88.0, 26.0))
+                                            .corner_radius(6.0);
+                                        if ui.add(btn).clicked() {
+                                            self.set_active_theme(t_id);
+                                        }
+                                    }
+                                });
+                            });
+                        }
                     });
                 ui.add_space(6.0);
             }
@@ -639,43 +719,113 @@ impl SignalsSdrApp {
                     .inner_margin(10.0)
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            // Miniatura de Gradiente en tiempo real
-                            let (grad_rect, _) = ui.allocate_exact_size(Vec2::new(90.0, 16.0), egui::Sense::hover());
-                            let p = ui.painter();
-                            let steps = 40;
-                            let w_step = grad_rect.width() / steps as f32;
-                            for s in 0..steps {
-                                let t_val = s as f32 / (steps - 1) as f32;
-                                let [r, g, b, _] = palette.color(t_val);
-                                let x0 = grad_rect.left() + s as f32 * w_step;
-                                let x1 = x0 + w_step + 0.5;
-                                p.rect_filled(
-                                    egui::Rect::from_min_max(egui::Pos2::new(x0, grad_rect.top()), egui::Pos2::new(x1, grad_rect.bottom())),
-                                    0.0,
-                                    Color32::from_rgb(r, g, b),
-                                );
-                            }
-                            p.rect_stroke(grad_rect, 2.0, Stroke::new(1.0, Color32::from_black_alpha(60)), egui::StrokeKind::Inside);
+                        let card_w = ui.available_width();
+                        let is_compact = card_w < 380.0;
 
-                            ui.add_space(10.0);
-                            ui.label(RichText::new(palette.name()).strong().size(12.5).color(theme.text_primary()));
+                        if is_compact {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    // Miniatura de Gradiente en tiempo real
+                                    let (grad_rect, _) = ui.allocate_exact_size(Vec2::new(80.0, 16.0), egui::Sense::hover());
+                                    let p = ui.painter();
+                                    let steps = 30;
+                                    let w_step = grad_rect.width() / steps as f32;
+                                    for s in 0..steps {
+                                        let t_val = s as f32 / (steps - 1) as f32;
+                                        let [r, g, b, _] = palette.color(t_val);
+                                        let x0 = grad_rect.left() + s as f32 * w_step;
+                                        let x1 = x0 + w_step + 0.5;
+                                        p.rect_filled(
+                                            egui::Rect::from_min_max(egui::Pos2::new(x0, grad_rect.top()), egui::Pos2::new(x1, grad_rect.bottom())),
+                                            0.0,
+                                            Color32::from_rgb(r, g, b),
+                                        );
+                                    }
+                                    p.rect_stroke(grad_rect, 2.0, Stroke::new(1.0, Color32::from_black_alpha(60)), egui::StrokeKind::Inside);
 
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.add_space(8.0);
+                                    ui.label(RichText::new(palette.name()).strong().size(12.5).color(theme.text_primary()));
+                                });
+                                ui.add_space(6.0);
+
                                 if is_active {
-                                    ui.label(RichText::new("✓ ACTIVO").strong().size(12.0).color(theme.accent_primary()));
+                                    Self::render_active_badge(ui, theme);
                                 } else {
-                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5)).corner_radius(6.0);
+                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                        .min_size(Vec2::new(card_w, 28.0))
+                                        .corner_radius(6.0);
                                     if ui.add(btn).clicked() {
                                         self.set_waterfall_palette(palette);
                                     }
                                 }
                             });
-                        });
+                        } else {
+                            ui.horizontal(|ui| {
+                                // Miniatura de Gradiente en tiempo real
+                                let (grad_rect, _) = ui.allocate_exact_size(Vec2::new(90.0, 16.0), egui::Sense::hover());
+                                let p = ui.painter();
+                                let steps = 40;
+                                let w_step = grad_rect.width() / steps as f32;
+                                for s in 0..steps {
+                                    let t_val = s as f32 / (steps - 1) as f32;
+                                    let [r, g, b, _] = palette.color(t_val);
+                                    let x0 = grad_rect.left() + s as f32 * w_step;
+                                    let x1 = x0 + w_step + 0.5;
+                                    p.rect_filled(
+                                        egui::Rect::from_min_max(egui::Pos2::new(x0, grad_rect.top()), egui::Pos2::new(x1, grad_rect.bottom())),
+                                        0.0,
+                                        Color32::from_rgb(r, g, b),
+                                    );
+                                }
+                                p.rect_stroke(grad_rect, 2.0, Stroke::new(1.0, Color32::from_black_alpha(60)), egui::StrokeKind::Inside);
+
+                                ui.add_space(10.0);
+                                ui.label(RichText::new(palette.name()).strong().size(12.5).color(theme.text_primary()));
+
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if is_active {
+                                        Self::render_active_badge(ui, theme);
+                                    } else {
+                                        let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                            .min_size(Vec2::new(88.0, 26.0))
+                                            .corner_radius(6.0);
+                                        if ui.add(btn).clicked() {
+                                            self.set_waterfall_palette(palette);
+                                        }
+                                    }
+                                });
+                            });
+                        }
                     });
                 ui.add_space(6.0);
             }
         });
+    }
+
+    /// Dibuja el badge o píldora de "ACTIVO" con icono vectorial garantizado (evita glifos rotos □)
+    fn render_active_badge(ui: &mut Ui, theme: &AppTheme) {
+        let badge_size = Vec2::new(82.0, 24.0);
+        let (rect, _) = ui.allocate_exact_size(badge_size, egui::Sense::hover());
+
+        // Fondo y borde del badge activo
+        ui.painter().rect_filled(rect, 12.0, theme.accent_primary().gamma_multiply(0.18));
+        ui.painter().rect_stroke(rect, 12.0, Stroke::new(1.0, theme.accent_primary()), egui::StrokeKind::Inside);
+
+        // Icono vectorial de verificación (✓)
+        let check_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + 14.0, rect.center().y),
+            Vec2::new(14.0, 14.0),
+        );
+        crate::icons::draw_check_icon(ui, check_rect, theme.accent_primary());
+
+        // Texto ACTIVO con espaciado óptimo
+        ui.painter().text(
+            egui::pos2(rect.left() + 26.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            "ACTIVO",
+            egui::FontId::proportional(11.0),
+            theme.accent_primary(),
+        );
     }
 
     fn render_settings_general(&mut self, ui: &mut Ui, theme: &AppTheme) {

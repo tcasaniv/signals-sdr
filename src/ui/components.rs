@@ -503,25 +503,43 @@ pub fn image_input_card(
 
                 ui.add_space(10.0);
 
-                // Fila de URL y botón Cargar URL
-                ui.horizontal(|ui| {
-                    let btn_w = 90.0;
-                    let avail = ui.available_width();
-                    let edit_w = (avail - btn_w - 8.0).max(100.0);
+                // Fila de URL y botón Cargar URL (responsivo si la ventana es estrecha)
+                let avail_w = ui.available_width();
+                if avail_w < 320.0 {
+                    ui.vertical(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut slot.url_input)
+                                .hint_text(format!("URL {}", title))
+                                .desired_width(ui.available_width()),
+                        );
+                        ui.add_space(4.0);
+                        let url_btn = egui::Button::new(RichText::new("Cargar URL").size(12.0))
+                            .min_size(Vec2::new(ui.available_width(), 28.0));
+                        if ui.add(url_btn).clicked() {
+                            let url = slot.url_input.clone();
+                            slot.trigger_load_url(url);
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        let btn_w = 90.0;
+                        let avail = ui.available_width();
+                        let edit_w = (avail - btn_w - 8.0).max(100.0);
 
-                    ui.add(
-                        egui::TextEdit::singleline(&mut slot.url_input)
-                            .hint_text(format!("URL {}", title))
-                            .desired_width(edit_w),
-                    );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut slot.url_input)
+                                .hint_text(format!("URL {}", title))
+                                .desired_width(edit_w),
+                        );
 
-                    let url_btn = egui::Button::new(RichText::new("Cargar URL").size(12.0))
-                        .min_size(Vec2::new(btn_w, 28.0));
-                    if ui.add(url_btn).clicked() {
-                        let url = slot.url_input.clone();
-                        slot.trigger_load_url(url);
-                    }
-                });
+                        let url_btn = egui::Button::new(RichText::new("Cargar URL").size(12.0))
+                            .min_size(Vec2::new(btn_w, 28.0));
+                        if ui.add(url_btn).clicked() {
+                            let url = slot.url_input.clone();
+                            slot.trigger_load_url(url);
+                        }
+                    });
+                }
 
                 ui.add_space(6.0);
 
