@@ -543,13 +543,17 @@ pub fn image_input_card(
 
                 ui.add_space(6.0);
 
-                // Botón de ancho completo para Archivo Local
+                // Botón de ancho completo para Archivo Local (con alto contraste e icono de carpeta)
+                let local_label = format!("{} Explorar Archivo Local ({})", crate::icons::ICON_FOLDER_OPEN.codepoint, title);
                 let local_btn = egui::Button::new(
-                    RichText::new(format!("Explorar Archivo Local ({})", title)).strong().size(12.5),
+                    RichText::new(local_label)
+                        .strong()
+                        .size(12.5)
+                        .color(theme.text_primary()),
                 )
-                .fill(theme.surface_subtle())
+                .fill(theme.surface_container_high())
                 .stroke(Stroke::new(1.0_f32, theme.card_border()))
-                .min_size(Vec2::new(ui.available_width(), 32.0));
+                .min_size(Vec2::new(ui.available_width(), 34.0));
 
                 if ui.add(local_btn).clicked() {
                     slot.trigger_pick_file();

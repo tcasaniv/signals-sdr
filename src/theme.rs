@@ -1,5 +1,5 @@
 pub use crate::config::{ThemeId, WaterfallPalette};
-use egui::{Color32, Visuals};
+use egui::{Color32, Stroke, Visuals};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppTheme {
@@ -63,10 +63,15 @@ impl AppTheme {
             visuals.selection.bg_fill = self.accent_primary();
             visuals.selection.stroke = egui::Stroke::NONE;
             visuals.widgets.noninteractive.bg_fill = self.card_bg();
+            visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, self.text_secondary());
             visuals.widgets.inactive.bg_fill = self.surface_container_high();
+            visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, self.text_primary());
             visuals.widgets.hovered.bg_fill = self.active_pill();
+            visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, self.text_primary());
             visuals.widgets.active.bg_fill = self.accent_primary();
             visuals.widgets.active.fg_stroke.color = on_accent;
+            visuals.widgets.open.bg_fill = self.surface_container_high();
+            visuals.widgets.open.fg_stroke = Stroke::new(1.0, self.text_primary());
             ctx.set_visuals(visuals);
         } else {
             let mut visuals = Visuals::light();
@@ -79,10 +84,15 @@ impl AppTheme {
             visuals.selection.bg_fill = self.accent_primary();
             visuals.selection.stroke = egui::Stroke::NONE;
             visuals.widgets.noninteractive.bg_fill = self.surface_subtle();
+            visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, self.text_secondary());
             visuals.widgets.inactive.bg_fill = self.surface_container_high();
+            visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, self.text_primary());
             visuals.widgets.hovered.bg_fill = self.active_pill();
+            visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, self.text_primary());
             visuals.widgets.active.bg_fill = self.accent_primary();
             visuals.widgets.active.fg_stroke.color = on_accent;
+            visuals.widgets.open.bg_fill = self.surface_container_high();
+            visuals.widgets.open.fg_stroke = Stroke::new(1.0, self.text_primary());
             ctx.set_visuals(visuals);
         }
 

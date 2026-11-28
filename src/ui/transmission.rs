@@ -209,29 +209,28 @@ pub fn render_transmission_tab(
             let rtl_tcp_selected = state.destination == TransmissionDestination::RtlTcpServer;
             let vs_selected = state.destination == TransmissionDestination::VirtualSink;
 
-            let sdr_label = format!("{} Hardware SDR", icons::ICON_SETTINGS_INPUT_ANTENNA.codepoint);
-            if ui.selectable_label(sdr_selected, RichText::new(sdr_label).strong()).clicked() {
-                state.destination = TransmissionDestination::HardwareSdr;
-            }
+            let dest_items = [
+                (TransmissionDestination::HardwareSdr, icons::ICON_SETTINGS_INPUT_ANTENNA.codepoint, "Hardware SDR", sdr_selected),
+                (TransmissionDestination::IqFile, icons::ICON_SAVE.codepoint, "Archivo I/Q", file_selected),
+                (TransmissionDestination::GnuRadioNetwork, icons::ICON_LAN.codepoint, "GNU Radio (TCP/UDP)", gnuradio_selected),
+                (TransmissionDestination::RtlTcpServer, icons::ICON_ROUTER.codepoint, "Servidor RTL-TCP", rtl_tcp_selected),
+                (TransmissionDestination::VirtualSink, icons::ICON_QUERY_STATS.codepoint, "Instrumento Virtual", vs_selected),
+            ];
 
-            let file_label = format!("{} Archivo I/Q", icons::ICON_SAVE.codepoint);
-            if ui.selectable_label(file_selected, RichText::new(file_label).strong()).clicked() {
-                state.destination = TransmissionDestination::IqFile;
-            }
+            for (dest, icon, label, is_sel) in dest_items {
+                let pill_btn = egui::Button::new(
+                    RichText::new(format!("{} {}", icon, label))
+                        .strong()
+                        .size(12.0)
+                        .color(if is_sel { theme.on_accent_primary() } else { theme.text_primary() }),
+                )
+                .fill(if is_sel { theme.accent_primary() } else { theme.card_bg() })
+                .stroke(if is_sel { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
+                .corner_radius(14.0);
 
-            let gnuradio_label = format!("{} GNU Radio (TCP/UDP)", icons::ICON_LAN.codepoint);
-            if ui.selectable_label(gnuradio_selected, RichText::new(gnuradio_label).strong()).clicked() {
-                state.destination = TransmissionDestination::GnuRadioNetwork;
-            }
-
-            let rtl_tcp_label = format!("{} Servidor RTL-TCP", icons::ICON_ROUTER.codepoint);
-            if ui.selectable_label(rtl_tcp_selected, RichText::new(rtl_tcp_label).strong()).clicked() {
-                state.destination = TransmissionDestination::RtlTcpServer;
-            }
-
-            let vs_label = format!("{} Instrumento Virtual", icons::ICON_QUERY_STATS.codepoint);
-            if ui.selectable_label(vs_selected, RichText::new(vs_label).strong()).clicked() {
-                state.destination = TransmissionDestination::VirtualSink;
+                if ui.add(pill_btn).clicked() {
+                    state.destination = dest;
+                }
             }
         });
 
@@ -351,18 +350,22 @@ pub fn render_transmission_tab(
                                 });
 
                             ui.add_space(8.0);
+                            let can_resample = !samples.is_empty();
                             let resample_btn_text = format!(
                                 "{} Remuestrear Señal I/Q a {} kHz",
                                 icons::ICON_REFRESH.codepoint,
                                 target_rate / 1000
                             );
                             let resample_btn = egui::Button::new(
-                                RichText::new(resample_btn_text).strong().size(13.0).color(theme.on_accent_primary()),
+                                RichText::new(resample_btn_text)
+                                    .strong()
+                                    .size(13.0)
+                                    .color(if can_resample { theme.on_accent_primary() } else { theme.text_secondary() }),
                             )
-                            .fill(theme.accent_primary())
+                            .fill(if can_resample { theme.accent_primary() } else { theme.surface_container_high() })
+                            .stroke(if can_resample { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
                             .corner_radius(6.0);
 
-                            let can_resample = !samples.is_empty();
                             if ui.add_enabled(can_resample, resample_btn).clicked() {
                                 let resampled = crate::utils::resample_iq(samples, sample_rate, target_rate);
                                 state.resampled_rate = target_rate;
@@ -714,7 +717,7 @@ fn render_sdr_panel(
                 };
 
                 if is_narrow_backend {
-                    ui.label(RichText::new("Framework / Backend SDR:").strong());
+                    ui.label(RichText::new("Framework / Backend SDR:").strong().color(theme.text_primary()));
                     ui.add_space(2.0);
                     egui::ComboBox::from_id_salt("sdr_backend_combo")
                         .selected_text(backend_name)
@@ -756,7 +759,7 @@ fn render_sdr_panel(
                         });
                 } else {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Framework / Backend SDR:").strong());
+                        ui.label(RichText::new("Framework / Backend SDR:").strong().color(theme.text_primary()));
                         egui::ComboBox::from_id_salt("sdr_backend_combo")
                             .selected_text(backend_name)
                             .show_ui(ui, |ui| {
@@ -821,7 +824,7 @@ fn render_sdr_panel(
                 }
 
                 if is_narrow_backend {
-                    ui.label(RichText::new("Dispositivo SDR:").strong());
+                    ui.label(RichText::new("Dispositivo SDR:").strong().color(theme.text_primary()));
                     ui.add_space(2.0);
                     if !backend_devices.is_empty() {
                         let curr_name = &backend_devices[state.selected_device_idx].display_name;
@@ -839,7 +842,7 @@ fn render_sdr_panel(
                     }
                 } else {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Dispositivo SDR:").strong());
+                        ui.label(RichText::new("Dispositivo SDR:").strong().color(theme.text_primary()));
                         if !backend_devices.is_empty() {
                             let curr_name = &backend_devices[state.selected_device_idx].display_name;
                             egui::ComboBox::from_id_salt("sdr_dev_filtered_combo")
