@@ -344,23 +344,47 @@ impl SignalsSdrApp {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            let (dot_rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), egui::Sense::hover());
-                            ui.painter().circle_filled(dot_rect.center(), 4.5, theme.accent_primary());
-                            ui.label(
-                                RichText::new(format!("Previsualización en Vivo: {}", self.config.active_theme.display_name()))
-                                    .strong()
-                                    .size(13.5)
-                                    .color(theme.accent_primary()),
-                            );
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let card_w = ui.available_width();
+                        let is_compact_header = card_w < 440.0;
+
+                        if is_compact_header {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    let (dot_rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), egui::Sense::hover());
+                                    ui.painter().circle_filled(dot_rect.center(), 4.5, theme.accent_primary());
+                                    ui.label(
+                                        RichText::new(format!("Previsualización en Vivo: {}", self.config.active_theme.display_name()))
+                                            .strong()
+                                            .size(13.5)
+                                            .color(theme.accent_primary()),
+                                    );
+                                });
+                                ui.add_space(2.0);
                                 ui.label(
                                     RichText::new(if theme.is_dark() { "Entorno Oscuro" } else { "Entorno Claro" })
                                         .size(11.0)
                                         .color(theme.text_secondary()),
                                 );
                             });
-                        });
+                        } else {
+                            ui.horizontal(|ui| {
+                                let (dot_rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), egui::Sense::hover());
+                                ui.painter().circle_filled(dot_rect.center(), 4.5, theme.accent_primary());
+                                ui.label(
+                                    RichText::new(format!("Previsualización en Vivo: {}", self.config.active_theme.display_name()))
+                                        .strong()
+                                        .size(13.5)
+                                        .color(theme.accent_primary()),
+                                );
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.label(
+                                        RichText::new(if theme.is_dark() { "Entorno Oscuro" } else { "Entorno Claro" })
+                                            .size(11.0)
+                                            .color(theme.text_secondary()),
+                                    );
+                                });
+                            });
+                        }
                         ui.add_space(8.0);
 
                         // Miniatura de Osciloscopio con Trazas I/Q reales del tema
@@ -1072,35 +1096,39 @@ impl SignalsSdrApp {
                             for inst in &self.desktop_nav.detected_soapy_installations {
                                 let is_active = inst.is_active || self.config.soapy_search_path.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&inst.path));
                                 Frame::new()
-                                    .fill(if is_active { theme.surface_container_high() } else { theme.surface_subtle() })
-                                    .stroke(Stroke::new(1.0, if is_active { theme.accent_blue() } else { theme.card_border() }))
+                                    .fill(if is_active { theme.active_pill() } else { theme.card_bg() })
+                                    .stroke(Stroke::new(1.0, if is_active { theme.accent_primary() } else { theme.card_border() }))
                                     .corner_radius(6.0)
                                     .inner_margin(10.0)
                                     .show(ui, |ui| {
-                                        ui.horizontal(|ui| {
-                                            let icon = if inst.name.to_lowercase().contains("pothos") {
-                                                crate::icons::ICON_RADIO.codepoint
-                                            } else {
-                                                crate::icons::ICON_TUNE.codepoint
-                                            };
-                                            ui.label(RichText::new(icon).size(18.0).color(if is_active { theme.accent_blue() } else { theme.text_secondary() }));
+                                        ui.set_width(ui.available_width());
+                                        let card_w = ui.available_width();
+                                        let is_compact = card_w < 440.0;
 
+                                        let icon = if inst.name.to_lowercase().contains("pothos") {
+                                            crate::icons::ICON_RADIO.codepoint
+                                        } else {
+                                            crate::icons::ICON_TUNE.codepoint
+                                        };
+
+                                        if is_compact {
                                             ui.vertical(|ui| {
                                                 ui.horizontal(|ui| {
-                                                    ui.label(RichText::new(&inst.name).strong().size(13.0));
-                                                    if is_active {
-                                                        ui.label(RichText::new("[ ✓ ACTIVO EN ESTA SESIÓN ]").strong().size(10.5).color(Color32::from_rgb(34, 197, 94)));
-                                                    }
+                                                    ui.label(RichText::new(icon).size(18.0).color(if is_active { theme.accent_primary() } else { theme.text_secondary() }));
+                                                    ui.label(RichText::new(&inst.name).strong().size(13.0).color(theme.text_primary()));
                                                 });
+                                                ui.add_space(2.0);
                                                 ui.label(RichText::new(&inst.path).size(11.0).monospace().color(theme.text_secondary()));
-                                            });
+                                                ui.add_space(6.0);
 
-                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                if !is_active {
+                                                if is_active {
+                                                    Self::render_active_badge(ui, theme);
+                                                } else {
                                                     let use_btn = egui::Button::new(
-                                                        RichText::new("Seleccionar y Usar").size(11.5).strong().color(Color32::WHITE)
+                                                        RichText::new("Seleccionar y Usar").size(11.5).strong().color(theme.on_accent_primary())
                                                     )
-                                                    .fill(theme.accent_blue())
+                                                    .fill(theme.accent_primary())
+                                                    .min_size(Vec2::new(card_w, 28.0))
                                                     .corner_radius(6.0);
 
                                                     if ui.add(use_btn).clicked() {
@@ -1108,7 +1136,34 @@ impl SignalsSdrApp {
                                                     }
                                                 }
                                             });
-                                        });
+                                        } else {
+                                            ui.horizontal(|ui| {
+                                                ui.label(RichText::new(icon).size(18.0).color(if is_active { theme.accent_primary() } else { theme.text_secondary() }));
+
+                                                let text_w = (card_w - 180.0).max(120.0);
+                                                ui.allocate_ui_with_layout(Vec2::new(text_w, 36.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                                    ui.label(RichText::new(&inst.name).strong().size(13.0).color(theme.text_primary()));
+                                                    ui.label(RichText::new(&inst.path).size(11.0).monospace().color(theme.text_secondary()));
+                                                });
+
+                                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                    if is_active {
+                                                        Self::render_active_badge(ui, theme);
+                                                    } else {
+                                                        let use_btn = egui::Button::new(
+                                                            RichText::new("Seleccionar y Usar").size(11.5).strong().color(theme.on_accent_primary())
+                                                        )
+                                                        .fill(theme.accent_primary())
+                                                        .min_size(Vec2::new(130.0, 26.0))
+                                                        .corner_radius(6.0);
+
+                                                        if ui.add(use_btn).clicked() {
+                                                            selected_to_use = Some((inst.name.clone(), inst.path.clone()));
+                                                        }
+                                                    }
+                                                });
+                                            });
+                                        }
                                     });
                                 ui.add_space(6.0);
                             }
@@ -1129,7 +1184,7 @@ impl SignalsSdrApp {
                         }
 
                         ui.add_space(10.0);
-                        ui.label(RichText::new("Ruta manual personalizada:").strong().size(12.5));
+                        ui.label(RichText::new("Ruta manual personalizada:").strong().size(12.5).color(theme.text_primary()));
                         ui.label(RichText::new("Si tienes una versión personalizada de SoapySDR en otra carpeta o disco:").size(11.5).color(theme.text_secondary()));
                         ui.add_space(4.0);
 
@@ -1141,9 +1196,11 @@ impl SignalsSdrApp {
                             );
 
                             let browse_btn = egui::Button::new(
-                                RichText::new(format!("{} Examinar Carpeta...", crate::icons::ICON_FOLDER_OPEN.codepoint)).size(12.0)
+                                RichText::new(format!("{} Examinar Carpeta...", crate::icons::ICON_FOLDER_OPEN.codepoint))
+                                    .size(12.0)
+                                    .color(theme.text_primary())
                             )
-                            .fill(theme.surface_subtle())
+                            .fill(theme.surface_container_high())
                             .stroke(Stroke::new(1.0_f32, theme.card_border()))
                             .corner_radius(6.0);
 
@@ -1165,9 +1222,9 @@ impl SignalsSdrApp {
                                 RichText::new(format!("{} Guardar y Aplicar", crate::icons::ICON_SAVE.codepoint))
                                     .strong()
                                     .size(12.0)
-                                    .color(Color32::WHITE)
+                                    .color(theme.on_accent_primary())
                             )
-                            .fill(theme.accent_blue())
+                            .fill(theme.accent_primary())
                             .corner_radius(6.0);
 
                             if ui.add(save_btn).clicked() {
@@ -1193,9 +1250,11 @@ impl SignalsSdrApp {
                             }
 
                             let test_btn = egui::Button::new(
-                                RichText::new(format!("{} Probar Detección", crate::icons::ICON_TUNE.codepoint)).size(12.0)
+                                RichText::new(format!("{} Probar Detección", crate::icons::ICON_TUNE.codepoint))
+                                    .size(12.0)
+                                    .color(theme.text_primary())
                             )
-                            .fill(theme.surface_subtle())
+                            .fill(theme.surface_container_high())
                             .stroke(Stroke::new(1.0_f32, theme.card_border()))
                             .corner_radius(6.0);
 

@@ -269,18 +269,21 @@ pub fn render_transmission_tab(
                     );
 
                     ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Tasa objetivo de emisión/exportación:").strong());
-                        let current_rate_text = if state.target_sample_rate == sample_rate {
-                            format!("{} kHz (Nativa baseband)", sample_rate / 1000)
-                        } else if state.target_sample_rate >= 1_000_000 {
-                            format!("{:.2} MSps ({} kHz)", state.target_sample_rate as f32 / 1e6, state.target_sample_rate / 1000)
-                        } else {
-                            format!("{} kHz ({} Sps)", state.target_sample_rate / 1000, state.target_sample_rate)
-                        };
+                    let is_narrow_rate = ui.available_width() < 480.0;
+                    let current_rate_text = if state.target_sample_rate == sample_rate {
+                        format!("{} kHz (Nativa baseband)", sample_rate / 1000)
+                    } else if state.target_sample_rate >= 1_000_000 {
+                        format!("{:.2} MSps ({} kHz)", state.target_sample_rate as f32 / 1e6, state.target_sample_rate / 1000)
+                    } else {
+                        format!("{} kHz ({} Sps)", state.target_sample_rate / 1000, state.target_sample_rate)
+                    };
 
+                    if is_narrow_rate {
+                        ui.label(RichText::new("Tasa objetivo de emisión/exportación:").strong().color(theme.text_primary()));
+                        ui.add_space(2.0);
                         egui::ComboBox::from_id_salt("transmission_target_sample_rate_combo")
                             .selected_text(current_rate_text)
+                            .width(ui.available_width() - 8.0)
                             .show_ui(ui, |ui| {
                                 let native_txt = format!("{} kHz (Mantener nativa baseband)", sample_rate / 1000);
                                 if ui.selectable_value(&mut state.target_sample_rate, sample_rate, native_txt).clicked() {
@@ -320,7 +323,52 @@ pub fn render_transmission_tab(
                                     state.resampled_rate = 0;
                                 }
                             });
-                    });
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Tasa objetivo de emisión/exportación:").strong().color(theme.text_primary()));
+                            egui::ComboBox::from_id_salt("transmission_target_sample_rate_combo")
+                                .selected_text(current_rate_text)
+                                .show_ui(ui, |ui| {
+                                    let native_txt = format!("{} kHz (Mantener nativa baseband)", sample_rate / 1000);
+                                    if ui.selectable_value(&mut state.target_sample_rate, sample_rate, native_txt).clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 250_000, "250 kHz (250 kSps)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 288_000, "288 kHz (RTL-SDR mínimo)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 500_000, "500 kHz (500 kSps)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 1_000_000, "1.0 MSps (Airspy / SoapySDR)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 2_000_000, "2.0 MSps (HackRF One estándar)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 2_400_000, "2.4 MSps (RTL-SDR / Soapy)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 4_000_000, "4.0 MSps (bladeRF / USRP)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 8_000_000, "8.0 MSps (Alto ancho de banda)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                });
+                        });
+                    }
 
                     if is_rate_different {
                         ui.add_space(6.0);
