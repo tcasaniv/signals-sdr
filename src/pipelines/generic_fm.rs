@@ -408,7 +408,7 @@ impl GenericFmPipeline {
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
                         let mod_btn = egui::Button::new(
-                            RichText::new("Modular Señal FM").strong().color(Color32::WHITE),
+                            RichText::new("Modular Señal FM").strong().color(theme.on_accent_primary()),
                         )
                         .fill(theme.accent_blue())
                         .corner_radius(6.0);
@@ -419,7 +419,11 @@ impl GenericFmPipeline {
 
                         if !self.iq_samples.is_empty() {
                             let next_btn = format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint);
-                            if ui.button(RichText::new(next_btn).strong()).clicked() {
+                            let cont_btn = egui::Button::new(RichText::new(next_btn).strong().color(theme.text_primary()))
+                                .fill(theme.surface_subtle())
+                                .stroke(Stroke::new(1.0, theme.card_border()))
+                                .corner_radius(6.0);
+                            if ui.add(cont_btn).clicked() {
                                 self.current_step = 2;
                             }
                         }

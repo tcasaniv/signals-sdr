@@ -577,8 +577,9 @@ impl IssSstvPipeline {
                             });
                         } else {
                             let btn_label = format!("3. Modular en FM RF ({} kHz)", self.sdr_sample_rate / 1000);
+                            let start_fg = if can_mod { theme.on_accent_primary() } else { theme.text_secondary() };
                             let start_btn = egui::Button::new(
-                                RichText::new(btn_label).strong().color(Color32::WHITE),
+                                RichText::new(btn_label).strong().color(start_fg),
                             )
                             .fill(if can_mod { theme.accent_blue() } else { theme.surface_subtle() })
                             .corner_radius(8.0)
@@ -591,9 +592,9 @@ impl IssSstvPipeline {
 
                         if !self.iq_samples.is_empty() {
                             let tx_btn = egui::Button::new(
-                                RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong().color(Color32::WHITE),
+                                RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong().color(theme.on_accent_primary()),
                             )
-                            .fill(Color32::from_rgb(34, 197, 94))
+                            .fill(theme.accent_blue())
                             .corner_radius(8.0)
                             .min_size(Vec2::new(0.0, 34.0));
 

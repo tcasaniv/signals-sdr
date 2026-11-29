@@ -505,11 +505,13 @@ impl SignalsSdrApp {
 
                         ui.horizontal(|ui| {
                             let dark_label = format!("{} Modo Oscuro", crate::icons::ICON_DARK_MODE.codepoint);
-                            if ui.selectable_label(self.dark_mode, dark_label).clicked() && !self.dark_mode {
+                            let dark_color = if self.dark_mode { theme.on_accent_primary() } else { theme.text_primary() };
+                            if ui.selectable_label(self.dark_mode, RichText::new(dark_label).color(dark_color)).clicked() && !self.dark_mode {
                                 self.toggle_dark_light();
                             }
                             let light_label = format!("{} Modo Claro", crate::icons::ICON_LIGHT_MODE.codepoint);
-                            if ui.selectable_label(!self.dark_mode, light_label).clicked() && self.dark_mode {
+                            let light_color = if !self.dark_mode { theme.on_accent_primary() } else { theme.text_primary() };
+                            if ui.selectable_label(!self.dark_mode, RichText::new(light_label).color(light_color)).clicked() && self.dark_mode {
                                 self.toggle_dark_light();
                             }
                         });
@@ -569,7 +571,9 @@ impl SignalsSdrApp {
                                 if is_active {
                                     Self::render_active_badge(ui, theme);
                                 } else {
-                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5).color(theme.text_primary()))
+                                        .fill(theme.surface_subtle())
+                                        .stroke(Stroke::new(1.0, theme.card_border()))
                                         .min_size(Vec2::new(card_w, 28.0))
                                         .corner_radius(6.0);
                                     if ui.add(btn).clicked() {
@@ -603,7 +607,9 @@ impl SignalsSdrApp {
                                     if is_active {
                                         Self::render_active_badge(ui, theme);
                                     } else {
-                                        let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                        let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5).color(theme.text_primary()))
+                                            .fill(theme.surface_subtle())
+                                            .stroke(Stroke::new(1.0, theme.card_border()))
                                             .min_size(Vec2::new(88.0, 26.0))
                                             .corner_radius(6.0);
                                         if ui.add(btn).clicked() {
@@ -670,7 +676,9 @@ impl SignalsSdrApp {
                                 if is_active {
                                     Self::render_active_badge(ui, theme);
                                 } else {
-                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5).color(theme.text_primary()))
+                                        .fill(theme.surface_subtle())
+                                        .stroke(Stroke::new(1.0, theme.card_border()))
                                         .min_size(Vec2::new(card_w, 28.0))
                                         .corner_radius(6.0);
                                     if ui.add(btn).clicked() {
@@ -704,7 +712,9 @@ impl SignalsSdrApp {
                                     if is_active {
                                         Self::render_active_badge(ui, theme);
                                     } else {
-                                        let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                        let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5).color(theme.text_primary()))
+                                            .fill(theme.surface_subtle())
+                                            .stroke(Stroke::new(1.0, theme.card_border()))
                                             .min_size(Vec2::new(88.0, 26.0))
                                             .corner_radius(6.0);
                                         if ui.add(btn).clicked() {
@@ -1450,7 +1460,7 @@ impl SignalsSdrApp {
                                 RichText::new(format!("{} Abrir Repositorio en GitHub", crate::icons::ICON_OPEN_IN_NEW.codepoint))
                                     .strong()
                                     .size(12.5)
-                                    .color(Color32::WHITE),
+                                    .color(theme.on_accent_primary()),
                             )
                             .fill(theme.accent_blue())
                             .corner_radius(6.0)
@@ -1462,7 +1472,8 @@ impl SignalsSdrApp {
 
                             let issues_btn = egui::Button::new(
                                 RichText::new(format!("{} Reportar Problema en GitHub Issues", crate::icons::ICON_FEEDBACK.codepoint))
-                                    .size(12.5),
+                                    .size(12.5)
+                                    .color(theme.text_primary()),
                             )
                             .fill(theme.surface_subtle())
                             .stroke(Stroke::new(1.0_f32, theme.card_border()))

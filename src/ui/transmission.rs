@@ -1166,7 +1166,7 @@ fn render_sdr_panel(
                     } else {
                         let tx_label = format!("{} Transmitir con SDR", icons::ICON_PLAY_ARROW.codepoint);
                         let tx_btn = egui::Button::new(
-                            RichText::new(tx_label).strong().size(14.0).color(Color32::WHITE),
+                            RichText::new(tx_label).strong().size(14.0).color(theme.on_accent_primary()),
                         )
                         .fill(theme.accent_blue())
                         .corner_radius(6.0);
@@ -1379,7 +1379,7 @@ fn render_file_panel(
                 // Botón Guardar Archivo I/Q
                 let save_label = format!("{} Guardar Archivo I/Q", icons::ICON_SAVE.codepoint);
                 let save_btn = egui::Button::new(
-                    RichText::new(save_label).strong().color(Color32::WHITE),
+                    RichText::new(save_label).strong().color(theme.on_accent_primary()),
                 )
                 .fill(theme.accent_blue())
                 .corner_radius(6.0);

@@ -502,8 +502,9 @@ impl AptPipeline {
                                 ui.label(RichText::new("Preprocesando imágenes A y B (909 px)...").strong().color(theme.accent_blue()));
                             });
                         } else {
+                            let pre_fg = if is_busy { theme.text_secondary() } else { theme.on_accent_primary() };
                             let pre_btn = egui::Button::new(
-                                RichText::new("1. Preprocesar Imágenes A y B (909 px)").strong().color(Color32::WHITE),
+                                RichText::new("1. Preprocesar Imágenes A y B (909 px)").strong().color(pre_fg),
                             )
                             .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
                             .corner_radius(8.0)
@@ -675,8 +676,9 @@ impl AptPipeline {
                                 ui.label(RichText::new("Codificando trama matricial APT (2080 px)...").strong().color(theme.accent_blue()));
                             });
                         } else {
+                            let encode_fg = if can_encode { theme.on_accent_primary() } else { theme.text_secondary() };
                             let encode_btn = egui::Button::new(
-                                RichText::new("2. Codificar Trama Matricial APT (2080 px)").strong().color(Color32::WHITE),
+                                RichText::new("2. Codificar Trama Matricial APT (2080 px)").strong().color(encode_fg),
                             )
                             .fill(if can_encode { theme.accent_blue() } else { theme.surface_subtle() })
                             .corner_radius(8.0)
@@ -780,8 +782,9 @@ impl AptPipeline {
                                 ui.label(RichText::new("Modulando subportadora AM (2400 Hz)...").strong().color(theme.accent_blue()));
                             });
                         } else {
+                            let mod_fg = if can_mod { theme.on_accent_primary() } else { theme.text_secondary() };
                             let mod_btn = egui::Button::new(
-                                RichText::new("3. Modular Subportadora AM (2400 Hz)").strong().color(Color32::WHITE),
+                                RichText::new("3. Modular Subportadora AM (2400 Hz)").strong().color(mod_fg),
                             )
                             .fill(if can_mod { theme.accent_blue() } else { theme.surface_subtle() })
                             .corner_radius(8.0)
@@ -927,8 +930,9 @@ impl AptPipeline {
                             });
                         } else {
                             let btn_label = format!("4. Modular Señal FM I/Q a {} kHz", self.sdr_sample_rate / 1000);
+                            let fm_fg = if can_mod_fm { theme.on_accent_primary() } else { theme.text_secondary() };
                             let fm_btn = egui::Button::new(
-                                RichText::new(btn_label).strong().color(Color32::WHITE),
+                                RichText::new(btn_label).strong().color(fm_fg),
                             )
                             .fill(if can_mod_fm { theme.accent_blue() } else { theme.surface_subtle() })
                             .corner_radius(8.0)
@@ -941,9 +945,9 @@ impl AptPipeline {
 
                         if !self.iq_samples.is_empty() {
                             let tx_btn = egui::Button::new(
-                                RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong().size(13.5).color(Color32::WHITE),
+                                RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong().size(13.5).color(theme.on_accent_primary()),
                             )
-                            .fill(Color32::from_rgb(34, 197, 94))
+                            .fill(theme.accent_blue())
                             .corner_radius(8.0)
                             .min_size(Vec2::new(0.0, 36.0));
 

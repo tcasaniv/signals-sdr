@@ -192,7 +192,7 @@ impl MorseCwPipeline {
                             "{} Generar Audio Sidetone",
                             crate::icons::ICON_TUNE.codepoint
                         );
-                        let synth_btn = egui::Button::new(RichText::new(synth_label).strong().size(12.0).color(egui::Color32::WHITE))
+                        let synth_btn = egui::Button::new(RichText::new(synth_label).strong().size(12.0).color(theme.on_accent_primary()))
                             .fill(theme.accent_blue())
                             .corner_radius(5.0);
                         if ui.add(synth_btn).clicked() {

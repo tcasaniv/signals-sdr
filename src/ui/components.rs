@@ -677,7 +677,7 @@ pub fn intermediate_preview_card(
                         }
 
                         let dl_label = format!("{} Descargar", crate::icons::ICON_DOWNLOAD.codepoint);
-                        let dl_btn = egui::Button::new(RichText::new(dl_label).size(12.0).color(Color32::WHITE))
+                        let dl_btn = egui::Button::new(RichText::new(dl_label).size(12.0).color(theme.on_accent_primary()))
                             .fill(theme.accent_blue())
                             .corner_radius(6.0)
                             .min_size(Vec2::new(half_w, 28.0));

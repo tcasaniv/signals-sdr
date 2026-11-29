@@ -150,13 +150,32 @@ impl SignalGenPipeline {
                     ui.add_space(6.0);
 
                     ui.horizontal_wrapped(|ui| {
-                        ui.selectable_value(&mut self.wf_type, SignalGenType::Sine, "Senoidal");
-                        ui.selectable_value(&mut self.wf_type, SignalGenType::Square, "Cuadrada");
-                        ui.selectable_value(&mut self.wf_type, SignalGenType::Triangle, "Triangular");
-                        ui.selectable_value(&mut self.wf_type, SignalGenType::Sawtooth, "Diente de Sierra");
-                        ui.selectable_value(&mut self.wf_type, SignalGenType::Chirp, "Barrido Chirp");
-                        ui.selectable_value(&mut self.wf_type, SignalGenType::GaussianNoise, "Ruido AWGN");
-                        ui.selectable_value(&mut self.wf_type, SignalGenType::UniformNoise, "Ruido Uniforme");
+                        let shapes = [
+                            (SignalGenType::Sine, "Senoidal"),
+                            (SignalGenType::Square, "Cuadrada"),
+                            (SignalGenType::Triangle, "Triangular"),
+                            (SignalGenType::Sawtooth, "Diente de Sierra"),
+                            (SignalGenType::Chirp, "Barrido Chirp"),
+                            (SignalGenType::GaussianNoise, "Ruido AWGN"),
+                            (SignalGenType::UniformNoise, "Ruido Uniforme"),
+                        ];
+                        for (st, label) in shapes {
+                            let is_active = self.wf_type == st;
+                            let text_color = if is_active {
+                                theme.on_accent_primary()
+                            } else {
+                                theme.text_primary()
+                            };
+                            if ui
+                                .selectable_label(
+                                    is_active,
+                                    RichText::new(label).size(11.5).color(text_color),
+                                )
+                                .clicked()
+                            {
+                                self.wf_type = st;
+                            }
+                        }
                     });
 
                     ui.add_space(8.0);
@@ -212,7 +231,15 @@ impl SignalGenPipeline {
                 });
 
             ui.add_space(10.0);
-            if ui.button(RichText::new(format!("Generar Señal y Continuar {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
+            let gen_btn = egui::Button::new(
+                RichText::new(format!("Generar Señal y Continuar {}", crate::icons::ICON_ARROW_FORWARD.codepoint))
+                    .strong()
+                    .color(theme.on_accent_primary()),
+            )
+            .fill(theme.accent_blue())
+            .corner_radius(6.0);
+
+            if ui.add(gen_btn).clicked() {
                 self.synthesize_signal();
                 self.current_step = 1;
             }

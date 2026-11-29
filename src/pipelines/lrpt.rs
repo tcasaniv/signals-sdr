@@ -664,9 +664,9 @@ impl LrptPipeline {
 
                         if !self.iq_samples.is_empty() && !is_busy {
                             let tx_btn = egui::Button::new(
-                                RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong().size(13.5).color(Color32::WHITE),
+                                RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong().size(13.5).color(theme.on_accent_primary()),
                             )
-                            .fill(theme.status_success())
+                            .fill(theme.accent_blue())
                             .corner_radius(8.0)
                             .min_size(Vec2::new(0.0, 36.0));
 
