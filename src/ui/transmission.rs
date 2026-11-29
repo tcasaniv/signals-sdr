@@ -1816,22 +1816,28 @@ fn render_rtl_tcp_panel(
                 });
                 ui.add_space(6.0);
 
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Atenuación / Potencia TX Docente:").size(12.5).color(theme.text_primary()));
-                    let att_slider = egui::Slider::new(&mut state.rtl_tcp_attenuation_db, -60.0..=0.0)
-                        .suffix(" dB")
-                        .custom_formatter(|n, _| format!("{:.1} dB", n));
-                    if ui.add(att_slider).changed() && stats.is_running {
-                        state.network_controller.set_tx_attenuation(state.rtl_tcp_attenuation_db);
-                    }
-                    ui.label(RichText::new(if state.rtl_tcp_attenuation_db >= -0.5 {
-                        "(Máxima potencia nominal)"
-                    } else if state.rtl_tcp_attenuation_db <= -40.0 {
-                        "(Señal extremadamente débil)"
-                    } else {
-                        "(Atenuación intermedia)"
-                    }).size(11.0).color(theme.text_secondary()));
-                });
+                let att_note = if state.rtl_tcp_attenuation_db >= -0.5 {
+                    "(Máxima potencia nominal)"
+                } else if state.rtl_tcp_attenuation_db <= -40.0 {
+                    "(Señal extremadamente débil)"
+                } else {
+                    "(Atenuación intermedia)"
+                };
+
+                let att_slider = egui::Slider::new(&mut state.rtl_tcp_attenuation_db, -60.0..=0.0)
+                    .suffix(" dB")
+                    .custom_formatter(|n, _| format!("{:.1} dB", n));
+
+                let att_resp = crate::ui::components::responsive_slider(
+                    ui,
+                    theme,
+                    "Atenuación / Potencia TX Docente:",
+                    att_slider,
+                    Some(att_note),
+                );
+                if att_resp.changed() && stats.is_running {
+                    state.network_controller.set_tx_attenuation(state.rtl_tcp_attenuation_db);
+                }
                 ui.add_space(10.0);
 
                 let active_samples = if let Some(ref r) = state.resampled_samples {

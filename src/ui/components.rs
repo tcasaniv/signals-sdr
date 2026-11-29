@@ -819,12 +819,17 @@ pub fn accordion_section<R>(
                 ], chevron_stroke);
             }
 
-            // Título
+            // Título y badge (con cálculo de espacio para no solapar el checkbox derecho)
+            let has_toggle = options.toggle_enabled.is_some();
+            let right_reserved = if has_toggle { 42.0 } else { 12.0 };
+            let max_content_w = (header_rect.width() - 28.0 - right_reserved).max(40.0);
+
             let title_pos = egui::pos2(header_rect.left() + 26.0, header_rect.center().y);
-            let title_galley = ui.painter().layout_no_wrap(
+            let title_galley = ui.painter().layout(
                 options.title.to_string(),
                 egui::FontId::proportional(13.5),
                 theme.text_primary(),
+                max_content_w,
             );
             let title_w = title_galley.size().x;
             ui.painter().galley(
@@ -833,19 +838,22 @@ pub fn accordion_section<R>(
                 theme.text_primary(),
             );
 
-            // Badge informativo opcional
+            // Badge informativo opcional (sólo si hay espacio suficiente a la izquierda del checkbox)
             if let Some((badge_text, badge_color)) = options.badge {
-                let badge_pos_x = title_pos.x + title_w + 12.0;
+                let badge_pos_x = title_pos.x + title_w + 10.0;
                 let badge_galley = ui.painter().layout_no_wrap(
                     format!("[ {} ]", badge_text),
                     egui::FontId::proportional(11.5),
                     badge_color,
                 );
-                ui.painter().galley(
-                    egui::pos2(badge_pos_x, header_rect.center().y - badge_galley.size().y / 2.0),
-                    badge_galley,
-                    badge_color,
-                );
+                let badge_w = badge_galley.size().x;
+                if badge_pos_x + badge_w <= header_rect.right() - right_reserved {
+                    ui.painter().galley(
+                        egui::pos2(badge_pos_x, header_rect.center().y - badge_galley.size().y / 2.0),
+                        badge_galley,
+                        badge_color,
+                    );
+                }
             }
 
             // Checkbox opcional a la derecha
@@ -1058,4 +1066,69 @@ pub fn dip_switch_8bit(ui: &mut Ui, theme: &AppTheme, byte_val: &mut u8) {
             });
     });
 }
+
+/// Helper responsivo para campos de formulario con etiqueta y control.
+/// Si el ancho disponible es menor que `breakpoint_px` (ej. 380 px), coloca la etiqueta
+/// arriba y el control debajo a ancho completo.
+/// Si hay espacio suficiente, los alinea horizontalmente sin comprimir el control.
+pub fn responsive_field<R>(
+    ui: &mut Ui,
+    label: &str,
+    theme: &AppTheme,
+    breakpoint_px: f32,
+    add_content: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let avail_w = ui.available_width();
+    if avail_w < breakpoint_px {
+        ui.vertical(|ui| {
+            ui.label(RichText::new(label).size(12.5).color(theme.text_primary()));
+            ui.add_space(2.0);
+            add_content(ui)
+        })
+        .inner
+    } else {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(label).size(12.5).color(theme.text_primary()));
+            add_content(ui)
+        })
+        .inner
+    }
+}
+
+/// Helper responsivo para un slider con etiqueta principal y nota/sufijo opcional.
+/// En pantallas estrechas (< 420 px), coloca la etiqueta arriba y el slider + nota abajo ocupando el ancho completo,
+/// evitando que el texto de la nota se aplaste verticalmente letra por letra.
+pub fn responsive_slider<'a>(
+    ui: &mut Ui,
+    theme: &AppTheme,
+    label: &str,
+    slider: egui::Slider<'a>,
+    note: Option<&str>,
+) -> egui::Response {
+    let avail_w = ui.available_width();
+    if avail_w < 430.0 {
+        ui.vertical(|ui| {
+            ui.label(RichText::new(label).size(12.5).color(theme.text_primary()));
+            ui.add_space(3.0);
+            let resp = ui.add(slider);
+            if let Some(note_text) = note {
+                ui.add_space(2.0);
+                ui.label(RichText::new(note_text).size(11.0).color(theme.text_secondary()));
+            }
+            resp
+        })
+        .inner
+    } else {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(label).size(12.5).color(theme.text_primary()));
+            let resp = ui.add(slider);
+            if let Some(note_text) = note {
+                ui.label(RichText::new(note_text).size(11.0).color(theme.text_secondary()));
+            }
+            resp
+        })
+        .inner
+    }
+}
+
 

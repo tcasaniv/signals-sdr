@@ -292,8 +292,7 @@ impl GenericFmPipeline {
                 AccordionOptions::new("Parámetros del Modulador FM").default_open(false),
                 |ui| {
                     // Presets
-                    ui.horizontal(|ui| {
-                        ui.label("Perfil de Modulación:");
+                    crate::ui::components::responsive_field(ui, "Perfil de Modulación:", theme, 420.0, |ui| {
                         let current_preset_name = match self.preset {
                             FmPreset::BroadcastWfm => "Broadcast Comercial WFM (75 kHz dev, 50 us pre-énfasis)",
                             FmPreset::NarrowbandNfm => "VHF/UHF NFM Estándar (5 kHz dev, Canales 25 kHz)",
@@ -303,6 +302,7 @@ impl GenericFmPipeline {
 
                         egui::ComboBox::from_id_salt("fm_preset_combo")
                             .selected_text(current_preset_name)
+                            .width(ui.available_width().min(380.0))
                             .show_ui(ui, |ui| {
                                 if ui
                                     .selectable_value(
@@ -359,14 +359,16 @@ impl GenericFmPipeline {
                     });
 
                     ui.add_space(8.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Desviación Máxima de Frecuencia (Delta f):");
-                        ui.add(egui::Slider::new(&mut self.custom_deviation, 1_000.0..=100_000.0).suffix(" Hz"));
-                    });
+                    crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Desviación Máxima de Frecuencia (Delta f):",
+                        egui::Slider::new(&mut self.custom_deviation, 1_000.0..=100_000.0).suffix(" Hz"),
+                        None,
+                    );
 
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Filtro de Pre-énfasis:");
+                    crate::ui::components::responsive_field(ui, "Filtro de Pre-énfasis:", theme, 420.0, |ui| {
                         let pre_name = match self.pre_emphasis_mode {
                             PreEmphasisMode::None => "Desactivado (Lineal)",
                             PreEmphasisMode::Eu50us => "50 µs (Europa / ITU)",
@@ -382,14 +384,16 @@ impl GenericFmPipeline {
                     });
 
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Desplazamiento IF Portadora (Offset Hz):");
-                        ui.add(egui::Slider::new(&mut self.if_offset_hz, -50_000.0..=50_000.0).suffix(" Hz"));
-                    });
+                    crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Desplazamiento IF Portadora (Offset Hz):",
+                        egui::Slider::new(&mut self.if_offset_hz, -50_000.0..=50_000.0).suffix(" Hz"),
+                        None,
+                    );
 
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Tasa de Modulación Baseband Nativa:");
+                    crate::ui::components::responsive_field(ui, "Tasa de Modulación Baseband Nativa:", theme, 420.0, |ui| {
                         egui::ComboBox::from_id_salt("fm_sdr_rate_combo")
                             .selected_text(format!("{} Sps ({} kHz)", self.sdr_sample_rate, self.sdr_sample_rate / 1000))
                             .show_ui(ui, |ui| {
