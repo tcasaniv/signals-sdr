@@ -622,8 +622,7 @@ impl LrptPipeline {
                     );
                     ui.add_space(8.0);
 
-                    ui.horizontal(|ui| {
-                        ui.label("Tasa de Muestreo SDR I/Q:");
+                    crate::ui::components::responsive_field(ui, "Tasa de Muestreo SDR I/Q:", theme, 420.0, |ui| {
                         egui::ComboBox::from_id_salt("lrpt_sdr_rate_combo")
                             .selected_text(format!("{} Sps ({} kHz)", self.sdr_sample_rate, self.sdr_sample_rate / 1000))
                             .show_ui(ui, |ui| {

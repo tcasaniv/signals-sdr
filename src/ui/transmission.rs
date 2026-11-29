@@ -1737,7 +1737,7 @@ fn render_rtl_tcp_panel(
                 );
                 ui.add_space(10.0);
 
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("Dirección de Escucha:");
                     ui.add(egui::TextEdit::singleline(&mut state.rtl_tcp_host).desired_width(120.0));
                     ui.add_space(8.0);

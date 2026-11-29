@@ -289,8 +289,7 @@ impl GenericAmPipeline {
                 "am_params_phase",
                 AccordionOptions::new("Parámetros del Modulador AM / SSB").default_open(false),
                 |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label("Tipo de Modulación AM:");
+                    crate::ui::components::responsive_field(ui, "Tipo de Modulación AM:", theme, 420.0, |ui| {
                         let am_mode_name = match self.am_mode {
                             AmMode::DsbFc => "DSB-FC (Portadora Completa - Broadcast / Aviación)",
                             AmMode::DsbSc => "DSB-SC (Portadora Suprimida)",
@@ -300,6 +299,7 @@ impl GenericAmPipeline {
 
                         egui::ComboBox::from_id_salt("am_mode_combo")
                             .selected_text(am_mode_name)
+                            .width(ui.available_width().min(380.0))
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(&mut self.am_mode, AmMode::DsbFc, "DSB-FC (Portadora Completa)");
                                 ui.selectable_value(&mut self.am_mode, AmMode::DsbSc, "DSB-SC (Portadora Suprimida)");
@@ -310,21 +310,26 @@ impl GenericAmPipeline {
 
                     ui.add_space(6.0);
                     if self.am_mode == AmMode::DsbFc {
-                        ui.horizontal(|ui| {
-                            ui.label("Índice de modulación (m):");
-                            ui.add(egui::Slider::new(&mut self.modulation_index, 0.05..=1.5).text(" (1.0 = 100%)"));
-                        });
+                        crate::ui::components::responsive_slider(
+                            ui,
+                            theme,
+                            "Índice de modulación (m):",
+                            egui::Slider::new(&mut self.modulation_index, 0.05..=1.5).text(" (1.0 = 100%)"),
+                            None,
+                        );
+                        ui.add_space(6.0);
                     }
 
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Desplazamiento IF Portadora (Offset Hz):");
-                        ui.add(egui::Slider::new(&mut self.if_offset_hz, -50_000.0..=50_000.0).suffix(" Hz"));
-                    });
+                    crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Desplazamiento IF Portadora (Offset Hz):",
+                        egui::Slider::new(&mut self.if_offset_hz, -50_000.0..=50_000.0).suffix(" Hz"),
+                        None,
+                    );
 
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Tasa de Modulación Baseband Nativa:");
+                    crate::ui::components::responsive_field(ui, "Tasa de Modulación Baseband Nativa:", theme, 420.0, |ui| {
                         egui::ComboBox::from_id_salt("am_sdr_rate_combo")
                             .selected_text(format!("{} Sps ({} kHz)", self.sdr_sample_rate, self.sdr_sample_rate / 1000))
                             .show_ui(ui, |ui| {

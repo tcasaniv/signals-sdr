@@ -611,14 +611,16 @@ impl GenericSstvPipeline {
                     .with_badge(badge_text_3, badge_color_3)
                     .default_open(false),
                 |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Desviación de frecuencia FM:");
-                        ui.add(egui::Slider::new(&mut self.fm_deviation_hz, 2_500.0..=25_000.0).suffix(" Hz"));
-                    });
+                    crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Desviación de frecuencia FM:",
+                        egui::Slider::new(&mut self.fm_deviation_hz, 2_500.0..=25_000.0).suffix(" Hz"),
+                        None,
+                    );
 
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Tasa de Modulación Baseband Nativa:");
+                    crate::ui::components::responsive_field(ui, "Tasa de Modulación Baseband Nativa:", theme, 420.0, |ui| {
                         egui::ComboBox::from_id_salt("generic_sstv_sdr_rate_combo")
                             .selected_text(format!("{} Sps ({} kHz)", self.sdr_sample_rate, self.sdr_sample_rate / 1000))
                             .show_ui(ui, |ui| {

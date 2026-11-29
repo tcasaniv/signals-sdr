@@ -328,26 +328,35 @@ impl DigitalModPipeline {
                     });
 
                     ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Velocidad de Símbolos (Baudios):");
-                        if ui.add(egui::Slider::new(&mut self.baud_rate, 100.0..=19200.0).logarithmic(true)).changed() {
-                            self.modulate_signal();
-                        }
-                    });
+                    let baud_resp = crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Velocidad de Símbolos (Baudios):",
+                        egui::Slider::new(&mut self.baud_rate, 100.0..=19200.0).logarithmic(true),
+                        None,
+                    );
+                    if baud_resp.changed() {
+                        self.modulate_signal();
+                    }
 
                     match self.scheme {
                         DigitalModScheme::Fsk2 | DigitalModScheme::Fsk4 => {
-                            ui.horizontal(|ui| {
-                                ui.label("Desviación de Frecuencia (Hz):");
-                                if ui.add(egui::Slider::new(&mut self.fsk_deviation, 100.0..=10000.0)).changed() {
-                                    self.modulate_signal();
-                                }
-                            });
+                            ui.add_space(6.0);
+                            let fsk_resp = crate::ui::components::responsive_slider(
+                                ui,
+                                theme,
+                                "Desviación de Frecuencia (Hz):",
+                                egui::Slider::new(&mut self.fsk_deviation, 100.0..=10000.0),
+                                None,
+                            );
+                            if fsk_resp.changed() {
+                                self.modulate_signal();
+                            }
                         }
                         DigitalModScheme::Bpsk | DigitalModScheme::Qpsk => {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label("Filtro Conformador:");
-                                let mut filter_changed = false;
+                            ui.add_space(6.0);
+                            let mut filter_changed = false;
+                            crate::ui::components::responsive_field(ui, "Filtro Conformador:", theme, 420.0, |ui| {
                                 egui::ComboBox::from_id_salt("digital_mod_pulse_filter_sel")
                                     .selected_text(self.pulse_filter.name())
                                     .show_ui(ui, |ui| {
@@ -357,18 +366,25 @@ impl DigitalModPipeline {
                                         filter_changed |= ui.selectable_value(&mut self.pulse_filter, crate::ui::virtual_sink::PulseFilterType::Rectangular, crate::ui::virtual_sink::PulseFilterType::Rectangular.name()).changed();
                                         filter_changed |= ui.selectable_value(&mut self.pulse_filter, crate::ui::virtual_sink::PulseFilterType::None, crate::ui::virtual_sink::PulseFilterType::None.name()).changed();
                                     });
+                            });
 
-                                if filter_changed {
+                            if filter_changed {
+                                self.modulate_signal();
+                            }
+
+                            if self.pulse_filter == crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine || self.pulse_filter == crate::ui::virtual_sink::PulseFilterType::RaisedCosine {
+                                ui.add_space(6.0);
+                                let rrc_resp = crate::ui::components::responsive_slider(
+                                    ui,
+                                    theme,
+                                    "Roll-off Alpha (α):",
+                                    egui::Slider::new(&mut self.rrc_alpha, 0.05..=1.0).step_by(0.05),
+                                    None,
+                                );
+                                if rrc_resp.changed() {
                                     self.modulate_signal();
                                 }
-
-                                if self.pulse_filter == crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine || self.pulse_filter == crate::ui::virtual_sink::PulseFilterType::RaisedCosine {
-                                    ui.label("Roll-off Alpha (α):");
-                                    if ui.add(egui::Slider::new(&mut self.rrc_alpha, 0.05..=1.0).step_by(0.05)).changed() {
-                                        self.modulate_signal();
-                                    }
-                                }
-                            });
+                            }
                         }
                         _ => {}
                     }

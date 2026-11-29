@@ -161,35 +161,54 @@ impl SignalGenPipeline {
 
                     ui.add_space(8.0);
                     if self.wf_type != SignalGenType::GaussianNoise && self.wf_type != SignalGenType::UniformNoise {
-                        ui.horizontal(|ui| {
-                            ui.label("Frecuencia (Hz):");
-                            ui.add(egui::Slider::new(&mut self.frequency, 10.0..=20000.0).logarithmic(true));
-                        });
+                        crate::ui::components::responsive_slider(
+                            ui,
+                            theme,
+                            "Frecuencia (Hz):",
+                            egui::Slider::new(&mut self.frequency, 10.0..=20000.0).logarithmic(true),
+                            None,
+                        );
+                        ui.add_space(4.0);
                     }
 
                     if self.wf_type == SignalGenType::Chirp {
-                        ui.horizontal(|ui| {
-                            ui.label("Frecuencia Final (Hz):");
-                            ui.add(egui::Slider::new(&mut self.f_end, 100.0..=24000.0).logarithmic(true));
-                        });
+                        crate::ui::components::responsive_slider(
+                            ui,
+                            theme,
+                            "Frecuencia Final (Hz):",
+                            egui::Slider::new(&mut self.f_end, 100.0..=24000.0).logarithmic(true),
+                            None,
+                        );
+                        ui.add_space(4.0);
                     }
 
                     if self.wf_type == SignalGenType::Square {
-                        ui.horizontal(|ui| {
-                            ui.label("Ciclo de Trabajo (Duty Cycle):");
-                            ui.add(egui::Slider::new(&mut self.duty_cycle, 0.05..=0.95));
-                        });
+                        crate::ui::components::responsive_slider(
+                            ui,
+                            theme,
+                            "Ciclo de Trabajo (Duty Cycle):",
+                            egui::Slider::new(&mut self.duty_cycle, 0.05..=0.95),
+                            None,
+                        );
+                        ui.add_space(4.0);
                     }
 
-                    ui.horizontal(|ui| {
-                        ui.label("Amplitud:");
-                        ui.add(egui::Slider::new(&mut self.amplitude, 0.05..=1.0));
-                    });
+                    crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Amplitud:",
+                        egui::Slider::new(&mut self.amplitude, 0.05..=1.0),
+                        None,
+                    );
 
-                    ui.horizontal(|ui| {
-                        ui.label("Duración (segundos):");
-                        ui.add(egui::Slider::new(&mut self.duration_secs, 0.1..=5.0));
-                    });
+                    ui.add_space(4.0);
+                    crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Duración (segundos):",
+                        egui::Slider::new(&mut self.duration_secs, 0.1..=5.0),
+                        None,
+                    );
                 });
 
             ui.add_space(10.0);

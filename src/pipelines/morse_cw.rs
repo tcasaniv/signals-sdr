@@ -160,20 +160,31 @@ impl MorseCwPipeline {
                     ui.label(RichText::new(&self.morse_preview).monospace().size(13.0).color(theme.trace_i()));
 
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Velocidad de Transmisión (WPM):");
-                        ui.add(egui::Slider::new(&mut self.wpm, 5.0..=45.0));
-                    });
+                    crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Velocidad de Transmisión (WPM):",
+                        egui::Slider::new(&mut self.wpm, 5.0..=45.0),
+                        None,
+                    );
 
-                    ui.horizontal(|ui| {
-                        ui.label("Frecuencia Sidetone (Hz):");
-                        ui.add(egui::Slider::new(&mut self.tone_freq_hz, 400.0..=1200.0));
-                    });
+                    ui.add_space(4.0);
+                    crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Frecuencia Sidetone (Hz):",
+                        egui::Slider::new(&mut self.tone_freq_hz, 400.0..=1200.0),
+                        None,
+                    );
 
-                    ui.horizontal(|ui| {
-                        ui.label("Rampa Anti-clicks (ms):");
-                        ui.add(egui::Slider::new(&mut self.rise_fall_ms, 1.0..=10.0));
-                    });
+                    ui.add_space(4.0);
+                    crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Rampa Anti-clicks (ms):",
+                        egui::Slider::new(&mut self.rise_fall_ms, 1.0..=10.0),
+                        None,
+                    );
 
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
