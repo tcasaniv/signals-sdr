@@ -8,7 +8,7 @@
 //! 5. Métricas avanzadas de señal (Potencia RMS, PAPR, SNR estimado, DC offset).
 
 use crate::icons;
-use crate::theme::AppTheme;
+use crate::theme::{AppTheme, ThemeId};
 use crate::ui::spectrogram::{
     draw_dashed_line_horizontal, draw_dashed_line_vertical, draw_line_horizontal,
     draw_line_segment, draw_line_vertical, draw_rect_filled, draw_rect_outline, draw_text_on_image,
@@ -1401,20 +1401,20 @@ impl VirtualSinkModal {
                     }
                     let is_active = self.active_tab == tab;
                     let bg_color = if is_active {
-                        theme.active_pill()
+                        theme.accent_primary()
                     } else {
-                        theme.card_bg()
+                        theme.surface_subtle()
                     };
                     let stroke = Stroke::new(
                         1.0,
-                        if is_active { theme.accent_blue() } else { theme.card_border() },
+                        if is_active { theme.accent_primary() } else { theme.card_border() },
                     );
 
                     let pill = egui::Button::new(
                         RichText::new(format!("{} {}", tab.icon(), tab.name()))
                             .strong()
                             .size(12.0)
-                            .color(if is_active { theme.accent_blue() } else { theme.text_secondary() }),
+                            .color(if is_active { theme.on_accent_primary() } else { theme.text_secondary() }),
                     )
                     .fill(bg_color)
                     .stroke(stroke)
@@ -3315,8 +3315,23 @@ impl VirtualSinkModal {
                     } else {
                         format!("{} Play", icons::ICON_PLAY_ARROW.codepoint)
                     };
-                    let play_btn = egui::Button::new(RichText::new(play_label).strong().size(11.0).color(Color32::WHITE))
-                        .fill(if self.is_playing { Color32::from_rgb(220, 38, 38) } else { theme.accent_blue() })
+                    let play_bg = if self.is_playing {
+                        theme.accent_red()
+                    } else {
+                        theme.accent_blue()
+                    };
+                    let play_fg = if self.is_playing {
+                        // Para alerta/pausa en temas monocromáticos o con fondo claro
+                        if theme.id == ThemeId::CrtPhosphor || theme.id == ThemeId::AmberRadar {
+                            theme.on_accent_primary()
+                        } else {
+                            Color32::WHITE
+                        }
+                    } else {
+                        theme.on_accent_primary()
+                    };
+                    let play_btn = egui::Button::new(RichText::new(play_label).strong().size(11.0).color(play_fg))
+                        .fill(play_bg)
                         .corner_radius(6.0);
                     if ui.add(play_btn).clicked() {
                         self.is_playing = !self.is_playing;
@@ -3405,8 +3420,22 @@ impl VirtualSinkModal {
                     } else {
                         format!("{} Reproducir", icons::ICON_PLAY_ARROW.codepoint)
                     };
-                    let play_btn = egui::Button::new(RichText::new(play_label).strong().size(12.0).color(Color32::WHITE))
-                        .fill(if self.is_playing { Color32::from_rgb(220, 38, 38) } else { theme.accent_blue() })
+                    let play_bg = if self.is_playing {
+                        theme.accent_red()
+                    } else {
+                        theme.accent_blue()
+                    };
+                    let play_fg = if self.is_playing {
+                        if theme.id == ThemeId::CrtPhosphor || theme.id == ThemeId::AmberRadar {
+                            theme.on_accent_primary()
+                        } else {
+                            Color32::WHITE
+                        }
+                    } else {
+                        theme.on_accent_primary()
+                    };
+                    let play_btn = egui::Button::new(RichText::new(play_label).strong().size(12.0).color(play_fg))
+                        .fill(play_bg)
                         .corner_radius(6.0);
                     if ui.add(play_btn).clicked() {
                         self.is_playing = !self.is_playing;
@@ -3493,10 +3522,10 @@ impl VirtualSinkModal {
                         let preset_btn = egui::Button::new(
                             RichText::new(btn_txt)
                                 .size(11.5)
-                                .color(if is_active { theme.accent_blue() } else { theme.text_primary() })
+                                .color(if is_active { theme.on_accent_primary() } else { theme.text_primary() })
                         )
-                        .fill(if is_active { theme.active_pill() } else { theme.surface_subtle() })
-                        .stroke(Stroke::new(1.0, if is_active { theme.accent_blue() } else { theme.card_border() }))
+                        .fill(if is_active { theme.accent_primary() } else { theme.surface_subtle() })
+                        .stroke(Stroke::new(1.0, if is_active { theme.accent_primary() } else { theme.card_border() }))
                         .corner_radius(6.0);
 
                         let tooltip = if is_active {
@@ -3528,8 +3557,22 @@ impl VirtualSinkModal {
                 } else {
                     format!("{} Reproducir", icons::ICON_PLAY_ARROW.codepoint)
                 };
-                let play_btn = egui::Button::new(RichText::new(play_label).strong().size(12.0).color(Color32::WHITE))
-                    .fill(if self.is_playing { Color32::from_rgb(220, 38, 38) } else { theme.accent_blue() })
+                let play_bg = if self.is_playing {
+                    theme.accent_red()
+                } else {
+                    theme.accent_blue()
+                };
+                let play_fg = if self.is_playing {
+                    if theme.id == ThemeId::CrtPhosphor || theme.id == ThemeId::AmberRadar {
+                        theme.on_accent_primary()
+                    } else {
+                        Color32::WHITE
+                    }
+                } else {
+                    theme.on_accent_primary()
+                };
+                let play_btn = egui::Button::new(RichText::new(play_label).strong().size(12.0).color(play_fg))
+                    .fill(play_bg)
                     .corner_radius(6.0);
                 if ui.add(play_btn).clicked() {
                     self.is_playing = !self.is_playing;
@@ -3617,10 +3660,10 @@ impl VirtualSinkModal {
                     let preset_btn = egui::Button::new(
                         RichText::new(btn_txt)
                             .size(11.5)
-                            .color(if is_active { theme.accent_blue() } else { theme.text_primary() })
+                            .color(if is_active { theme.on_accent_primary() } else { theme.text_primary() })
                     )
-                    .fill(if is_active { theme.active_pill() } else { theme.surface_subtle() })
-                    .stroke(Stroke::new(1.0, if is_active { theme.accent_blue() } else { theme.card_border() }))
+                    .fill(if is_active { theme.accent_primary() } else { theme.surface_subtle() })
+                    .stroke(Stroke::new(1.0, if is_active { theme.accent_primary() } else { theme.card_border() }))
                     .corner_radius(6.0);
 
                     let tooltip = if is_active {

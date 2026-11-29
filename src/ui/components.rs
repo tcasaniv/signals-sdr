@@ -377,7 +377,13 @@ pub fn image_input_card(
                     if slot.is_some() {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let remove_label = format!("{} Quitar", crate::icons::ICON_CLOSE.codepoint);
-                            if ui.button(RichText::new(remove_label).size(11.5).color(theme.accent_red())).clicked() {
+                            let remove_btn = egui::Button::new(
+                                RichText::new(remove_label).size(11.5).color(theme.accent_red())
+                            )
+                            .fill(theme.surface_subtle())
+                            .stroke(Stroke::new(1.0, theme.card_border()))
+                            .corner_radius(6.0);
+                            if ui.add(remove_btn).clicked() {
                                 slot.clear();
                                 resp.removed = true;
                             }

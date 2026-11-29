@@ -505,7 +505,7 @@ pub fn render_spectrogram_widget(
                             RichText::new("Guardar Espectrograma (.png)")
                                 .strong()
                                 .size(12.5)
-                                .color(Color32::WHITE),
+                                .color(theme.on_accent_primary()),
                         )
                         .fill(theme.accent_blue())
                         .corner_radius(6.0);
@@ -571,7 +571,7 @@ pub fn render_spectrogram_widget(
                                 RichText::new("Guardar Espectrograma (.png)")
                                     .strong()
                                     .size(12.5)
-                                    .color(Color32::WHITE),
+                                    .color(theme.on_accent_primary()),
                             )
                             .fill(theme.accent_blue())
                             .corner_radius(6.0);

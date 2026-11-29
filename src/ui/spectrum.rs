@@ -281,7 +281,7 @@ pub fn render_signal_visualizer(
                             RichText::new(btn_label)
                                 .strong()
                                 .size(11.5)
-                                .color(Color32::WHITE),
+                                .color(theme.on_accent_primary()),
                         )
                         .fill(theme.accent_blue())
                         .corner_radius(6.0);
@@ -363,7 +363,7 @@ pub fn render_signal_visualizer(
                                 RichText::new(btn_label)
                                     .strong()
                                     .size(11.5)
-                                    .color(Color32::WHITE),
+                                    .color(theme.on_accent_primary()),
                             )
                             .fill(theme.accent_blue())
                             .corner_radius(6.0);
@@ -631,7 +631,7 @@ pub fn render_audio_waveform(
                             RichText::new(btn_label)
                                 .strong()
                                 .size(11.5)
-                                .color(Color32::WHITE),
+                                .color(theme.on_accent_primary()),
                         )
                         .fill(theme.accent_blue())
                         .corner_radius(6.0);
@@ -712,7 +712,7 @@ pub fn render_audio_waveform(
                                 RichText::new(btn_label)
                                     .strong()
                                     .size(11.5)
-                                    .color(Color32::WHITE),
+                                    .color(theme.on_accent_primary()),
                             )
                             .fill(theme.accent_blue())
                             .corner_radius(6.0);

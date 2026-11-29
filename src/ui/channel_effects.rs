@@ -884,17 +884,28 @@ fn render_with_effects_view(
                     } else {
                         next_label
                     };
-                    if ui
-                        .add_enabled(
-                            !state.is_computing,
-                            egui::Button::new(
-                                RichText::new(btn_text)
-                                    .strong()
-                                    .size(13.0),
-                            ),
-                        )
-                        .clicked()
-                    {
+
+                    let can_click = !state.is_computing;
+                    let (fill_col, stroke_col, text_col) = if state.is_computing {
+                        (theme.surface_subtle(), Stroke::new(1.0, theme.card_border()), theme.text_secondary())
+                    } else if state.is_dirty || state.processed_iq.is_empty() {
+                        // Listo para computar y continuar
+                        (theme.accent_primary(), Stroke::NONE, theme.on_accent_primary())
+                    } else {
+                        // Ya procesado, avance limpio
+                        (theme.accent_primary(), Stroke::NONE, theme.on_accent_primary())
+                    };
+
+                    let btn = egui::Button::new(
+                        RichText::new(btn_text)
+                            .strong()
+                            .size(13.0)
+                            .color(text_col),
+                    )
+                    .fill(fill_col)
+                    .stroke(stroke_col);
+
+                    if ui.add_enabled(can_click, btn).clicked() {
                         // Si está sucio o vacío, disparar cómputo íntegro en segundo plano
                         if (state.processed_iq.is_empty() || state.is_dirty) && !state.is_computing {
                             state.is_computing = true;

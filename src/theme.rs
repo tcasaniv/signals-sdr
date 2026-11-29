@@ -58,10 +58,12 @@ impl AppTheme {
             visuals.panel_fill = self.surface_subtle();
             visuals.faint_bg_color = self.surface_container_high();
             visuals.extreme_bg_color = self.plot_bg();
-            visuals.override_text_color = Some(self.text_primary());
+            visuals.override_text_color = None; // No forzar texto globalmente para permitir que los widgets usen fg_stroke
             visuals.hyperlink_color = self.accent_primary();
             visuals.selection.bg_fill = self.accent_primary();
             visuals.selection.stroke = egui::Stroke::NONE;
+            visuals.window_stroke = Stroke::new(1.0, self.card_border());
+            visuals.disabled_alpha = 0.45;
             visuals.widgets.noninteractive.bg_fill = self.card_bg();
             visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, self.text_secondary());
             visuals.widgets.inactive.bg_fill = self.surface_container_high();
@@ -69,7 +71,7 @@ impl AppTheme {
             visuals.widgets.hovered.bg_fill = self.active_pill();
             visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, self.text_primary());
             visuals.widgets.active.bg_fill = self.accent_primary();
-            visuals.widgets.active.fg_stroke.color = on_accent;
+            visuals.widgets.active.fg_stroke = Stroke::new(1.0, on_accent);
             visuals.widgets.open.bg_fill = self.surface_container_high();
             visuals.widgets.open.fg_stroke = Stroke::new(1.0, self.text_primary());
             ctx.set_visuals(visuals);
@@ -79,10 +81,12 @@ impl AppTheme {
             visuals.panel_fill = self.surface_subtle();
             visuals.faint_bg_color = self.surface_subtle();
             visuals.extreme_bg_color = self.plot_bg();
-            visuals.override_text_color = Some(self.text_primary());
+            visuals.override_text_color = None; // No forzar texto globalmente para permitir que los widgets usen fg_stroke
             visuals.hyperlink_color = self.accent_primary();
             visuals.selection.bg_fill = self.accent_primary();
             visuals.selection.stroke = egui::Stroke::NONE;
+            visuals.window_stroke = Stroke::new(1.0, self.card_border());
+            visuals.disabled_alpha = 0.45;
             visuals.widgets.noninteractive.bg_fill = self.surface_subtle();
             visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, self.text_secondary());
             visuals.widgets.inactive.bg_fill = self.surface_container_high();
@@ -90,7 +94,7 @@ impl AppTheme {
             visuals.widgets.hovered.bg_fill = self.active_pill();
             visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, self.text_primary());
             visuals.widgets.active.bg_fill = self.accent_primary();
-            visuals.widgets.active.fg_stroke.color = on_accent;
+            visuals.widgets.active.fg_stroke = Stroke::new(1.0, on_accent);
             visuals.widgets.open.bg_fill = self.surface_container_high();
             visuals.widgets.open.fg_stroke = Stroke::new(1.0, self.text_primary());
             ctx.set_visuals(visuals);
