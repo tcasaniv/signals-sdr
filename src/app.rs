@@ -831,9 +831,14 @@ impl SignalsSdrApp {
         let badge_size = Vec2::new(82.0, 24.0);
         let (rect, _) = ui.allocate_exact_size(badge_size, egui::Sense::hover());
 
-        // Fondo y borde del badge activo
-        ui.painter().rect_filled(rect, 12.0, theme.accent_primary().gamma_multiply(0.18));
-        ui.painter().rect_stroke(rect, 12.0, Stroke::new(1.0, theme.accent_primary()), egui::StrokeKind::Inside);
+        // Fondo y borde del badge activo con contraste sólido y legible
+        let badge_bg = if theme.is_dark() {
+            theme.accent_primary().gamma_multiply(0.22)
+        } else {
+            theme.accent_primary().gamma_multiply(0.14)
+        };
+        ui.painter().rect_filled(rect, 12.0, badge_bg);
+        ui.painter().rect_stroke(rect, 12.0, Stroke::new(1.2, theme.accent_primary()), egui::StrokeKind::Inside);
 
         // Icono vectorial de verificación (✓)
         let check_rect = egui::Rect::from_center_size(

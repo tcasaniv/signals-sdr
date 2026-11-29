@@ -932,25 +932,50 @@ pub fn dip_switch_8bit(ui: &mut Ui, theme: &AppTheme, byte_val: &mut u8) {
             .corner_radius(8.0)
             .inner_margin(12.0)
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("DIP Switch de 8 Bits (Datos en Paralelo)")
-                            .strong()
-                            .size(13.0)
-                            .color(theme.accent_blue()),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(RichText::new("Invertir").size(11.0)).clicked() {
-                            *byte_val = !*byte_val;
-                        }
-                        if ui.button(RichText::new("Limpiar (0x00)").size(11.0)).clicked() {
-                            *byte_val = 0;
-                        }
-                        if ui.button(RichText::new("Todos (0xFF)").size(11.0)).clicked() {
-                            *byte_val = 0xFF;
-                        }
+                let avail_header_w = ui.available_width();
+                if avail_header_w < 500.0 {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new("DIP Switch de 8 Bits (Datos en Paralelo)")
+                                .strong()
+                                .size(13.0)
+                                .color(theme.accent_blue()),
+                        );
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                            if ui.button(RichText::new("Invertir").size(11.0)).clicked() {
+                                *byte_val = !*byte_val;
+                            }
+                            if ui.button(RichText::new("Limpiar (0x00)").size(11.0)).clicked() {
+                                *byte_val = 0;
+                            }
+                            if ui.button(RichText::new("Todos (0xFF)").size(11.0)).clicked() {
+                                *byte_val = 0xFF;
+                            }
+                        });
                     });
-                });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("DIP Switch de 8 Bits (Datos en Paralelo)")
+                                .strong()
+                                .size(13.0)
+                                .color(theme.accent_blue()),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(RichText::new("Invertir").size(11.0)).clicked() {
+                                *byte_val = !*byte_val;
+                            }
+                            if ui.button(RichText::new("Limpiar (0x00)").size(11.0)).clicked() {
+                                *byte_val = 0;
+                            }
+                            if ui.button(RichText::new("Todos (0xFF)").size(11.0)).clicked() {
+                                *byte_val = 0xFF;
+                            }
+                        });
+                    });
+                }
 
                 ui.add_space(8.0);
 

@@ -54,14 +54,15 @@ pub fn render_quick_origin_selector(ui: &mut Ui, theme: &AppTheme, current_forma
 
                 for (name, fmt) in presets {
                     let is_active = *current_format == fmt;
+                    let text_color = if is_active {
+                        theme.on_accent_primary()
+                    } else {
+                        theme.text_primary()
+                    };
                     if ui
                         .selectable_label(
                             is_active,
-                            RichText::new(name).size(11.0).color(if is_active {
-                                theme.accent_green()
-                            } else {
-                                theme.text_primary()
-                            }),
+                            RichText::new(name).size(11.0).color(text_color),
                         )
                         .clicked()
                     {
@@ -341,7 +342,12 @@ pub fn render_load_in_external_software_guide(
                     ];
                     for tool in tools {
                         let is_selected = *selected_tool == tool;
-                        if ui.selectable_label(is_selected, RichText::new(tool.label()).size(11.5)).clicked() {
+                        let text_color = if is_selected {
+                            theme.on_accent_primary()
+                        } else {
+                            theme.text_primary()
+                        };
+                        if ui.selectable_label(is_selected, RichText::new(tool.label()).size(11.5).color(text_color)).clicked() {
                             *selected_tool = tool;
                         }
                     }
