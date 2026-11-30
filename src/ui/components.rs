@@ -1162,4 +1162,31 @@ pub fn responsive_slider<'a>(
     }
 }
 
+/// Helper estándar para botones de acción principal (Continuar, Procesar, etc.).
+/// Garantiza fondo de acento primario y contraste perfecto de texto (on_accent_primary).
+pub fn button_primary(ui: &mut Ui, theme: &AppTheme, text: impl Into<String>) -> egui::Response {
+    let btn = egui::Button::new(
+        RichText::new(text.into())
+            .strong()
+            .size(13.0)
+            .color(theme.on_accent_primary()),
+    )
+    .fill(theme.accent_primary())
+    .corner_radius(6.0);
+    ui.add(btn)
+}
+
+/// Helper estándar para botones secundarios interactivos.
+pub fn button_secondary(ui: &mut Ui, theme: &AppTheme, text: impl Into<String>) -> egui::Response {
+    let btn = egui::Button::new(
+        RichText::new(text.into())
+            .size(12.0)
+            .color(theme.text_primary()),
+    )
+    .fill(theme.surface_subtle())
+    .stroke(Stroke::new(1.0, theme.card_border()))
+    .corner_radius(6.0);
+    ui.add(btn)
+}
+
 

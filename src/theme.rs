@@ -61,7 +61,7 @@ impl AppTheme {
             visuals.override_text_color = None; // No forzar texto globalmente para permitir que los widgets usen fg_stroke
             visuals.hyperlink_color = self.accent_primary();
             visuals.selection.bg_fill = self.accent_primary();
-            visuals.selection.stroke = egui::Stroke::NONE;
+            visuals.selection.stroke = Stroke::new(1.0, on_accent);
             visuals.window_stroke = Stroke::new(1.0, self.card_border());
             visuals.disabled_alpha = 0.45;
             visuals.widgets.noninteractive.bg_fill = self.card_bg();
@@ -84,7 +84,7 @@ impl AppTheme {
             visuals.override_text_color = None; // No forzar texto globalmente para permitir que los widgets usen fg_stroke
             visuals.hyperlink_color = self.accent_primary();
             visuals.selection.bg_fill = self.accent_primary();
-            visuals.selection.stroke = egui::Stroke::NONE;
+            visuals.selection.stroke = Stroke::new(1.0, on_accent);
             visuals.window_stroke = Stroke::new(1.0, self.card_border());
             visuals.disabled_alpha = 0.45;
             visuals.widgets.noninteractive.bg_fill = self.surface_subtle();

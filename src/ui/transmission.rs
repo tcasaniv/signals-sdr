@@ -8,7 +8,7 @@ use crate::sdr::{
     NetworkTxController, SdrBackend, SdrDeviceOption, SdrHardwareType,
     SdrTransmissionController, TransmissionStatus, TxConfig,
 };
-use crate::theme::AppTheme;
+use crate::theme::{AppTheme, ThemeId};
 use egui::{Color32, Frame, RichText, Stroke, Ui, Vec2};
 use std::path::PathBuf;
 
@@ -1154,10 +1154,15 @@ fn render_sdr_panel(
                 ui.horizontal_wrapped(|ui| {
                     if is_transmitting {
                         let stop_label = format!("{} Detener Transmisión", icons::ICON_STOP.codepoint);
+                        let stop_fg = if theme.id == ThemeId::CrtPhosphor || theme.id == ThemeId::AmberRadar {
+                            theme.on_accent_primary()
+                        } else {
+                            Color32::WHITE
+                        };
                         let stop_btn = egui::Button::new(
-                            RichText::new(stop_label).strong().size(14.0).color(Color32::WHITE),
+                            RichText::new(stop_label).strong().size(14.0).color(stop_fg),
                         )
-                        .fill(Color32::from_rgb(220, 38, 38))
+                        .fill(theme.accent_red())
                         .corner_radius(6.0);
 
                         if ui.add(stop_btn).clicked() {
@@ -1594,12 +1599,17 @@ fn render_gnuradio_panel(
                 let can_transmit = !active_samples.is_empty() && !needs_resample;
 
                 if stats.is_running {
+                    let stop_fg = if theme.id == ThemeId::CrtPhosphor || theme.id == ThemeId::AmberRadar {
+                        theme.on_accent_primary()
+                    } else {
+                        Color32::WHITE
+                    };
                     let stop_btn = egui::Button::new(
                         RichText::new(format!("{} Detener Streaming GNU Radio", icons::ICON_STOP.codepoint))
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(stop_fg),
                     )
-                    .fill(Color32::from_rgb(220, 38, 38))
+                    .fill(theme.accent_red())
                     .corner_radius(6.0)
                     .min_size(Vec2::new(240.0, 34.0));
 
@@ -1610,7 +1620,7 @@ fn render_gnuradio_panel(
                     let start_btn = egui::Button::new(
                         RichText::new(format!("{} Iniciar Streaming hacia GNU Radio", icons::ICON_PLAY_ARROW.codepoint))
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(theme.on_accent_primary()),
                     )
                     .fill(theme.accent_blue())
                     .corner_radius(6.0)
@@ -1858,13 +1868,18 @@ fn render_rtl_tcp_panel(
                 let can_start = !active_samples.is_empty() && !needs_resample;
 
                 if stats.is_running {
+                    let stop_fg = if theme.id == ThemeId::CrtPhosphor || theme.id == ThemeId::AmberRadar {
+                        theme.on_accent_primary()
+                    } else {
+                        Color32::WHITE
+                    };
                     ui.horizontal_wrapped(|ui| {
                         let stop_btn = egui::Button::new(
                             RichText::new(format!("{} Detener Servidor RTL-TCP", icons::ICON_STOP.codepoint))
                                 .strong()
-                                .color(Color32::WHITE),
+                                .color(stop_fg),
                         )
-                        .fill(Color32::from_rgb(220, 38, 38))
+                        .fill(theme.accent_red())
                         .corner_radius(6.0)
                         .min_size(Vec2::new(200.0, 34.0));
 
@@ -1875,7 +1890,7 @@ fn render_rtl_tcp_panel(
                         let retrans_btn = egui::Button::new(
                             RichText::new(format!("{} Re-transmitir Señal", icons::ICON_REPLAY.codepoint))
                                 .strong()
-                                .color(Color32::WHITE),
+                                .color(theme.on_accent_primary()),
                         )
                         .fill(theme.accent_blue())
                         .corner_radius(6.0)
@@ -1889,7 +1904,7 @@ fn render_rtl_tcp_panel(
                     let start_btn = egui::Button::new(
                         RichText::new(format!("{} Iniciar Servidor RTL-TCP", icons::ICON_ROUTER.codepoint))
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(theme.on_accent_primary()),
                     )
                     .fill(theme.accent_blue())
                     .corner_radius(6.0)
@@ -2056,7 +2071,7 @@ fn render_virtual_sink_panel(
                     ))
                     .strong()
                     .size(13.5)
-                    .color(Color32::WHITE),
+                    .color(theme.on_accent_primary()),
                 )
                 .fill(theme.accent_blue())
                 .corner_radius(8.0)

@@ -159,7 +159,7 @@ impl HrptPipeline {
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
                         let gen_btn = egui::Button::new(
-                            RichText::new("Sintetizar Señal BPSK HRPT").strong().color(Color32::WHITE),
+                            RichText::new("Sintetizar Señal BPSK HRPT").strong().color(theme.on_accent_primary()),
                         )
                         .fill(theme.accent_blue())
                         .corner_radius(6.0);
@@ -169,7 +169,7 @@ impl HrptPipeline {
                         }
 
                         if !self.iq_samples.is_empty() {
-                            if ui.button(RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
+                            if crate::ui::components::button_primary(ui, theme, format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).clicked() {
                                 self.current_step = 2;
                             }
                         }

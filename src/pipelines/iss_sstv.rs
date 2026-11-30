@@ -277,7 +277,7 @@ impl IssSstvPipeline {
                     RichText::new(format!("Continuar a Codificación {}", crate::icons::ICON_ARROW_FORWARD.codepoint))
                         .strong()
                         .size(13.5)
-                        .color(Color32::WHITE),
+                        .color(theme.on_accent_primary()),
                 )
                 .fill(theme.accent_blue())
                 .corner_radius(8.0)
@@ -313,7 +313,7 @@ impl IssSstvPipeline {
                                 });
                             } else {
                                 let auto_btn = egui::Button::new(
-                                    RichText::new("Procesar Todo").strong().color(Color32::WHITE),
+                                    RichText::new("Procesar Todo").strong().color(theme.on_accent_primary()),
                                 )
                                 .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
                                 .corner_radius(8.0)
@@ -335,7 +335,7 @@ impl IssSstvPipeline {
                                     });
                                 } else {
                                     let auto_btn = egui::Button::new(
-                                        RichText::new("Procesar Todo").strong().color(Color32::WHITE),
+                                        RichText::new("Procesar Todo").strong().color(theme.on_accent_primary()),
                                     )
                                     .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
                                     .corner_radius(8.0)
@@ -434,7 +434,7 @@ impl IssSstvPipeline {
                             });
                         } else {
                             let btn = egui::Button::new(
-                                RichText::new("2. Codificar Audio SSTV (Guardar WAV 48 kHz)").strong().color(Color32::WHITE),
+                                RichText::new("2. Codificar Audio SSTV (Guardar WAV 48 kHz)").strong().color(theme.on_accent_primary()),
                             )
                             .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
                             .corner_radius(8.0)

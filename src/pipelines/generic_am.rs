@@ -224,7 +224,7 @@ impl GenericAmPipeline {
                                         self.test_tone_freq_hz,
                                         self.test_tone_duration_sec
                                     );
-                                    let synth_btn = egui::Button::new(RichText::new(synth_label).strong().size(12.0).color(Color32::WHITE))
+                                    let synth_btn = egui::Button::new(RichText::new(synth_label).strong().size(12.0).color(theme.on_accent_primary()))
                                         .fill(theme.accent_blue())
                                         .corner_radius(5.0);
                                     if ui.add(synth_btn).clicked() {
@@ -265,10 +265,7 @@ impl GenericAmPipeline {
                     "Continuar a Parámetros de Modulación {}",
                     crate::icons::ICON_ARROW_FORWARD.codepoint
                 );
-                if ui
-                    .button(RichText::new(next_label).strong())
-                    .clicked()
-                {
+                if crate::ui::components::button_primary(ui, theme, next_label).clicked() {
                     self.current_step = 1;
                 }
             } else {

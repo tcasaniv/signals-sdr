@@ -411,7 +411,7 @@ impl AptPipeline {
                         RichText::new(format!("Continuar a Codificación {}", crate::icons::ICON_ARROW_FORWARD.codepoint))
                             .strong()
                             .size(13.5)
-                            .color(Color32::WHITE),
+                            .color(theme.on_accent_primary()),
                     )
                     .fill(theme.accent_blue())
                     .corner_radius(8.0)
