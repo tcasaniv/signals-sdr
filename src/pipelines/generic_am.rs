@@ -209,28 +209,38 @@ impl GenericAmPipeline {
                                     ui.label(RichText::new("Tono Sintético de Prueba:").strong().size(12.0).color(theme.accent_blue()));
                                 });
                                 ui.add_space(4.0);
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label("Frecuencia:");
-                                    ui.add(egui::Slider::new(&mut self.test_tone_freq_hz, 50.0..=15000.0).step_by(50.0).suffix(" Hz"));
-
-                                    ui.add_space(6.0);
-                                    ui.label("Duración:");
-                                    ui.add(egui::Slider::new(&mut self.test_tone_duration_sec, 0.5..=30.0).step_by(0.5).suffix(" s"));
-
-                                    ui.add_space(6.0);
-                                    let synth_label = format!(
-                                        "{} Generar Tono ({:.0} Hz, {:.1} s)",
-                                        crate::icons::ICON_TUNE.codepoint,
-                                        self.test_tone_freq_hz,
-                                        self.test_tone_duration_sec
-                                    );
-                                    let synth_btn = egui::Button::new(RichText::new(synth_label).strong().size(12.0).color(theme.on_accent_primary()))
-                                        .fill(theme.accent_blue())
-                                        .corner_radius(5.0);
-                                    if ui.add(synth_btn).clicked() {
-                                        self.generate_test_tone(config);
-                                    }
-                                });
+                                crate::ui::components::responsive_slider(
+                                    ui,
+                                    theme,
+                                    "Frecuencia:",
+                                    egui::Slider::new(&mut self.test_tone_freq_hz, 50.0..=15000.0)
+                                        .step_by(50.0)
+                                        .suffix(" Hz"),
+                                    None,
+                                );
+                                ui.add_space(4.0);
+                                crate::ui::components::responsive_slider(
+                                    ui,
+                                    theme,
+                                    "Duración:",
+                                    egui::Slider::new(&mut self.test_tone_duration_sec, 0.5..=30.0)
+                                        .step_by(0.5)
+                                        .suffix(" s"),
+                                    None,
+                                );
+                                ui.add_space(6.0);
+                                let synth_label = format!(
+                                    "{} Generar Tono ({:.0} Hz, {:.1} s)",
+                                    crate::icons::ICON_TUNE.codepoint,
+                                    self.test_tone_freq_hz,
+                                    self.test_tone_duration_sec
+                                );
+                                let synth_btn = egui::Button::new(RichText::new(synth_label).strong().size(12.0).color(theme.on_accent_primary()))
+                                    .fill(theme.accent_blue())
+                                    .corner_radius(5.0);
+                                if ui.add(synth_btn).clicked() {
+                                    self.generate_test_tone(config);
+                                }
                             });
 
                         ui.add_space(8.0);

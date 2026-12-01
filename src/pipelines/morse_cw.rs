@@ -156,7 +156,12 @@ impl MorseCwPipeline {
                     }
 
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Traducción a Código ITU (. -):").strong().size(12.0));
+                    ui.label(
+                        RichText::new("Traducción a Código ITU (. -):")
+                            .strong()
+                            .size(12.0)
+                            .color(theme.text_secondary()),
+                    );
                     ui.label(RichText::new(&self.morse_preview).monospace().size(13.0).color(theme.trace_i()));
 
                     ui.add_space(10.0);
@@ -227,7 +232,7 @@ impl MorseCwPipeline {
                 });
 
             ui.add_space(10.0);
-            if ui.button(RichText::new(format!("Continuar a Modulación y Portadora RF {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
+            if crate::ui::components::button_primary(ui, theme, format!("Continuar a Modulación y Portadora RF {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).clicked() {
                 self.modulate_cw();
                 self.current_step = 1;
             }
