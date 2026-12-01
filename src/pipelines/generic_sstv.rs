@@ -3,7 +3,7 @@ use crate::config::AppConfig;
 use crate::sdr::SdrTransmissionController;
 use crate::theme::AppTheme;
 use crate::ui::channel_effects::render_channel_effects_tab;
-use crate::ui::components::{accordion_section, image_input_card, info_card, step_bar, AccordionOptions, ImageSlot};
+use crate::ui::components::{accordion_section, image_input_card, info_card, intermediate_preview_card, step_bar, AccordionOptions, ChannelColor, ImageSlot};
 use crate::ui::spectrum::render_audio_waveform_i16;
 use crate::ui::transmission::{render_transmission_tab, TransmissionTabState};
 use egui::{Color32, Frame, RichText, Stroke, Ui, Vec2};
@@ -40,6 +40,10 @@ pub struct GenericSstvPipeline {
     pub current_step: usize,
     pub img: ImageSlot,
     pub selected_mode: Mode,
+    pub preprocessed_dynamic: Option<DynamicImage>,
+    pub preprocessed_color: Option<egui::ColorImage>,
+    pub path_preprocessed: Option<PathBuf>,
+    pub bytes_preprocessed: Option<Vec<u8>>,
     pub fm_deviation_hz: f32,
     pub audio_samples: Option<Vec<i16>>,
     pub audio_wav_path: Option<PathBuf>,
@@ -66,6 +70,10 @@ impl Default for GenericSstvPipeline {
             current_step: 0,
             img: ImageSlot::new(),
             selected_mode: Mode::Martin1,
+            preprocessed_dynamic: None,
+            preprocessed_color: None,
+            path_preprocessed: None,
+            bytes_preprocessed: None,
             fm_deviation_hz: 5_000.0,
             audio_samples: None,
             audio_wav_path: None,
@@ -322,6 +330,68 @@ impl GenericSstvPipeline {
         });
     }
 
+    fn mode_dimensions(mode: Mode) -> (u32, u32, bool) {
+        match mode {
+            Mode::Martin1 | Mode::Martin2 | Mode::Scottie1 | Mode::Scottie2 | Mode::ScottieDx => (320, 256, false),
+            Mode::Robot36 | Mode::Robot72 => (320, 240, false),
+            Mode::Pd120 | Mode::Pd180 => (640, 496, false),
+            Mode::Pd290 => (800, 616, false),
+            Mode::Bw8 | Mode::Bw12 => (160, 120, true),
+        }
+    }
+
+    pub fn step_preprocess(&mut self, config: &AppConfig) {
+        let (w, h, is_mono) = Self::mode_dimensions(self.selected_mode);
+        let source = self.img.get_image().cloned().unwrap_or_else(|| {
+            let mut rgb = RgbImage::new(640, 480);
+            for (x, _, pixel) in rgb.enumerate_pixels_mut() {
+                let band = (x / 80) % 8;
+                *pixel = match band {
+                    0 => image::Rgb([255, 255, 255]),
+                    1 => image::Rgb([255, 255, 0]),
+                    2 => image::Rgb([0, 255, 255]),
+                    3 => image::Rgb([0, 255, 0]),
+                    4 => image::Rgb([255, 0, 255]),
+                    5 => image::Rgb([255, 0, 0]),
+                    6 => image::Rgb([0, 0, 255]),
+                    _ => image::Rgb([0, 0, 0]),
+                };
+            }
+            DynamicImage::ImageRgb8(rgb)
+        });
+
+        let resized = source.resize_exact(w, h, image::imageops::FilterType::Lanczos3);
+        let processed = if is_mono {
+            DynamicImage::ImageLuma8(resized.to_luma8())
+        } else {
+            DynamicImage::ImageRgb8(resized.to_rgb8())
+        };
+
+        let rgba = processed.to_rgba8();
+        let color_img = egui::ColorImage::from_rgba_unmultiplied(
+            [w as usize, h as usize],
+            rgba.as_raw(),
+        );
+
+        let mut png_bytes = Vec::new();
+        let _ = processed.write_to(&mut std::io::Cursor::new(&mut png_bytes), image::ImageFormat::Png);
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let out_dir = config.get_pipeline_dir("generic_sstv");
+            let out_path = out_dir.join("imagen_sstv_preprocesada.png");
+            if let Ok(()) = std::fs::write(&out_path, &png_bytes) {
+                self.path_preprocessed = Some(out_path);
+            }
+        }
+
+        self.preprocessed_dynamic = Some(processed);
+        self.preprocessed_color = Some(color_img);
+        self.bytes_preprocessed = Some(png_bytes);
+        let (name, _, _) = Self::mode_info_label(self.selected_mode);
+        self.status_message = format!("Imagen preprocesada para {} ({}x{} px).", name, w, h);
+    }
+
     fn mode_info_label(mode: Mode) -> (&'static str, &'static str, &'static str) {
         match mode {
             Mode::Martin1 => ("Martin 1", "320x256 RGB", "114 seg"),
@@ -406,16 +476,24 @@ impl GenericSstvPipeline {
             ui.add_space(12.0);
 
             // ==========================================
-            // FASE 1: SELECCIÓN DEL MODO SSTV
+            // FASE 1: SELECCIÓN DEL MODO SSTV Y PREPROCESAMIENTO
             // ==========================================
+            let (badge_text_1, badge_color_1) = if self.preprocessed_color.is_some() {
+                ("LISTO", Color32::from_rgb(34, 197, 94))
+            } else {
+                ("PENDIENTE", Color32::from_rgb(156, 163, 175))
+            };
+            let (target_w, target_h, is_mono) = Self::mode_dimensions(self.selected_mode);
+
             accordion_section(
                 ui,
                 theme,
                 "generic_sstv_phase_1",
-                AccordionOptions::new("Fase 1: Configuración del Modo SSTV")
-                    .with_badge("CONFIGURADO", Color32::from_rgb(34, 197, 94))
+                AccordionOptions::new("Fase 1: Configuración del Modo y Preprocesamiento")
+                    .with_badge(badge_text_1, badge_color_1)
                     .default_open(false),
                 |ui| {
+                    let prev_mode = self.selected_mode;
                     ui.horizontal_wrapped(|ui| {
                         ui.label("Modo de Transmisión:");
                         egui::ComboBox::from_id_salt("generic_sstv_mode_combo")
@@ -443,6 +521,11 @@ impl GenericSstvPipeline {
                                 }
                             });
                     });
+                    if self.selected_mode != prev_mode {
+                        self.preprocessed_dynamic = None;
+                        self.preprocessed_color = None;
+                        self.bytes_preprocessed = None;
+                    }
 
                     ui.add_space(4.0);
                     ui.label(
@@ -450,6 +533,67 @@ impl GenericSstvPipeline {
                             .size(11.5)
                             .color(theme.text_secondary()),
                     );
+                    ui.add_space(8.0);
+
+                    let is_busy = self.active_async_phase.is_some();
+                    let pre_fg = if is_busy { theme.text_secondary() } else { theme.on_accent_primary() };
+                    let pre_btn = egui::Button::new(
+                        RichText::new(format!("1. Preprocesar imagen ({}x{} px)", target_w, target_h))
+                            .strong()
+                            .color(pre_fg),
+                    )
+                    .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
+                    .corner_radius(8.0)
+                    .min_size(Vec2::new(0.0, 34.0));
+
+                    if ui.add_enabled(!is_busy, pre_btn).clicked() {
+                        self.step_preprocess(config);
+                    }
+
+                    ui.add_space(8.0);
+                    let desc = if self.preprocessed_color.is_some() {
+                        format!(
+                            "Dimensiones: {} × {} px | {}",
+                            target_w,
+                            target_h,
+                            if is_mono { "Monocromo" } else { "Color RGB" }
+                        )
+                    } else {
+                        format!("{} × {} px (pendiente)", target_w, target_h)
+                    };
+
+                    let action = intermediate_preview_card(
+                        ui,
+                        theme,
+                        "Imagen Preprocesada SSTV",
+                        &desc,
+                        self.path_preprocessed.as_deref(),
+                        self.preprocessed_color.is_some(),
+                        ChannelColor::Blue,
+                        self.preprocessed_color.as_ref(),
+                    );
+                    if action.view_fullscreen {
+                        if let Some(ref ci) = self.preprocessed_color {
+                            self.image_modal.open_with_color_image(
+                                "Imagen Preprocesada SSTV",
+                                ci.clone(),
+                                "imagen_sstv_preprocesada.png",
+                                self.bytes_preprocessed.clone(),
+                            );
+                        }
+                    }
+                    if action.download {
+                        if let Some(ref bytes) = self.bytes_preprocessed {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            if let Some(path) = rfd::FileDialog::new()
+                                .set_file_name("imagen_sstv_preprocesada.png")
+                                .add_filter("PNG", &["png"])
+                                .save_file()
+                            {
+                                let _ = std::fs::write(&path, bytes);
+                            }
+                        }
+                    }
                 },
             );
 
@@ -730,30 +874,16 @@ impl GenericSstvPipeline {
     pub fn step_encode_audio(&mut self, config: &AppConfig) {
         #[cfg(not(target_arch = "wasm32"))]
         {
+            if self.preprocessed_dynamic.is_none() {
+                self.step_preprocess(config);
+            }
             let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
             self.task_thread_result = Some(res_arc.clone());
             self.active_async_phase = Some(GenericSstvAsyncPhase::Phase2EncodeAudio);
             let (name, _, _) = Self::mode_info_label(self.selected_mode);
             self.status_message = format!("Codificando audio SSTV en modo {} (48 kHz) en segundo plano...", name);
 
-            let img = self.img.get_image().cloned()
-                .unwrap_or_else(|| {
-                    let mut rgb = RgbImage::new(640, 480);
-                    for (x, _, pixel) in rgb.enumerate_pixels_mut() {
-                        let band = (x / 80) % 8;
-                        *pixel = match band {
-                            0 => image::Rgb([255, 255, 255]),
-                            1 => image::Rgb([255, 255, 0]),
-                            2 => image::Rgb([0, 255, 255]),
-                            3 => image::Rgb([0, 255, 0]),
-                            4 => image::Rgb([255, 0, 255]),
-                            5 => image::Rgb([255, 0, 0]),
-                            6 => image::Rgb([0, 0, 255]),
-                            _ => image::Rgb([0, 0, 0]),
-                        };
-                    }
-                    DynamicImage::ImageRgb8(rgb)
-                });
+            let img = self.preprocessed_dynamic.clone().unwrap();
             let mode = self.selected_mode;
             let out_dir = config.get_pipeline_dir("generic_sstv");
 
@@ -952,29 +1082,15 @@ impl GenericSstvPipeline {
     pub fn execute_pipeline(&mut self, config: &AppConfig) {
         #[cfg(not(target_arch = "wasm32"))]
         {
+            if self.preprocessed_dynamic.is_none() {
+                self.step_preprocess(config);
+            }
             let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
             self.task_thread_result = Some(res_arc.clone());
             self.active_async_phase = Some(GenericSstvAsyncPhase::AllPhases);
             self.status_message = "Procesando codificación completa SSTV en segundo plano...".to_string();
 
-            let img = self.img.get_image().cloned()
-                .unwrap_or_else(|| {
-                    let mut rgb = RgbImage::new(640, 480);
-                    for (x, _, pixel) in rgb.enumerate_pixels_mut() {
-                        let band = (x / 80) % 8;
-                        *pixel = match band {
-                            0 => image::Rgb([255, 255, 255]),
-                            1 => image::Rgb([255, 255, 0]),
-                            2 => image::Rgb([0, 255, 255]),
-                            3 => image::Rgb([0, 255, 0]),
-                            4 => image::Rgb([255, 0, 255]),
-                            5 => image::Rgb([255, 0, 0]),
-                            6 => image::Rgb([0, 0, 255]),
-                            _ => image::Rgb([0, 0, 0]),
-                        };
-                    }
-                    DynamicImage::ImageRgb8(rgb)
-                });
+            let img = self.preprocessed_dynamic.clone().unwrap();
             let mode = self.selected_mode;
             let dev = self.fm_deviation_hz;
             let sdr_rate = self.sdr_sample_rate;

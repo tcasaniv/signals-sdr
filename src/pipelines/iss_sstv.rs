@@ -3,7 +3,7 @@ use crate::config::AppConfig;
 use crate::sdr::SdrTransmissionController;
 use crate::theme::AppTheme;
 use crate::ui::channel_effects::render_channel_effects_tab;
-use crate::ui::components::{accordion_section, image_input_card, info_card, step_bar, AccordionOptions, ImageSlot};
+use crate::ui::components::{accordion_section, image_input_card, info_card, intermediate_preview_card, step_bar, AccordionOptions, ChannelColor, ImageSlot};
 use crate::ui::spectrum::render_audio_waveform_i16;
 use crate::ui::transmission::{render_transmission_tab, TransmissionTabState};
 use egui::{Color32, Frame, RichText, Stroke, Ui, Vec2};
@@ -40,6 +40,10 @@ pub struct IssSstvPipeline {
     pub current_step: usize,
     pub img: ImageSlot,
     pub selected_mode: Mode,
+    pub preprocessed_dynamic: Option<DynamicImage>,
+    pub preprocessed_color: Option<egui::ColorImage>,
+    pub path_preprocessed: Option<PathBuf>,
+    pub bytes_preprocessed: Option<Vec<u8>>,
     pub audio_samples: Option<Vec<i16>>,
     pub audio_wav_path: Option<PathBuf>,
     pub bytes_wav: Option<Vec<u8>>,
@@ -65,6 +69,10 @@ impl Default for IssSstvPipeline {
             current_step: 0,
             img: ImageSlot::new(),
             selected_mode: Mode::Robot36,
+            preprocessed_dynamic: None,
+            preprocessed_color: None,
+            path_preprocessed: None,
+            bytes_preprocessed: None,
             audio_samples: None,
             audio_wav_path: None,
             bytes_wav: None,
@@ -355,16 +363,24 @@ impl IssSstvPipeline {
             ui.add_space(12.0);
 
             // ==========================================
-            // FASE 1: PROTOCOLO ARISS
+            // FASE 1: PROTOCOLO ARISS Y PREPROCESAMIENTO
             // ==========================================
+            let (badge_text_1, badge_color_1) = if self.preprocessed_color.is_some() {
+                ("LISTO", Color32::from_rgb(34, 197, 94))
+            } else {
+                ("PENDIENTE", Color32::from_rgb(156, 163, 175))
+            };
+            let (target_w, target_h) = Self::mode_dimensions(self.selected_mode);
+
             accordion_section(
                 ui,
                 theme,
                 "iss_sstv_phase_1",
-                AccordionOptions::new("Fase 1: Configuración de Protocolo ARISS (ISS SSTV)")
-                    .with_badge("CONFIGURADO", Color32::from_rgb(34, 197, 94))
+                AccordionOptions::new("Fase 1: Protocolo ARISS y Preprocesamiento")
+                    .with_badge(badge_text_1, badge_color_1)
                     .default_open(false),
                 |ui| {
+                    let prev_mode = self.selected_mode;
                     ui.horizontal_wrapped(|ui| {
                         ui.label("Modo SSTV de la ISS:");
                         let mode_name = match self.selected_mode {
@@ -382,6 +398,11 @@ impl IssSstvPipeline {
                                 ui.selectable_value(&mut self.selected_mode, Mode::Martin1, "Martin 1 (114s, 320x256 RGB)");
                             });
                     });
+                    if self.selected_mode != prev_mode {
+                        self.preprocessed_dynamic = None;
+                        self.preprocessed_color = None;
+                        self.bytes_preprocessed = None;
+                    }
 
                     ui.add_space(4.0);
                     ui.label(
@@ -389,6 +410,62 @@ impl IssSstvPipeline {
                             .size(11.5)
                             .color(theme.text_secondary()),
                     );
+                    ui.add_space(8.0);
+
+                    let is_busy = self.active_async_phase.is_some();
+                    let pre_fg = if is_busy { theme.text_secondary() } else { theme.on_accent_primary() };
+                    let pre_btn = egui::Button::new(
+                        RichText::new(format!("1. Preprocesar imagen ({}x{} px)", target_w, target_h))
+                            .strong()
+                            .color(pre_fg),
+                    )
+                    .fill(if is_busy { theme.surface_subtle() } else { theme.accent_blue() })
+                    .corner_radius(8.0)
+                    .min_size(Vec2::new(0.0, 34.0));
+
+                    if ui.add_enabled(!is_busy, pre_btn).clicked() {
+                        self.step_preprocess(config);
+                    }
+
+                    ui.add_space(8.0);
+                    let desc = if self.preprocessed_color.is_some() {
+                        format!("Dimensiones: {} × {} px | Color RGB", target_w, target_h)
+                    } else {
+                        format!("{} × {} px (pendiente)", target_w, target_h)
+                    };
+
+                    let action = intermediate_preview_card(
+                        ui,
+                        theme,
+                        "Imagen Preprocesada ISS SSTV",
+                        &desc,
+                        self.path_preprocessed.as_deref(),
+                        self.preprocessed_color.is_some(),
+                        ChannelColor::Blue,
+                        self.preprocessed_color.as_ref(),
+                    );
+                    if action.view_fullscreen {
+                        if let Some(ref ci) = self.preprocessed_color {
+                            self.image_modal.open_with_color_image(
+                                "Imagen Preprocesada ISS SSTV",
+                                ci.clone(),
+                                "imagen_iss_sstv_preprocesada.png",
+                                self.bytes_preprocessed.clone(),
+                            );
+                        }
+                    }
+                    if action.download {
+                        if let Some(ref bytes) = self.bytes_preprocessed {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            if let Some(path) = rfd::FileDialog::new()
+                                .set_file_name("imagen_iss_sstv_preprocesada.png")
+                                .add_filter("PNG", &["png"])
+                                .save_file()
+                            {
+                                let _ = std::fs::write(&path, bytes);
+                            }
+                        }
+                    }
                 },
             );
 
@@ -659,17 +736,63 @@ impl IssSstvPipeline {
         });
     }
 
+    fn mode_dimensions(mode: Mode) -> (u32, u32) {
+        match mode {
+            Mode::Pd120 | Mode::Pd180 => (640, 496),
+            Mode::Martin1 | Mode::Martin2 | Mode::Scottie1 | Mode::Scottie2 | Mode::ScottieDx => (320, 256),
+            Mode::Pd290 => (800, 616),
+            Mode::Bw8 | Mode::Bw12 => (160, 120),
+            _ => (320, 240),
+        }
+    }
+
+    pub fn step_preprocess(&mut self, config: &AppConfig) {
+        let (w, h) = Self::mode_dimensions(self.selected_mode);
+        let source = self.img.get_image().cloned().unwrap_or_else(|| {
+            DynamicImage::ImageRgb8(RgbImage::new(w, h))
+        });
+
+        let processed = DynamicImage::ImageRgb8(
+            source.resize_exact(w, h, image::imageops::FilterType::Lanczos3).to_rgb8(),
+        );
+
+        let rgba = processed.to_rgba8();
+        let color_img = egui::ColorImage::from_rgba_unmultiplied(
+            [w as usize, h as usize],
+            rgba.as_raw(),
+        );
+
+        let mut png_bytes = Vec::new();
+        let _ = processed.write_to(&mut std::io::Cursor::new(&mut png_bytes), image::ImageFormat::Png);
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let out_dir = config.get_pipeline_dir("iss_sstv");
+            let out_path = out_dir.join("imagen_iss_sstv_preprocesada.png");
+            if let Ok(()) = std::fs::write(&out_path, &png_bytes) {
+                self.path_preprocessed = Some(out_path);
+            }
+        }
+
+        self.preprocessed_dynamic = Some(processed);
+        self.preprocessed_color = Some(color_img);
+        self.bytes_preprocessed = Some(png_bytes);
+        self.status_message = format!("Imagen preprocesada para ISS SSTV ({}x{} px).", w, h);
+    }
+
     /// Paso 2: Codificación Analógica SSTV a PCM 16-bit 48 kHz y guardado en WAV
     pub fn step_encode_audio(&mut self, config: &AppConfig) {
         #[cfg(not(target_arch = "wasm32"))]
         {
+            if self.preprocessed_dynamic.is_none() {
+                self.step_preprocess(config);
+            }
             let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
             self.task_thread_result = Some(res_arc.clone());
             self.active_async_phase = Some(IssSstvAsyncPhase::Phase2EncodeAudio);
             self.status_message = format!("Codificando audio SSTV ({:?}, 48 kHz) en segundo plano...", self.selected_mode);
 
-            let img = self.img.get_image().cloned()
-                .unwrap_or_else(|| DynamicImage::ImageRgb8(RgbImage::new(320, 240)));
+            let img = self.preprocessed_dynamic.clone().unwrap();
             let mode = self.selected_mode;
             let out_dir = config.get_pipeline_dir("iss_sstv");
 
