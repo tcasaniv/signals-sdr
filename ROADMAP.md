@@ -39,7 +39,9 @@ Signals SDR invierte el flujo: permite **generar transmisiones idénticas a las 
     - **Sub-barras Atómicas Contextuales:** Organización de opciones secundarias en filas semánticas independientes para pantallas estrechas (< 620 px), eliminando quiebres verticales de texto.
     - **Barra de Reproducción en 3 Niveles:** Adaptación específica en 3 niveles de ancho (< 480 px, 480 a 820 px, $\ge$ 820 px) con slider de scrubbing a ancho completo y tiempo compacto `mm:ss / mm:ss`.
 - **Iconografía Vectorial:** Ausencia total de emojis en la interfaz gráfica. Uso exclusivo de **Google Material Symbols & Icons** (`egui_icons` y [`crate::icons`]).
-- **Temas:** Modo Claro y Modo Oscuro persistentes con paleta tonal Material 3.
+- **Temas:** Sistema de **11 temas** claros y oscuros persistentes (`Signals Slate`, `Signals Crisp`, `CRT Phosphor Green`, `Amber Radar`, `Solarized`, `Nord`, etc.) con contraste unificado y selección accesible.
+- **Preprocesamiento y Visualizadores Uniformes:** Preprocesamiento con vista previa/descarga en Fase 1 de `NOAA APT`, `Generic SSTV` e `ISS SSTV`; `Osciloscopio I/Q` y `Espectrograma RF` colapsados en los 10 pipelines, y micro-pistas teóricas en vivo.
+- **Rendimiento y Multiplataforma:** Efectos de canal paralelos multi-hilo (`std::thread::scope`), reutilización de buffer FFT en VSA, perfil `--release` optimizado (`Thin LTO`, `strip`, `panic = "abort"`), `Swatinem/rust-cache@v2` en CI/Release y dependencias SDR condicionales para preparar Android/iOS y Raspberry Pi.
 
 ### 2.2. Flujo Didáctico de 4 Subpestañas por Pipeline
 Cada pipeline se divide transparentemente en 4 etapas pedagógicas:
