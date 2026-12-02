@@ -1,10 +1,10 @@
 # Signals SDR
 
 [![Licencia: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Versión](https://img.shields.io/badge/version-0.4.5-green.svg)](Cargo.toml)
+[![Versión](https://img.shields.io/badge/version-0.5.0-green.svg)](Cargo.toml)
 [![Rust: 2021](https://img.shields.io/badge/Rust-2021_Edition-orange.svg)](https://www.rust-lang.org/)
 [![UI: Material 3 / HIG](https://img.shields.io/badge/UI-Material_3_%2F_Apple_HIG-purple.svg)](docs/ARCHITECTURE.md)
-[![Tests: 37 passed](https://img.shields.io/badge/tests-37%20passed-brightgreen.svg)](tests/)
+[![Tests: 64 passed](https://img.shields.io/badge/tests-64%20passed-brightgreen.svg)](tests/)
 
 **Signals SDR** es una suite y entorno gráfico de generación, modulación, simulación de canal físico y transmisión de señales de radiofrecuencia (RF) y satelitales en tiempo real, desarrollada en Rust con `egui` y `eframe`.
 
@@ -28,8 +28,8 @@ El objetivo central de Signals SDR es proporcionar una plataforma de entrenamien
 <summary><strong>Flujo Didáctico Transparente de 4 Fases por Pipeline:</strong></summary>
 
   1. **Paso 1. Elegir fuente:** Carga de imágenes locales (PNG, JPG, BMP, WebP), descarga directa por URL, audios (WAV, MP3) o archivos I/Q.
-  2. **Paso 2. Codificar / Modular:** Desglose transparente paso a paso de cada algoritmo de codificación de trama, empaquetado, corrección de errores (FEC Reed-Solomon / Convolucional), subportadoras y síntesis analógica o digital I/Q.
-  3. **Paso 3. Efectos de canal:** Simulación física en segundo plano (hilo del SO `std::thread::spawn` sin bloquear la UI) de degradaciones de RF: AWGN con control de SNR en dB, desplazamiento Doppler orbital $\pm 3\text{ kHz}$, desvanecimiento multicamino (Rayleigh / Rician), pérdidas por trayectoria (FSPL) y márgenes de ruido (*Noise Padding*), preservando el 100% de las muestras generadas sin recortes.
+  2. **Paso 2. Codificar / Modular:** Desglose transparente paso a paso de cada algoritmo (incluyendo preprocesamiento y vista previa/descarga de imagen en SSTV y NOAA APT), corrección de errores (FEC Reed-Solomon / Convolucional), subportadoras, visualizadores I/Q y espectrograma colapsados en los 10 pipelines, y micro-pistas educativas en vivo (Regla de Carson, eficiencia AM, PARIS CW, bps/BW).
+  3. **Paso 3. Efectos de canal:** Simulación física en segundo plano (hilo del SO `std::thread::spawn` con procesamiento paralelo multi-hilo mediante `std::thread::scope` para señales largas, sin bloquear la UI) de degradaciones de RF: AWGN con control de SNR en dB, desplazamiento Doppler orbital $\pm 3\text{ kHz}$, desvanecimiento multicamino (Rayleigh / Rician), pérdidas por trayectoria (FSPL) y márgenes de ruido (*Noise Padding*), preservando el 100% de las muestras generadas sin recortes.
   4. **Paso 4. Transmisión:** Emisión interactiva hacia transceptores SDR físicos, servidor RTL-TCP emulado, streaming UDP hacia GNU Radio o exportación a archivos I/Q normalizados.
 
 </details>

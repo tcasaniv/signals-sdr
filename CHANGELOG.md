@@ -7,7 +7,19 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
-## [0.5.0] - 2026-11-19
+## [0.5.0] - 2026-12-01
+
+### Añadido y Mejorado (UI/UX, Pipelines y Rendimiento)
+- **Preprocesamiento y Previsualización en Pipelines SSTV (`Generic SSTV` e `ISS SSTV`)**:
+  - Botón `"1. Preprocesar imagen"` en la Fase 1 del Paso 2 con redimensionado exacto a la resolución nativa del modo elegido (y conversión monocromo en `BW 8`/`BW 12`), tarjeta `intermediate_preview_card` con vista previa, visor modal (`Ampliar`) y exportación PNG (`Descargar`).
+- **Visualizadores y Micro-Pistas Didácticas sin Sobrecarga Visual**:
+  - Acordeones colapsados de `Osciloscopio I/Q` y `Espectrograma / Cascada RF` añadidos en `Modulación Digital`, `Código Morse (CW)` y `Generador de Señales`, completando la uniformidad en los 10 pipelines.
+  - Micro-pistas contextuales de 1 línea: eficiencia/sobremodulación en `Generic AM`, Regla de Carson ($\text{kHz}$ y $\beta$) en `Generic FM`, tasa `bps`/BW en `Modulación Digital` y temporización PARIS en `Código Morse CW`.
+- **Armonización de Temas, Contraste y Diseño Responsivo**:
+  - Corrección integral de `visuals.selection.stroke`, eliminación de `Color32::WHITE` hardcodeados, helpers `button_primary`/`button_secondary` y sliders responsivos en todos los pipelines.
+- **Rendimiento, Tamaño Binario y CI/CD Multiplataforma**:
+  - Procesamiento paralelo multi-hilo (`std::thread::scope`) en `src/channel/effects.rs` para señales largas ($\ge 250,000$ muestras) y reutilización de `fft_scratch` en `VirtualSink`.
+  - Perfil `--release` optimizado (`lto = "thin"`, `codegen-units = 4`, `strip = true`, `panic = "abort"`), `rodio` sin codecs redundantes, `seify` condicional para móviles y `Swatinem/rust-cache@v2` en `.github/workflows/ci.yml` y `release.yml`.
 
 ### Añadido (Features)
 - **Reproductor de Audio Sidetone en Pipeline de Código Morse (CW)**:
