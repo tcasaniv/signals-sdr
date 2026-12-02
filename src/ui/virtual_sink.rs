@@ -354,6 +354,7 @@ pub struct VirtualSinkModal {
     pub max_peak_buffer: Vec<f32>,
     pub min_peak_buffer: Vec<f32>,
     pub average_buffer: Vec<f32>,
+    pub fft_scratch: Vec<Complex32>,
     pub peak_excursion_db: f32,
     pub peak_threshold_db: f32,
     pub min_excursion_db: f32,
@@ -462,6 +463,7 @@ impl Default for VirtualSinkModal {
             show_average: false,
             average_depth: 8,
             max_peak_buffer: Vec::new(),
+            fft_scratch: Vec::new(),
             min_peak_buffer: Vec::new(),
             average_buffer: Vec::new(),
             peak_excursion_db: 3.0,
@@ -3695,7 +3697,8 @@ impl VirtualSinkModal {
     /// Calcula la FFT de la ventana actual de muestras aplicando la ventana matemática seleccionada
     fn compute_current_fft(&mut self, samples: &[(f32, f32)]) -> Vec<f32> {
         let n = self.fft_size;
-        let mut buffer = vec![Complex32::new(0.0, 0.0); n];
+        self.fft_scratch.resize(n, Complex32::new(0.0, 0.0));
+        let buffer = &mut self.fft_scratch;
 
         if samples.is_empty() {
             return vec![-100.0; n];
@@ -3733,13 +3736,13 @@ impl VirtualSinkModal {
             buffer[i] = Complex32::new(re * win, im * win);
         }
 
-        fft_radix2(&mut buffer);
+        fft_radix2(buffer);
 
         // Reordenamiento FFT Shift (frecuencias negativas a la izquierda, positivas a la derecha)
         let mut db_vals = vec![0.0f32; n];
         for i in 0..n {
             let raw_idx = (i + n / 2) % n;
-            let pwr = buffer[raw_idx].norm_sqr() / (n as f32);
+            let pwr = self.fft_scratch[raw_idx].norm_sqr() / (n as f32);
             let db = (10.0 * (pwr + 1e-12).log10()).clamp(-140.0, 30.0);
             db_vals[i] = db;
         }
