@@ -16,7 +16,8 @@ pub enum PipelineFilterCategory {
     Satellites,
     Sstv,
     Analog,
-    Iq,
+    Digital,
+    Tools,
 }
 
 impl PipelineFilterCategory {
@@ -26,7 +27,8 @@ impl PipelineFilterCategory {
             Self::Satellites => "Satélites",
             Self::Sstv => "SSTV",
             Self::Analog => "Analógicas",
-            Self::Iq => "I/Q DSP",
+            Self::Digital => "Digitales",
+            Self::Tools => "Instrumentos",
         }
     }
 
@@ -36,7 +38,8 @@ impl PipelineFilterCategory {
             Self::Satellites => matches!(pipe, PipelineId::NoaaApt | PipelineId::MeteorLrpt | PipelineId::NoaaHrpt),
             Self::Sstv => matches!(pipe, PipelineId::IssSstv | PipelineId::GenericSstv),
             Self::Analog => matches!(pipe, PipelineId::GenericFm | PipelineId::GenericAm),
-            Self::Iq => matches!(pipe, PipelineId::GenericIq),
+            Self::Digital => matches!(pipe, PipelineId::DigitalMod | PipelineId::MorseCw),
+            Self::Tools => matches!(pipe, PipelineId::GenericIq | PipelineId::SignalGenerator),
         }
     }
 }
@@ -167,6 +170,9 @@ pub fn render_desktop_rail(
                     state.active_section = NavSection::Pipelines;
                     state.side_panel_expanded = true;
                 }
+                if state.side_panel_expanded && state.catalog_width < 220.0 {
+                    state.catalog_width = 260.0;
+                }
             },
         );
 
@@ -186,6 +192,9 @@ pub fn render_desktop_rail(
                 } else {
                     state.active_section = NavSection::Settings;
                     state.side_panel_expanded = true;
+                }
+                if state.side_panel_expanded && state.catalog_width < 220.0 {
+                    state.catalog_width = 260.0;
                 }
             },
         );
@@ -339,67 +348,101 @@ pub fn render_m3_search_bar(
     });
 }
 
-/// Renderiza los chips de filtrado rápido estilo Material 3
+/// Renderiza un chip de filtro estilo Material 3 con dimensionamiento intrínseco y respuesta táctil/hover
+pub fn render_m3_chip(
+    ui: &mut Ui,
+    theme: &AppTheme,
+    label: &str,
+    is_selected: bool,
+) -> egui::Response {
+    let font_id = egui::FontId::proportional(10.5);
+    let is_dark = theme.is_dark();
+
+    let text_color = if is_selected {
+        theme.accent_blue()
+    } else if is_dark {
+        theme.text_secondary()
+    } else {
+        Color32::from_rgb(51, 65, 85)
+    };
+
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        font_id,
+        text_color,
+    );
+    let padding = Vec2::new(16.0, 8.0);
+    let desired_size = Vec2::new(galley.size().x + padding.x, 24.0);
+    let (rect, response) = ui.allocate_exact_size(desired_size, Sense::click());
+
+    if ui.is_rect_visible(rect) {
+        let bg_color = if is_selected {
+            theme.active_pill()
+        } else if response.hovered() {
+            theme.surface_container_high()
+        } else if is_dark {
+            theme.card_bg()
+        } else {
+            Color32::from_rgb(241, 245, 249)
+        };
+
+        let stroke = Stroke::new(
+            1.0_f32,
+            if is_selected {
+                theme.accent_blue()
+            } else if is_dark {
+                theme.card_border()
+            } else {
+                Color32::from_rgb(203, 213, 225)
+            },
+        );
+
+        ui.painter().rect(rect, 12.0, bg_color, stroke, egui::StrokeKind::Inside);
+        let text_pos = egui::pos2(
+            rect.center().x - galley.size().x / 2.0,
+            rect.center().y - galley.size().y / 2.0,
+        );
+        ui.painter().galley_with_override_text_color(text_pos, galley, text_color);
+    }
+
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+
+    response
+}
+
+/// Renderiza los chips de filtrado rápido estilo Material 3 con flujo adaptable multi-línea
 pub fn render_m3_filter_chips(
     ui: &mut Ui,
     theme: &AppTheme,
     current_filter: &mut PipelineFilterCategory,
 ) {
-    egui::ScrollArea::horizontal()
-        .auto_shrink([false, true])
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(5.0, 0.0);
-                let categories = [
-                    PipelineFilterCategory::All,
-                    PipelineFilterCategory::Satellites,
-                    PipelineFilterCategory::Sstv,
-                    PipelineFilterCategory::Analog,
-                    PipelineFilterCategory::Iq,
-                ];
+    let avail_w = ui.available_width();
+    ui.set_max_width(avail_w);
 
-                for cat in categories {
-                    let is_selected = *current_filter == cat;
-                    let bg_color = if is_selected {
-                        theme.active_pill()
-                    } else {
-                        theme.card_bg()
-                    };
-                    let stroke = Stroke::new(
-                        1.0_f32,
-                        if is_selected { theme.accent_blue() } else { theme.card_border() },
-                    );
-                    let text_color = if is_selected {
-                        theme.accent_blue()
-                    } else {
-                        theme.text_secondary()
-                    };
+    ui.allocate_ui_with_layout(
+        Vec2::new(avail_w, 0.0),
+        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+        |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
+            let categories = [
+                PipelineFilterCategory::All,
+                PipelineFilterCategory::Satellites,
+                PipelineFilterCategory::Sstv,
+                PipelineFilterCategory::Analog,
+                PipelineFilterCategory::Digital,
+                PipelineFilterCategory::Tools,
+            ];
 
-                    let chip_frame = Frame::new()
-                        .fill(bg_color)
-                        .stroke(stroke)
-                        .corner_radius(12.0)
-                        .inner_margin(Margin::symmetric(9, 5));
-
-                    let resp = chip_frame.show(ui, |ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(cat.label())
-                                    .size(11.0)
-                                    .strong()
-                                    .color(text_color),
-                            )
-                            .wrap_mode(egui::TextWrapMode::Extend),
-                        );
-                    });
-
-                    if resp.response.interact(Sense::click()).clicked() {
-                        *current_filter = cat;
-                    }
+            for cat in categories {
+                let is_selected = *current_filter == cat;
+                if render_m3_chip(ui, theme, cat.label(), is_selected).clicked() {
+                    *current_filter = cat;
                 }
-            });
-        });
+            }
+        },
+    );
 }
 
 /// Tarjeta unificada de señal M3 compartida entre Desktop y Mobile
@@ -427,15 +470,21 @@ pub fn render_pipeline_card(
         .inner_margin(Margin::symmetric(10, 8));
 
     let frame_resp = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
         ui.vertical(|ui| {
-            // Cabecera de la tarjeta: Icono + Título + Badge de frecuencia
+            // Cabecera elástica: Icono + Título truncable + Badge de frecuencia
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
+
                 let pipe_icon = match pipe {
                     PipelineId::NoaaApt | PipelineId::MeteorLrpt | PipelineId::NoaaHrpt => {
                         icons::ICON_SATELLITE_ALT.codepoint
                     }
                     PipelineId::IssSstv | PipelineId::GenericSstv => icons::ICON_IMAGE.codepoint,
                     PipelineId::GenericFm | PipelineId::GenericAm => icons::ICON_GRAPHIC_EQ.codepoint,
+                    PipelineId::DigitalMod => icons::ICON_TUNE.codepoint,
+                    PipelineId::MorseCw => icons::ICON_SETTINGS_INPUT_ANTENNA.codepoint,
+                    PipelineId::SignalGenerator => icons::ICON_SIGNAL_CELLULAR_ALT.codepoint,
                     PipelineId::GenericIq => icons::ICON_ANALYTICS.codepoint,
                 };
 
@@ -445,22 +494,20 @@ pub fn render_pipeline_card(
                     theme.text_secondary()
                 };
 
-                let (icon_rect, _) = ui.allocate_exact_size(Vec2::new(26.0, 26.0), Sense::hover());
+                let (icon_rect, _) = ui.allocate_exact_size(Vec2::new(24.0, 24.0), Sense::hover());
                 let icon_bg = if is_active {
                     theme.accent_blue().gamma_multiply(0.20)
                 } else {
                     theme.surface_container_high()
                 };
-                ui.painter().rect_filled(icon_rect, 6.0, icon_bg);
+                ui.painter().rect_filled(icon_rect, 5.0, icon_bg);
                 ui.painter().text(
                     icon_rect.center(),
                     egui::Align2::CENTER_CENTER,
                     pipe_icon,
-                    egui::FontId::proportional(15.0),
+                    egui::FontId::proportional(14.0),
                     icon_color,
                 );
-
-                ui.add_space(4.0);
 
                 let badge_text = pipe.frequency_badge();
                 let badge_bg = if is_active {
@@ -474,16 +521,20 @@ pub fn render_pipeline_card(
                     theme.text_secondary()
                 };
 
-                // Badge ocupa ~72px (e.g. "137.1 MHz" o "437.8 MHz")
-                let badge_w = 72.0;
-                let title_w = (ui.available_width() - badge_w - 6.0).max(30.0);
+                // Medir ancho dinámico requerido por el badge
+                let font_id = egui::FontId::monospace(9.5);
+                let badge_galley = ui.painter().layout_no_wrap(badge_text.to_string(), font_id.clone(), badge_fg);
+                let badge_inner_w = badge_galley.size().x + 10.0;
+
+                // Título elástico que se adapta al espacio restante sin empujar el contenedor
+                let title_w = (ui.available_width() - badge_inner_w - 6.0).max(10.0);
 
                 ui.add_sized(
                     [title_w, 20.0],
                     egui::Label::new(
                         RichText::new(pipe.title())
                             .strong()
-                            .size(13.0)
+                            .size(12.5)
                             .color(if is_active {
                                 theme.accent_blue()
                             } else {
@@ -493,15 +544,16 @@ pub fn render_pipeline_card(
                     .truncate(),
                 );
 
+                // Badge de frecuencia alineado a la derecha sin causar overflow
                 Frame::new()
                     .fill(badge_bg)
                     .corner_radius(4.0)
-                    .inner_margin(Margin::symmetric(6, 2))
+                    .inner_margin(Margin::symmetric(5, 2))
                     .show(ui, |ui| {
                         ui.label(
                             RichText::new(badge_text)
                                 .monospace()
-                                .size(10.0)
+                                .size(9.5)
                                 .color(badge_fg),
                         );
                     });
@@ -509,7 +561,7 @@ pub fn render_pipeline_card(
 
             ui.add_space(4.0);
 
-            // Descripción sin redundancia de nombre de categoría
+            // Descripción fluida con wrap automático respetando los límites
             ui.add(
                 egui::Label::new(
                     RichText::new(pipe.description())
@@ -540,6 +592,9 @@ pub fn render_desktop_pipeline_list(
     state: &mut DesktopNavState,
     selected_pipeline: &mut PipelineId,
 ) {
+    let avail_w = ui.available_width();
+    ui.set_max_width(avail_w);
+
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Transmisores").strong().size(14.5).color(theme.text_primary()));
@@ -560,45 +615,49 @@ pub fn render_desktop_pipeline_list(
 
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
             .show(ui, |ui| {
-            let query = state.search_query.trim().to_lowercase();
-            let pipelines = PipelineId::all();
+                ui.set_width(ui.available_width());
+                let query = state.search_query.trim().to_lowercase();
+                let pipelines = PipelineId::all();
 
-            let mut matched_count = 0;
-            for &pipe in pipelines {
-                // Filtro por categoría chip
-                if !state.filter_category.matches(pipe) {
-                    continue;
-                }
-
-                // Filtro de texto de búsqueda
-                if !query.is_empty() {
-                    let match_title = pipe.title().to_lowercase().contains(&query);
-                    let match_desc = pipe.description().to_lowercase().contains(&query);
-                    let match_cat = pipe.category().to_lowercase().contains(&query);
-                    let match_badge = pipe.frequency_badge().to_lowercase().contains(&query);
-                    if !match_title && !match_desc && !match_cat && !match_badge {
+                let mut matched_count = 0;
+                for &pipe in pipelines {
+                    // Filtro por categoría chip
+                    if !state.filter_category.matches(pipe) {
                         continue;
                     }
+
+                    // Filtro de texto de búsqueda
+                    if !query.is_empty() {
+                        let match_title = pipe.title().to_lowercase().contains(&query);
+                        let match_desc = pipe.description().to_lowercase().contains(&query);
+                        let match_cat = pipe.category().to_lowercase().contains(&query);
+                        let match_badge = pipe.frequency_badge().to_lowercase().contains(&query);
+                        if !match_title && !match_desc && !match_cat && !match_badge {
+                            continue;
+                        }
+                    }
+
+                    matched_count += 1;
+                    let is_active = *selected_pipeline == pipe;
+                    if render_pipeline_card(ui, theme, pipe, is_active).clicked() {
+                        *selected_pipeline = pipe;
+                    }
+
+                    ui.add_space(6.0);
                 }
 
-                matched_count += 1;
-                let is_active = *selected_pipeline == pipe;
-                if render_pipeline_card(ui, theme, pipe, is_active).clicked() {
-                    *selected_pipeline = pipe;
+                if matched_count == 0 {
+                    ui.add_space(16.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new("No se encontraron transmisores").size(12.0).color(theme.text_secondary()));
+                        ui.label(RichText::new("Prueba con otros términos de búsqueda").size(11.0).color(theme.text_secondary()));
+                    });
                 }
 
-                ui.add_space(6.0);
-            }
-
-            if matched_count == 0 {
                 ui.add_space(16.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("No se encontraron transmisores").size(12.0).color(theme.text_secondary()));
-                    ui.label(RichText::new("Prueba con otros términos de búsqueda").size(11.0).color(theme.text_secondary()));
-                });
-            }
-        });
+            });
     });
 }
 
@@ -608,6 +667,9 @@ pub fn render_desktop_settings_list(
     theme: &AppTheme,
     state: &mut DesktopNavState,
 ) {
+    let avail_w = ui.available_width();
+    ui.set_max_width(avail_w);
+
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Ajustes del Sistema").strong().size(14.5).color(theme.text_primary()));

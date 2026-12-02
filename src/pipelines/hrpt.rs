@@ -6,7 +6,7 @@ use crate::ui::channel_effects::render_channel_effects_tab;
 use crate::ui::components::{accordion_section, info_card, step_bar, AccordionOptions};
 use crate::ui::spectrum::render_signal_visualizer;
 use crate::ui::transmission::{render_transmission_tab, TransmissionTabState};
-use egui::{Color32, Frame, RichText, Stroke, Ui};
+use egui::{Frame, RichText, Stroke, Ui};
 
 pub struct HrptPipeline {
     pub current_step: usize,
@@ -89,6 +89,18 @@ impl HrptPipeline {
                     &self.channel_effects_state.processed_iq,
                 );
 
+                let hrpt_preset = crate::ui::virtual_sink::VsaSignalPreset {
+                    sps: 4,
+                    filter_type: crate::ui::virtual_sink::PulseFilterType::RootRaisedCosine,
+                    rrc_alpha: 0.5,
+                    filter_span: 6,
+                    costas_pll_enabled: true,
+                    oqpsk_deoffset: false,
+                    is_qpsk: true,
+                    name: "NOAA HRPT QPSK (665.4k)",
+                };
+                self.transmission_state.virtual_sink.set_signal_preset(Some(hrpt_preset));
+
                 render_transmission_tab(
                     ui,
                     theme,
@@ -124,7 +136,7 @@ impl HrptPipeline {
                         ui.label("- Canal 5 (Térmico: 11.50 - 12.50 µm)");
 
                         ui.add_space(10.0);
-                        if ui.button(RichText::new("Generar Trama Sintética BPSK de Prueba ->").strong()).clicked() {
+                        if ui.button(RichText::new(format!("Generar Trama Sintética BPSK de Prueba {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
                             self.generate_synthetic_bpsk();
                             self.current_step = 1;
                         }
@@ -147,7 +159,7 @@ impl HrptPipeline {
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
                         let gen_btn = egui::Button::new(
-                            RichText::new("Sintetizar Señal BPSK HRPT").strong().color(Color32::WHITE),
+                            RichText::new("Sintetizar Señal BPSK HRPT").strong().color(theme.on_accent_primary()),
                         )
                         .fill(theme.accent_blue())
                         .corner_radius(6.0);
@@ -157,7 +169,7 @@ impl HrptPipeline {
                         }
 
                         if !self.iq_samples.is_empty() {
-                            if ui.button(RichText::new("Continuar a Efectos de Canal ->").strong()).clicked() {
+                            if crate::ui::components::button_primary(ui, theme, format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).clicked() {
                                 self.current_step = 2;
                             }
                         }

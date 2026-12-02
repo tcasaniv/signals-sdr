@@ -38,6 +38,7 @@ pub mod channel_effects;
 pub mod components;
 pub mod desktop_nav;
 pub mod image_modal;
+pub mod iq_format_card;
 pub mod mobile_nav;
 pub mod output_files_modal;
 pub mod spectrogram;

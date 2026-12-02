@@ -101,16 +101,14 @@ pub fn step_bar(
                     let (icon, label) = steps[idx];
                     let is_selected = *current_step == idx;
                     let text_color = if is_selected {
-                        Color32::WHITE
+                        theme.on_accent_primary()
                     } else {
                         theme.text_secondary()
                     };
                     let bg_color = if is_selected {
                         theme.accent_blue()
-                    } else if *theme == AppTheme::Dark {
-                        Color32::from_rgb(26, 32, 42)
                     } else {
-                        Color32::from_rgb(238, 242, 248)
+                        theme.surface_subtle()
                     };
 
                     let btn = egui::Button::new(
@@ -148,17 +146,15 @@ pub fn step_bar(
 
                 let is_selected = *current_step == idx;
                 let text_color = if is_selected {
-                    Color32::WHITE
+                    theme.on_accent_primary()
                 } else {
                     theme.text_secondary()
                 };
 
                 let bg_color = if is_selected {
                     theme.accent_blue()
-                } else if *theme == AppTheme::Dark {
-                    Color32::from_rgb(26, 32, 42)
                 } else {
-                    Color32::from_rgb(238, 242, 248)
+                    theme.surface_subtle()
                 };
 
                 let pill_btn = egui::Button::new(
@@ -296,9 +292,16 @@ impl ImageSlot {
         let slot = Arc::new(Mutex::new(None));
         self.async_receiver = Some(slot.clone());
 
-        crate::file_dialog::pick_file_async("Imágenes", &["png", "jpg", "jpeg", "bmp", "webp"], move |name, bytes| {
+        crate::file_dialog::pick_file_async("Imágenes", &["png", "jpg", "jpeg", "bmp", "webp"], move |res| {
             if let Ok(mut guard) = slot.lock() {
-                *guard = Some(Ok((name, bytes)));
+                match res {
+                    Some((name, bytes)) => {
+                        *guard = Some(Ok((name, bytes)));
+                    }
+                    None => {
+                        *guard = Some(Err("Cancelado".to_string()));
+                    }
+                }
             }
         });
     }
@@ -374,7 +377,13 @@ pub fn image_input_card(
                     if slot.is_some() {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let remove_label = format!("{} Quitar", crate::icons::ICON_CLOSE.codepoint);
-                            if ui.button(RichText::new(remove_label).size(11.5).color(theme.accent_red())).clicked() {
+                            let remove_btn = egui::Button::new(
+                                RichText::new(remove_label).size(11.5).color(theme.accent_red())
+                            )
+                            .fill(theme.surface_subtle())
+                            .stroke(Stroke::new(1.0, theme.card_border()))
+                            .corner_radius(6.0);
+                            if ui.add(remove_btn).clicked() {
                                 slot.clear();
                                 resp.removed = true;
                             }
@@ -386,24 +395,34 @@ pub fn image_input_card(
 
                 if slot.is_loading {
                     let loading_box = Frame::new()
-                        .fill(if *theme == AppTheme::Dark { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
+                        .fill(if theme.is_dark() { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
                         .stroke(Stroke::new(1.0_f32, theme.card_border()))
                         .corner_radius(8.0)
                         .inner_margin(12.0);
 
                     loading_box.show(ui, |ui| {
                         ui.vertical_centered(|ui| {
-                            ui.add_space(24.0);
+                            ui.add_space(20.0);
                             ui.spinner();
                             ui.add_space(8.0);
                             ui.label(RichText::new("Cargando / descargando imagen...").size(12.5).color(theme.text_secondary()));
-                            ui.add_space(24.0);
+                            ui.add_space(8.0);
+                            let cancel_btn = egui::Button::new(
+                                RichText::new("Cancelar").size(11.5).color(theme.text_primary())
+                            )
+                            .fill(theme.surface_container_high())
+                            .stroke(Stroke::new(1.0, theme.card_border()))
+                            .corner_radius(6.0);
+                            if ui.add(cancel_btn).clicked() {
+                                slot.clear();
+                            }
+                            ui.add_space(16.0);
                         });
                     });
                 } else if let Some(ref color_img) = slot.color_image {
                     let preview_height = 150.0;
                     let img_box = Frame::new()
-                        .fill(if *theme == AppTheme::Dark { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
+                        .fill(if theme.is_dark() { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
                         .stroke(Stroke::new(1.0_f32, theme.card_border()))
                         .corner_radius(8.0)
                         .inner_margin(6.0);
@@ -450,11 +469,9 @@ pub fn image_input_card(
                     }
 
                     let drop_bg = if is_hovered {
-                        if *theme == AppTheme::Dark { Color32::from_rgb(32, 40, 52) } else { Color32::from_rgb(235, 244, 255) }
-                    } else if *theme == AppTheme::Dark {
-                        Color32::from_rgb(20, 25, 34)
+                        theme.active_pill()
                     } else {
-                        Color32::from_rgb(247, 250, 253)
+                        theme.surface_subtle()
                     };
 
                     let border_stroke = if is_hovered {
@@ -492,35 +509,57 @@ pub fn image_input_card(
 
                 ui.add_space(10.0);
 
-                // Fila de URL y botón Cargar URL
-                ui.horizontal(|ui| {
-                    let btn_w = 90.0;
-                    let avail = ui.available_width();
-                    let edit_w = (avail - btn_w - 8.0).max(100.0);
+                // Fila de URL y botón Cargar URL (responsivo si la ventana es estrecha)
+                let avail_w = ui.available_width();
+                if avail_w < 320.0 {
+                    ui.vertical(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut slot.url_input)
+                                .hint_text(format!("URL {}", title))
+                                .desired_width(ui.available_width()),
+                        );
+                        ui.add_space(4.0);
+                        let url_btn = egui::Button::new(RichText::new("Cargar URL").size(12.0))
+                            .min_size(Vec2::new(ui.available_width(), 28.0));
+                        if ui.add(url_btn).clicked() {
+                            let url = slot.url_input.clone();
+                            slot.trigger_load_url(url);
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        let btn_w = 90.0;
+                        let avail = ui.available_width();
+                        let edit_w = (avail - btn_w - 8.0).max(100.0);
 
-                    ui.add(
-                        egui::TextEdit::singleline(&mut slot.url_input)
-                            .hint_text(format!("URL {}", title))
-                            .desired_width(edit_w),
-                    );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut slot.url_input)
+                                .hint_text(format!("URL {}", title))
+                                .desired_width(edit_w),
+                        );
 
-                    let url_btn = egui::Button::new(RichText::new("Cargar URL").size(12.0))
-                        .min_size(Vec2::new(btn_w, 28.0));
-                    if ui.add(url_btn).clicked() {
-                        let url = slot.url_input.clone();
-                        slot.trigger_load_url(url);
-                    }
-                });
+                        let url_btn = egui::Button::new(RichText::new("Cargar URL").size(12.0))
+                            .min_size(Vec2::new(btn_w, 28.0));
+                        if ui.add(url_btn).clicked() {
+                            let url = slot.url_input.clone();
+                            slot.trigger_load_url(url);
+                        }
+                    });
+                }
 
                 ui.add_space(6.0);
 
-                // Botón de ancho completo para Archivo Local
+                // Botón de ancho completo para Archivo Local (con alto contraste e icono de carpeta)
+                let local_label = format!("{} Explorar Archivo Local ({})", crate::icons::ICON_FOLDER_OPEN.codepoint, title);
                 let local_btn = egui::Button::new(
-                    RichText::new(format!("Explorar Archivo Local ({})", title)).strong().size(12.5),
+                    RichText::new(local_label)
+                        .strong()
+                        .size(12.5)
+                        .color(theme.text_primary()),
                 )
-                .fill(theme.surface_subtle())
+                .fill(theme.surface_container_high())
                 .stroke(Stroke::new(1.0_f32, theme.card_border()))
-                .min_size(Vec2::new(ui.available_width(), 32.0));
+                .min_size(Vec2::new(ui.available_width(), 34.0));
 
                 if ui.add(local_btn).clicked() {
                     slot.trigger_pick_file();
@@ -589,7 +628,7 @@ pub fn intermediate_preview_card(
                     let preview_height = 140.0;
 
                     let img_box = Frame::new()
-                        .fill(if *theme == AppTheme::Dark { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
+                        .fill(if theme.is_dark() { Color32::from_rgb(16, 20, 26) } else { Color32::from_rgb(241, 245, 249) })
                         .stroke(Stroke::new(1.0_f32, theme.card_border()))
                         .corner_radius(8.0)
                         .inner_margin(6.0);
@@ -644,7 +683,7 @@ pub fn intermediate_preview_card(
                         }
 
                         let dl_label = format!("{} Descargar", crate::icons::ICON_DOWNLOAD.codepoint);
-                        let dl_btn = egui::Button::new(RichText::new(dl_label).size(12.0).color(Color32::WHITE))
+                        let dl_btn = egui::Button::new(RichText::new(dl_label).size(12.0).color(theme.on_accent_primary()))
                             .fill(theme.accent_blue())
                             .corner_radius(6.0)
                             .min_size(Vec2::new(half_w, 28.0));
@@ -661,7 +700,7 @@ pub fn intermediate_preview_card(
                         egui::Sense::hover(),
                     );
 
-                    let bg = if *theme == AppTheme::Dark { Color32::from_rgb(20, 24, 32) } else { Color32::from_rgb(245, 247, 250) };
+                    let bg = if theme.is_dark() { Color32::from_rgb(20, 24, 32) } else { Color32::from_rgb(245, 247, 250) };
                     ui.painter().rect(rect, 8.0, bg, Stroke::new(1.0_f32, theme.card_border()), egui::StrokeKind::Inside);
 
                     ui.painter().text(
@@ -753,7 +792,7 @@ pub fn accordion_section<R>(
             let is_hovered = header_resp.hovered();
             if is_hovered {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                let hover_bg = if *theme == AppTheme::Dark {
+                let hover_bg = if theme.is_dark() {
                     Color32::from_rgba_unmultiplied(255, 255, 255, 6)
                 } else {
                     Color32::from_rgba_unmultiplied(0, 0, 0, 6)
@@ -786,12 +825,17 @@ pub fn accordion_section<R>(
                 ], chevron_stroke);
             }
 
-            // Título
+            // Título y badge (con cálculo de espacio para no solapar el checkbox derecho)
+            let has_toggle = options.toggle_enabled.is_some();
+            let right_reserved = if has_toggle { 42.0 } else { 12.0 };
+            let max_content_w = (header_rect.width() - 28.0 - right_reserved).max(40.0);
+
             let title_pos = egui::pos2(header_rect.left() + 26.0, header_rect.center().y);
-            let title_galley = ui.painter().layout_no_wrap(
+            let title_galley = ui.painter().layout(
                 options.title.to_string(),
                 egui::FontId::proportional(13.5),
                 theme.text_primary(),
+                max_content_w,
             );
             let title_w = title_galley.size().x;
             ui.painter().galley(
@@ -800,19 +844,22 @@ pub fn accordion_section<R>(
                 theme.text_primary(),
             );
 
-            // Badge informativo opcional
+            // Badge informativo opcional (sólo si hay espacio suficiente a la izquierda del checkbox)
             if let Some((badge_text, badge_color)) = options.badge {
-                let badge_pos_x = title_pos.x + title_w + 12.0;
+                let badge_pos_x = title_pos.x + title_w + 10.0;
                 let badge_galley = ui.painter().layout_no_wrap(
                     format!("[ {} ]", badge_text),
                     egui::FontId::proportional(11.5),
                     badge_color,
                 );
-                ui.painter().galley(
-                    egui::pos2(badge_pos_x, header_rect.center().y - badge_galley.size().y / 2.0),
-                    badge_galley,
-                    badge_color,
-                );
+                let badge_w = badge_galley.size().x;
+                if badge_pos_x + badge_w <= header_rect.right() - right_reserved {
+                    ui.painter().galley(
+                        egui::pos2(badge_pos_x, header_rect.center().y - badge_galley.size().y / 2.0),
+                        badge_galley,
+                        badge_color,
+                    );
+                }
             }
 
             // Checkbox opcional a la derecha
@@ -879,3 +926,267 @@ pub fn accordion_section<R>(
 
     result
 }
+
+/// Selector visual interactivo tipo DIP-Switch de 8 bits (Bit 7 al Bit 0)
+/// Proporciona retroalimentación gráfica, cambio interactivo de estado de cada palanca,
+/// y resumen simultáneo en Binario, Hexadecimal, Decimal y carácter ASCII.
+pub fn dip_switch_8bit(ui: &mut Ui, theme: &AppTheme, byte_val: &mut u8) {
+    ui.vertical(|ui| {
+        Frame::new()
+            .fill(theme.surface_subtle())
+            .stroke(Stroke::new(1.0_f32, theme.card_border()))
+            .corner_radius(8.0)
+            .inner_margin(12.0)
+            .show(ui, |ui| {
+                let avail_header_w = ui.available_width();
+                if avail_header_w < 500.0 {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new("DIP Switch de 8 Bits (Datos en Paralelo)")
+                                .strong()
+                                .size(13.0)
+                                .color(theme.accent_blue()),
+                        );
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                            if ui.button(RichText::new("Invertir").size(11.0)).clicked() {
+                                *byte_val = !*byte_val;
+                            }
+                            if ui.button(RichText::new("Limpiar (0x00)").size(11.0)).clicked() {
+                                *byte_val = 0;
+                            }
+                            if ui.button(RichText::new("Todos (0xFF)").size(11.0)).clicked() {
+                                *byte_val = 0xFF;
+                            }
+                        });
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("DIP Switch de 8 Bits (Datos en Paralelo)")
+                                .strong()
+                                .size(13.0)
+                                .color(theme.accent_blue()),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(RichText::new("Invertir").size(11.0)).clicked() {
+                                *byte_val = !*byte_val;
+                            }
+                            if ui.button(RichText::new("Limpiar (0x00)").size(11.0)).clicked() {
+                                *byte_val = 0;
+                            }
+                            if ui.button(RichText::new("Todos (0xFF)").size(11.0)).clicked() {
+                                *byte_val = 0xFF;
+                            }
+                        });
+                    });
+                }
+
+                ui.add_space(8.0);
+
+                // Fila con los 8 interruptores individuales (de Bit 7 a Bit 0)
+                ui.horizontal(|ui| {
+                    for bit_idx in (0..8).rev() {
+                        let is_on = ((*byte_val >> bit_idx) & 1) != 0;
+                        let switch_width = 38.0;
+                        let switch_height = 68.0;
+
+                        let (rect, resp) = ui.allocate_exact_size(
+                            Vec2::new(switch_width, switch_height),
+                            egui::Sense::click(),
+                        );
+
+                        if resp.clicked() {
+                            *byte_val ^= 1 << bit_idx;
+                        }
+
+                        // Dibujar cuerpo exterior del interruptor (estilo DIP switch rojo/azul industrial)
+                        let body_color = Color32::from_rgb(180, 40, 40);
+                        ui.painter().rect(
+                            rect,
+                            4.0,
+                            body_color,
+                            Stroke::new(1.0, theme.card_border()),
+                            egui::StrokeKind::Inside,
+                        );
+
+                        // Ranura interna donde se desplaza la palanca
+                        let slot_rect = egui::Rect::from_center_size(
+                            rect.center(),
+                            Vec2::new(switch_width - 12.0, switch_height - 24.0),
+                        );
+                        ui.painter().rect(
+                            slot_rect,
+                            2.0,
+                            Color32::from_rgb(30, 30, 30),
+                            Stroke::NONE,
+                            egui::StrokeKind::Inside,
+                        );
+
+                        // Palanca deslizante blanca/crema
+                        let toggle_height = 18.0;
+                        let toggle_y = if is_on {
+                            slot_rect.min.y + 2.0
+                        } else {
+                            slot_rect.max.y - toggle_height - 2.0
+                        };
+                        let toggle_rect = egui::Rect::from_min_size(
+                            egui::pos2(slot_rect.min.x + 2.0, toggle_y),
+                            Vec2::new(slot_rect.width() - 4.0, toggle_height),
+                        );
+                        let toggle_color = if is_on {
+                            Color32::from_rgb(255, 255, 255)
+                        } else {
+                            Color32::from_rgb(180, 180, 180)
+                        };
+                        ui.painter().rect(
+                            toggle_rect,
+                            2.0,
+                            toggle_color,
+                            Stroke::new(1.0, Color32::from_rgb(80, 80, 80)),
+                            egui::StrokeKind::Inside,
+                        );
+
+                        // Etiquetas: "ON" arriba, Número de bit abajo
+                        ui.painter().text(
+                            egui::pos2(rect.center().x, rect.min.y + 5.0),
+                            egui::Align2::CENTER_CENTER,
+                            "ON",
+                            egui::FontId::proportional(8.0),
+                            Color32::WHITE,
+                        );
+                        ui.painter().text(
+                            egui::pos2(rect.center().x, rect.max.y - 6.0),
+                            egui::Align2::CENTER_CENTER,
+                            format!("b{}", bit_idx),
+                            egui::FontId::monospace(9.0),
+                            Color32::WHITE,
+                        );
+                    }
+                });
+
+                ui.add_space(10.0);
+
+                // Tarjeta de telemetría y conversión de formato en tiempo real
+                ui.horizontal_wrapped(|ui| {
+                    let bin_str = format!("{:08b}", byte_val);
+                    let hex_str = format!("0x{:02X}", byte_val);
+                    let dec_str = format!("{}", byte_val);
+                    let ascii_char = if byte_val.is_ascii_graphic() || *byte_val == b' ' {
+                        format!("'{}'", *byte_val as char)
+                    } else {
+                        "N/A".to_string()
+                    };
+
+                    ui.label(RichText::new("Binario:").strong().size(12.0).color(theme.text_secondary()));
+                    ui.label(RichText::new(bin_str).monospace().strong().size(12.5).color(theme.accent_blue()));
+                    ui.separator();
+
+                    ui.label(RichText::new("Hex:").strong().size(12.0).color(theme.text_secondary()));
+                    ui.label(RichText::new(hex_str).monospace().strong().size(12.5).color(theme.accent_green()));
+                    ui.separator();
+
+                    ui.label(RichText::new("Decimal:").strong().size(12.0).color(theme.text_secondary()));
+                    ui.label(RichText::new(dec_str).monospace().strong().size(12.5).color(theme.text_primary()));
+                    ui.separator();
+
+                    ui.label(RichText::new("ASCII:").strong().size(12.0).color(theme.text_secondary()));
+                    ui.label(RichText::new(ascii_char).monospace().strong().size(12.5).color(theme.accent_blue()));
+                });
+            });
+    });
+}
+
+/// Helper responsivo para campos de formulario con etiqueta y control.
+/// Si el ancho disponible es menor que `breakpoint_px` (ej. 380 px), coloca la etiqueta
+/// arriba y el control debajo a ancho completo.
+/// Si hay espacio suficiente, los alinea horizontalmente sin comprimir el control.
+pub fn responsive_field<R>(
+    ui: &mut Ui,
+    label: &str,
+    theme: &AppTheme,
+    breakpoint_px: f32,
+    add_content: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let avail_w = ui.available_width();
+    if avail_w < breakpoint_px {
+        ui.vertical(|ui| {
+            ui.label(RichText::new(label).size(12.5).color(theme.text_primary()));
+            ui.add_space(2.0);
+            add_content(ui)
+        })
+        .inner
+    } else {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(label).size(12.5).color(theme.text_primary()));
+            add_content(ui)
+        })
+        .inner
+    }
+}
+
+/// Helper responsivo para un slider con etiqueta principal y nota/sufijo opcional.
+/// En pantallas estrechas (< 420 px), coloca la etiqueta arriba y el slider + nota abajo ocupando el ancho completo,
+/// evitando que el texto de la nota se aplaste verticalmente letra por letra.
+pub fn responsive_slider<'a>(
+    ui: &mut Ui,
+    theme: &AppTheme,
+    label: &str,
+    slider: egui::Slider<'a>,
+    note: Option<&str>,
+) -> egui::Response {
+    let avail_w = ui.available_width();
+    if avail_w < 430.0 {
+        ui.vertical(|ui| {
+            ui.label(RichText::new(label).size(12.5).color(theme.text_primary()));
+            ui.add_space(3.0);
+            let resp = ui.add(slider);
+            if let Some(note_text) = note {
+                ui.add_space(2.0);
+                ui.label(RichText::new(note_text).size(11.0).color(theme.text_secondary()));
+            }
+            resp
+        })
+        .inner
+    } else {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(label).size(12.5).color(theme.text_primary()));
+            let resp = ui.add(slider);
+            if let Some(note_text) = note {
+                ui.label(RichText::new(note_text).size(11.0).color(theme.text_secondary()));
+            }
+            resp
+        })
+        .inner
+    }
+}
+
+/// Helper estándar para botones de acción principal (Continuar, Procesar, etc.).
+/// Garantiza fondo de acento primario y contraste perfecto de texto (on_accent_primary).
+pub fn button_primary(ui: &mut Ui, theme: &AppTheme, text: impl Into<String>) -> egui::Response {
+    let btn = egui::Button::new(
+        RichText::new(text.into())
+            .strong()
+            .size(13.0)
+            .color(theme.on_accent_primary()),
+    )
+    .fill(theme.accent_primary())
+    .corner_radius(6.0);
+    ui.add(btn)
+}
+
+/// Helper estándar para botones secundarios interactivos.
+pub fn button_secondary(ui: &mut Ui, theme: &AppTheme, text: impl Into<String>) -> egui::Response {
+    let btn = egui::Button::new(
+        RichText::new(text.into())
+            .size(12.0)
+            .color(theme.text_primary()),
+    )
+    .fill(theme.surface_subtle())
+    .stroke(Stroke::new(1.0, theme.card_border()))
+    .corner_radius(6.0);
+    ui.add(btn)
+}
+
+

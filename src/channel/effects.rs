@@ -161,18 +161,31 @@ pub fn apply_channel_effects(
         let phase_err_rad = params.phase_imbalance_deg * (PI / 180.0);
         let cos_phi = phase_err_rad.cos();
         let sin_phi = phase_err_rad.sin();
+        let dc_i = params.dc_offset_i;
+        let dc_q = params.dc_offset_q;
 
-        for (i, q) in current_iq.iter_mut() {
-            let orig_i = *i;
-            let orig_q = *q;
-
-            // Desbalance de amplitud y error de fase
-            let i_imb = orig_i * amp_imb;
-            let q_imb = orig_q * cos_phi + orig_i * sin_phi;
-
-            // Añadir fuga de portadora (DC Spike)
-            *i = i_imb + params.dc_offset_i;
-            *q = q_imb + params.dc_offset_q;
+        if current_iq.len() >= 250_000 {
+            let n_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).max(1);
+            let chunk_size = (current_iq.len() + n_threads - 1) / n_threads;
+            std::thread::scope(|s| {
+                for chunk in current_iq.chunks_mut(chunk_size) {
+                    s.spawn(move || {
+                        for (i, q) in chunk {
+                            let orig_i = *i;
+                            let orig_q = *q;
+                            *i = orig_i * amp_imb + dc_i;
+                            *q = orig_q * cos_phi + orig_i * sin_phi + dc_q;
+                        }
+                    });
+                }
+            });
+        } else {
+            for (i, q) in current_iq.iter_mut() {
+                let orig_i = *i;
+                let orig_q = *q;
+                *i = orig_i * amp_imb + dc_i;
+                *q = orig_q * cos_phi + orig_i * sin_phi + dc_q;
+            }
         }
     }
 
@@ -189,10 +202,29 @@ pub fn apply_channel_effects(
         // Desviación estándar por componente I y Q: sigma = sqrt(Pn / 2)
         let sigma = (noise_power * 0.5).sqrt();
 
-        for (i, q) in current_iq.iter_mut() {
-            let (noise_i, noise_q) = rng.next_gaussian_pair();
-            *i += noise_i * sigma;
-            *q += noise_q * sigma;
+        if current_iq.len() >= 250_000 {
+            let n_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).max(1);
+            let chunk_size = (current_iq.len() + n_threads - 1) / n_threads;
+            let base_seed: u64 = 0x517C_C1B7_2722_0A95;
+            std::thread::scope(|s| {
+                for (chunk_idx, chunk) in current_iq.chunks_mut(chunk_size).enumerate() {
+                    let chunk_seed = base_seed ^ (chunk_idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                    s.spawn(move || {
+                        let mut local_rng = FastRng::new(chunk_seed);
+                        for (i, q) in chunk {
+                            let (noise_i, noise_q) = local_rng.next_gaussian_pair();
+                            *i += noise_i * sigma;
+                            *q += noise_q * sigma;
+                        }
+                    });
+                }
+            });
+        } else {
+            for (i, q) in current_iq.iter_mut() {
+                let (noise_i, noise_q) = rng.next_gaussian_pair();
+                *i += noise_i * sigma;
+                *q += noise_q * sigma;
+            }
         }
 
         sigma

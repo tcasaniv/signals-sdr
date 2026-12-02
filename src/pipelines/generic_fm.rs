@@ -6,7 +6,7 @@ use crate::ui::audio_player::AudioPlayerWidget;
 use crate::ui::channel_effects::render_channel_effects_tab;
 use crate::ui::components::{accordion_section, info_card, step_bar, AccordionOptions};
 use crate::ui::transmission::{render_transmission_tab, TransmissionTabState};
-use egui::{Color32, Frame, RichText, Stroke, Ui};
+use egui::{Frame, RichText, Stroke, Ui};
 use fm_modulator::{
     apply_pre_emphasis, fm_modulate, load_audio_file, AudioData, FmPreset, PreEmphasisMode,
 };
@@ -19,6 +19,8 @@ pub struct GenericFmPipeline {
     pub audio_data: Option<AudioData>,
     pub audio_player: AudioPlayerWidget,
     pub async_audio_receiver: Option<Arc<Mutex<Option<(String, Vec<u8>)>>>>,
+    pub test_tone_freq_hz: f32,
+    pub test_tone_duration_sec: f32,
     // Modulación
     pub preset: FmPreset,
     pub custom_deviation: f32,
@@ -40,6 +42,8 @@ impl Default for GenericFmPipeline {
             audio_data: None,
             audio_player: AudioPlayerWidget::new(),
             async_audio_receiver: None,
+            test_tone_freq_hz: 1000.0,
+            test_tone_duration_sec: 3.0,
             preset: FmPreset::BroadcastWfm,
             custom_deviation: 75_000.0,
             pre_emphasis_mode: PreEmphasisMode::Eu50us,
@@ -185,22 +189,61 @@ impl GenericFmPipeline {
                                 crate::file_dialog::pick_file_async(
                                     "Archivos de audio",
                                     &["wav", "mp3", "flac", "ogg"],
-                                    move |name, bytes| {
+                                    move |res| {
                                         if let Ok(mut guard) = slot.lock() {
-                                            *guard = Some((name, bytes));
+                                            *guard = res;
                                         }
                                     },
                                 );
                             }
-
-                            let synth_label = format!(
-                                "{} Generar Tono 1 kHz de Prueba",
-                                crate::icons::ICON_TUNE.codepoint
-                            );
-                            if ui.button(RichText::new(synth_label).size(12.5)).clicked() {
-                                self.generate_test_tone(config);
-                            }
                         });
+
+                        ui.add_space(8.0);
+
+                        // Generador de Tono Sintético de Prueba (Frecuencia y Duración Configurables)
+                        Frame::new()
+                            .fill(theme.surface_subtle())
+                            .stroke(Stroke::new(1.0, theme.card_border()))
+                            .corner_radius(6.0)
+                            .inner_margin(8.0)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new("Tono Sintético de Prueba:").strong().size(12.0).color(theme.accent_blue()));
+                                });
+                                ui.add_space(4.0);
+                                crate::ui::components::responsive_slider(
+                                    ui,
+                                    theme,
+                                    "Frecuencia:",
+                                    egui::Slider::new(&mut self.test_tone_freq_hz, 50.0..=15000.0)
+                                        .step_by(50.0)
+                                        .suffix(" Hz"),
+                                    None,
+                                );
+                                ui.add_space(4.0);
+                                crate::ui::components::responsive_slider(
+                                    ui,
+                                    theme,
+                                    "Duración:",
+                                    egui::Slider::new(&mut self.test_tone_duration_sec, 0.5..=30.0)
+                                        .step_by(0.5)
+                                        .suffix(" s"),
+                                    None,
+                                );
+                                ui.add_space(6.0);
+                                let synth_label = format!(
+                                    "{} Generar Tono ({:.0} Hz, {:.1} s)",
+                                    crate::icons::ICON_TUNE.codepoint,
+                                    self.test_tone_freq_hz,
+                                    self.test_tone_duration_sec
+                                );
+                                let synth_btn = egui::Button::new(RichText::new(synth_label).strong().size(12.0).color(theme.on_accent_primary()))
+                                    .fill(theme.accent_blue())
+                                    .corner_radius(5.0);
+                                if ui.add(synth_btn).clicked() {
+                                    self.generate_test_tone(config);
+                                }
+                            });
 
                         ui.add_space(8.0);
                         self.audio_player.render(ui, theme, self.audio_path.as_deref());
@@ -234,10 +277,7 @@ impl GenericFmPipeline {
                     "Continuar a Parámetros de Modulación {}",
                     crate::icons::ICON_ARROW_FORWARD.codepoint
                 );
-                if ui
-                    .button(RichText::new(next_label).strong())
-                    .clicked()
-                {
+                if crate::ui::components::button_primary(ui, theme, next_label).clicked() {
                     self.current_step = 1;
                 }
             } else {
@@ -259,8 +299,7 @@ impl GenericFmPipeline {
                 AccordionOptions::new("Parámetros del Modulador FM").default_open(false),
                 |ui| {
                     // Presets
-                    ui.horizontal(|ui| {
-                        ui.label("Perfil de Modulación:");
+                    crate::ui::components::responsive_field(ui, "Perfil de Modulación:", theme, 420.0, |ui| {
                         let current_preset_name = match self.preset {
                             FmPreset::BroadcastWfm => "Broadcast Comercial WFM (75 kHz dev, 50 us pre-énfasis)",
                             FmPreset::NarrowbandNfm => "VHF/UHF NFM Estándar (5 kHz dev, Canales 25 kHz)",
@@ -270,6 +309,7 @@ impl GenericFmPipeline {
 
                         egui::ComboBox::from_id_salt("fm_preset_combo")
                             .selected_text(current_preset_name)
+                            .width(ui.available_width().min(380.0))
                             .show_ui(ui, |ui| {
                                 if ui
                                     .selectable_value(
@@ -326,14 +366,24 @@ impl GenericFmPipeline {
                     });
 
                     ui.add_space(8.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Desviación Máxima de Frecuencia (Delta f):");
-                        ui.add(egui::Slider::new(&mut self.custom_deviation, 1_000.0..=100_000.0).suffix(" Hz"));
-                    });
+                    crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Desviación Máxima de Frecuencia (Delta f):",
+                        egui::Slider::new(&mut self.custom_deviation, 1_000.0..=100_000.0).suffix(" Hz"),
+                        None,
+                    );
+                    let fm_ref_hz = 3_000.0;
+                    let beta = self.custom_deviation / fm_ref_hz;
+                    let carson_khz = 2.0 * (self.custom_deviation + fm_ref_hz) / 1000.0;
+                    ui.label(
+                        RichText::new(format!("Ancho de banda Carson aprox. (voz 3 kHz): {:.1} kHz (β ≈ {:.2})", carson_khz, beta))
+                            .size(11.5)
+                            .color(theme.text_secondary()),
+                    );
 
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Filtro de Pre-énfasis:");
+                    crate::ui::components::responsive_field(ui, "Filtro de Pre-énfasis:", theme, 420.0, |ui| {
                         let pre_name = match self.pre_emphasis_mode {
                             PreEmphasisMode::None => "Desactivado (Lineal)",
                             PreEmphasisMode::Eu50us => "50 µs (Europa / ITU)",
@@ -349,14 +399,16 @@ impl GenericFmPipeline {
                     });
 
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Desplazamiento IF Portadora (Offset Hz):");
-                        ui.add(egui::Slider::new(&mut self.if_offset_hz, -50_000.0..=50_000.0).suffix(" Hz"));
-                    });
+                    crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Desplazamiento IF Portadora (Offset Hz):",
+                        egui::Slider::new(&mut self.if_offset_hz, -50_000.0..=50_000.0).suffix(" Hz"),
+                        None,
+                    );
 
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Tasa de Modulación Baseband Nativa:");
+                    crate::ui::components::responsive_field(ui, "Tasa de Modulación Baseband Nativa:", theme, 420.0, |ui| {
                         egui::ComboBox::from_id_salt("fm_sdr_rate_combo")
                             .selected_text(format!("{} Sps ({} kHz)", self.sdr_sample_rate, self.sdr_sample_rate / 1000))
                             .show_ui(ui, |ui| {
@@ -371,7 +423,7 @@ impl GenericFmPipeline {
                     ui.add_space(10.0);
                     ui.horizontal_wrapped(|ui| {
                         let mod_btn = egui::Button::new(
-                            RichText::new("Modular Señal FM").strong().color(Color32::WHITE),
+                            RichText::new("Modular Señal FM").strong().color(theme.on_accent_primary()),
                         )
                         .fill(theme.accent_blue())
                         .corner_radius(6.0);
@@ -382,7 +434,11 @@ impl GenericFmPipeline {
 
                         if !self.iq_samples.is_empty() {
                             let next_btn = format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint);
-                            if ui.button(RichText::new(next_btn).strong()).clicked() {
+                            let cont_btn = egui::Button::new(RichText::new(next_btn).strong().color(theme.text_primary()))
+                                .fill(theme.surface_subtle())
+                                .stroke(Stroke::new(1.0, theme.card_border()))
+                                .corner_radius(6.0);
+                            if ui.add(cont_btn).clicked() {
                                 self.current_step = 2;
                             }
                         }
@@ -477,14 +533,15 @@ impl GenericFmPipeline {
 
     fn generate_test_tone(&mut self, config: &AppConfig) {
         let sample_rate = 48_000;
-        let duration_sec = 3.0;
+        let duration_sec = self.test_tone_duration_sec.clamp(0.5, 60.0);
+        let freq_hz = self.test_tone_freq_hz.clamp(20.0, 20_000.0);
         let num_samples = (sample_rate as f32 * duration_sec) as usize;
         let mut samples = Vec::with_capacity(num_samples);
         let mut i16_samples = Vec::with_capacity(num_samples);
 
         for n in 0..num_samples {
             let t = n as f32 / sample_rate as f32;
-            let val = (2.0 * std::f32::consts::PI * 1000.0 * t).sin() * 0.8;
+            let val = (2.0 * std::f32::consts::PI * freq_hz * t).sin() * 0.8;
             samples.push(val);
             i16_samples.push((val * 32767.0) as i16);
         }
@@ -505,25 +562,26 @@ impl GenericFmPipeline {
             let _ = writer.finalize();
         }
         let wav_bytes = cursor.into_inner();
+        let fname = format!("tono_{:.0}hz_fm.wav", freq_hz);
 
         // En Desktop, guardar también en disco
         #[cfg(not(target_arch = "wasm32"))]
         {
             let out_dir = config.get_pipeline_dir("generic_fm");
-            let wav_path = out_dir.join("tono_1khz.wav");
+            let wav_path = out_dir.join(&fname);
             let _ = std::fs::write(&wav_path, &wav_bytes);
             self.audio_path = Some(wav_path.to_string_lossy().to_string());
         }
         #[cfg(target_arch = "wasm32")]
         {
             let _ = config;
-            self.audio_path = Some("tono_1khz.wav".to_string());
+            self.audio_path = Some(fname.clone());
         }
 
-        self.audio_player.load_bytes("tono_1khz.wav", wav_bytes);
+        self.audio_player.load_bytes(&fname, wav_bytes);
         self.audio_player.total_duration_sec = duration_sec;
         self.audio_player.current_time_sec = 0.0;
-        self.status_message = "Generado tono sintético sinusoidal de 1000 Hz (3 segundos).".to_string();
+        self.status_message = format!("Generado tono sintético sinusoidal de {:.0} Hz ({:.1} segundos).", freq_hz, duration_sec);
         self.audio_data = Some(AudioData {
             samples,
             sample_rate,
@@ -561,5 +619,27 @@ impl GenericFmPipeline {
             self.sdr_sample_rate,
             self.custom_deviation / 1000.0
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_generic_fm_custom_test_tone() {
+        let mut pipeline = GenericFmPipeline::default();
+        pipeline.test_tone_freq_hz = 3000.0;
+        pipeline.test_tone_duration_sec = 4.5;
+        let config = AppConfig::default();
+        pipeline.generate_test_tone(&config);
+
+        assert!(pipeline.audio_data.is_some());
+        let audio = pipeline.audio_data.as_ref().unwrap();
+        assert_eq!(audio.sample_rate, 48_000);
+        let expected_samples = (48_000.0 * 4.5) as usize;
+        assert_eq!(audio.samples.len(), expected_samples);
+        assert!(pipeline.status_message.contains("3000 Hz"));
+        assert!(pipeline.status_message.contains("4.5 segundos"));
     }
 }

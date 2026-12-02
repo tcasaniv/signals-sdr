@@ -21,6 +21,10 @@ jobs:
             artifact_name: signals-sdr
             asset_name: signals-sdr-linux-amd64
             archive_format: tar.gz
+          - os: ubuntu-24.04-arm
+            artifact_name: signals-sdr
+            asset_name: signals-sdr-linux-arm64
+            archive_format: tar.gz
           - os: windows-latest
             artifact_name: signals-sdr.exe
             asset_name: signals-sdr-windows-amd64
@@ -29,11 +33,18 @@ jobs:
             artifact_name: signals-sdr
             asset_name: signals-sdr-macos-arm64
             archive_format: tar.gz
+          - os: macos-13
+            artifact_name: signals-sdr
+            asset_name: signals-sdr-macos-amd64
+            archive_format: tar.gz
     steps:
       - uses: actions/checkout@v4
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
 
       - name: Install Linux Dependencies (ALSA, udev, X11/Wayland, SoapySDR)
         if: runner.os == 'Linux'
@@ -83,8 +94,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           TAG=${GITHUB_REF#refs/tags/}
-          [ "$TAG" = "$GITHUB_REF" ] && TAG="v0.4.5"
-          TAR_NAME="signals-sdr-${TAG}-linux-amd64.tar.gz"
+          [ "$TAG" = "$GITHUB_REF" ] && TAG="v0.5.0"
+          TAR_NAME="${{ matrix.asset_name }}-${TAG}.tar.gz"
           cp target/release/signals-sdr ./signals-sdr
           cp scripts/instalar-dependencias.sh ./instalar-dependencias.sh
           chmod +x ./instalar-dependencias.sh
@@ -96,8 +107,8 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           TAG=${GITHUB_REF#refs/tags/}
-          [ "$TAG" = "$GITHUB_REF" ] && TAG="v0.4.5"
-          TAR_NAME="signals-sdr-${TAG}-macos-arm64.tar.gz"
+          [ "$TAG" = "$GITHUB_REF" ] && TAG="v0.5.0"
+          TAR_NAME="${{ matrix.asset_name }}-${TAG}.tar.gz"
           cp target/release/signals-sdr ./signals-sdr
           cp scripts/instalar-dependencias.sh ./instalar-dependencias.sh
           chmod +x ./instalar-dependencias.sh

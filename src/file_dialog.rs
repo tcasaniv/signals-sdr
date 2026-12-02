@@ -32,15 +32,64 @@ impl FileDialog {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct FileFilter {
+    pub name: &'static str,
+    pub extensions: &'static [&'static str],
+}
+
+pub const IQ_FILE_FILTERS: &[FileFilter] = &[
+    FileFilter {
+        name: "Todos los archivos (*.*)",
+        extensions: &["*"],
+    },
+    FileFilter {
+        name: "Todos los formatos I/Q, SigMF y WAV",
+        extensions: &[
+            "wav", "rf64", "raw", "bin", "iq", "sc16", "dat", "sc16q11", "sigmf-data", "sigmf-meta",
+            "gr", "data", "grcomplex", "biniq", "cu8", "u8", "cs8", "cs12", "cs24", "cs32", "cf16", "cf64", "cfile", "fc32", "csv",
+        ],
+    },
+    FileFilter {
+        name: "SigMF Dataset (*.sigmf-data, *.sigmf-meta)",
+        extensions: &["sigmf-data", "sigmf-meta"],
+    },
+    FileFilter {
+        name: "Archivos WAV I/Q y RF64 (*.wav, *.rf64)",
+        extensions: &["wav", "rf64"],
+    },
+    FileFilter {
+        name: "Archivos RAW CU8 RTL-SDR (*.cu8, *.u8, *.bin, *.raw)",
+        extensions: &["cu8", "u8", "bin", "raw"],
+    },
+    FileFilter {
+        name: "Archivos RAW CS8 / Int8 HackRF (*.raw, *.cs8, *.bin, *.dat)",
+        extensions: &["raw", "cs8", "bin", "dat"],
+    },
+    FileFilter {
+        name: "Archivos RAW CS16 / SC16 USRP, bladeRF, Pluto (*.bin, *.raw, *.sc16, *.sc16q11)",
+        extensions: &["bin", "raw", "sc16", "sc16q11"],
+    },
+    FileFilter {
+        name: "Archivos RAW Float32 GNU Radio (*.iq, *.cfile, *.fc32, *.bin, *.raw, *.grcomplex)",
+        extensions: &["iq", "cfile", "fc32", "bin", "raw", "grcomplex", "data"],
+    },
+    FileFilter {
+        name: "Archivos CSV I/Q (*.csv, *.txt)",
+        extensions: &["csv", "txt"],
+    },
+];
+
 /// Selecciona un archivo de forma asíncrona tanto en Desktop como en WebAssembly (rfd).
 /// En Web abre el selector nativo del navegador; en Desktop abre el explorador nativo.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn pick_file_async<F>(filter_name: &'static str, extensions: &'static [&'static str], on_loaded: F)
 where
-    F: FnOnce(String, Vec<u8>) + Send + 'static,
+    F: FnOnce(Option<(String, Vec<u8>)>) + Send + 'static,
 {
     std::thread::spawn(move || {
         let mut dialog = rfd::FileDialog::new();
+        dialog = dialog.add_filter("Todos los archivos (*.*)", &["*"]);
         dialog = dialog.add_filter(filter_name, extensions);
         if let Some(path) = dialog.pick_file() {
             let filename = path
@@ -48,16 +97,54 @@ where
                 .map(|f| f.to_string_lossy().to_string())
                 .unwrap_or_else(|| path.display().to_string());
             if let Ok(bytes) = std::fs::read(&path) {
-                on_loaded(filename, bytes);
+                on_loaded(Some((filename, bytes)));
+                return;
             }
         }
+        // Notificar cancelación al callback si el usuario canceló el diálogo o falló la lectura
+        on_loaded(None);
     });
+}
+
+/// Selector de archivo con múltiples filtros seleccionables por el usuario.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn pick_file_with_filters_async<F>(filters: &'static [FileFilter], on_loaded: F)
+where
+    F: FnOnce(Option<(String, Vec<u8>)>) + Send + 'static,
+{
+    std::thread::spawn(move || {
+        let mut dialog = rfd::FileDialog::new();
+        for f in filters {
+            dialog = dialog.add_filter(f.name, f.extensions);
+        }
+
+        if let Some(path) = dialog.pick_file() {
+            let filename = path
+                .file_name()
+                .map(|f| f.to_string_lossy().to_string())
+                .unwrap_or_else(|| path.display().to_string());
+            if let Ok(bytes) = std::fs::read(&path) {
+                on_loaded(Some((filename, bytes)));
+                return;
+            }
+        }
+        // Notificar cancelación al callback si el usuario canceló el diálogo o falló la lectura
+        on_loaded(None);
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn pick_file_with_filters_async<F>(_filters: &'static [FileFilter], on_loaded: F)
+where
+    F: FnOnce(Option<(String, Vec<u8>)>) + 'static,
+{
+    pick_file_async("Todos los archivos", &["*"], on_loaded);
 }
 
 #[cfg(target_arch = "wasm32")]
 pub fn pick_file_async<F>(_filter_name: &'static str, extensions: &'static [&'static str], on_loaded: F)
 where
-    F: FnOnce(String, Vec<u8>) + 'static,
+    F: FnOnce(Option<(String, Vec<u8>)>) + 'static,
 {
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast, JsValue};
@@ -78,7 +165,7 @@ where
     let closure = Closure::once(move |name: String, u8_array: js_sys::Uint8Array| {
         if let Some(cb) = callback_slot.take() {
             let bytes = u8_array.to_vec();
-            cb(name, bytes);
+            cb(Some((name, bytes)));
         }
     });
 

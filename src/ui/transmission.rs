@@ -8,7 +8,7 @@ use crate::sdr::{
     NetworkTxController, SdrBackend, SdrDeviceOption, SdrHardwareType,
     SdrTransmissionController, TransmissionStatus, TxConfig,
 };
-use crate::theme::AppTheme;
+use crate::theme::{AppTheme, ThemeId};
 use egui::{Color32, Frame, RichText, Stroke, Ui, Vec2};
 use std::path::PathBuf;
 
@@ -50,6 +50,7 @@ pub struct TransmissionTabState {
     pub copied_feedback: Option<(String, web_time::Instant)>,
     // Estado Archivo I/Q
     pub export_format: IqExportFormat,
+    pub external_tool: crate::ui::iq_format_card::ExternalSoftwareTool,
     pub output_filename: String,
     pub custom_output_dir: Option<PathBuf>,
     pub export_status_message: Option<(String, bool)>, // (Mensaje, es_error)
@@ -72,6 +73,7 @@ pub struct TransmissionTabState {
     pub network_controller: NetworkTxController,
     // Instrumento Virtual
     pub virtual_sink: crate::ui::virtual_sink::VirtualSinkModal,
+    pub configured_for_pipeline: Option<String>,
     // Estado de Remuestreo SDR / Archivo
     pub target_sample_rate: u32,
     pub resampled_samples: Option<Vec<(f32, f32)>>,
@@ -90,6 +92,7 @@ impl Default for TransmissionTabState {
             detected_devices: Vec::new(),
             copied_feedback: None,
             export_format: IqExportFormat::WavIq16,
+            external_tool: crate::ui::iq_format_card::ExternalSoftwareTool::Matlab,
             output_filename: "senal_iq".to_string(),
             custom_output_dir: None,
             export_status_message: None,
@@ -108,6 +111,7 @@ impl Default for TransmissionTabState {
             rtl_tcp_error: None,
             network_controller: NetworkTxController::new(),
             virtual_sink: crate::ui::virtual_sink::VirtualSinkModal::default(),
+            configured_for_pipeline: None,
             target_sample_rate: 2_000_000,
             resampled_samples: None,
             resampled_rate: 0,
@@ -147,6 +151,26 @@ pub fn render_transmission_tab(
     sample_rate: u32,
 ) {
     state.ensure_devices_probed();
+    state.virtual_sink.pipeline_slug = pipeline_slug.to_string();
+
+    if state.configured_for_pipeline.as_deref() != Some(pipeline_slug) {
+        let is_digital = matches!(pipeline_slug, "meteor_lrpt" | "noaa_hrpt" | "digital_mod" | "generic_iq");
+        if !is_digital {
+            state.virtual_sink.tab_eye_diagram_visible = false;
+            state.virtual_sink.tab_constellation_visible = false;
+            state.virtual_sink.constellation_vsa_mode = false;
+            state.virtual_sink.set_signal_preset(None);
+        } else if pipeline_slug == "generic_iq" {
+            state.virtual_sink.tab_eye_diagram_visible = true;
+            state.virtual_sink.tab_constellation_visible = true;
+            state.virtual_sink.set_signal_preset(None);
+        } else {
+            state.virtual_sink.tab_eye_diagram_visible = true;
+            state.virtual_sink.tab_constellation_visible = true;
+        }
+        state.virtual_sink.ensure_active_tab_valid();
+        state.configured_for_pipeline = Some(pipeline_slug.to_string());
+    }
 
     // Invalida el caché si cambió la cantidad de muestras de entrada
     if state.last_input_len != samples.len() {
@@ -185,29 +209,28 @@ pub fn render_transmission_tab(
             let rtl_tcp_selected = state.destination == TransmissionDestination::RtlTcpServer;
             let vs_selected = state.destination == TransmissionDestination::VirtualSink;
 
-            let sdr_label = format!("{} Hardware SDR", icons::ICON_SETTINGS_INPUT_ANTENNA.codepoint);
-            if ui.selectable_label(sdr_selected, RichText::new(sdr_label).strong()).clicked() {
-                state.destination = TransmissionDestination::HardwareSdr;
-            }
+            let dest_items = [
+                (TransmissionDestination::HardwareSdr, icons::ICON_SETTINGS_INPUT_ANTENNA.codepoint, "Hardware SDR", sdr_selected),
+                (TransmissionDestination::IqFile, icons::ICON_SAVE.codepoint, "Archivo I/Q", file_selected),
+                (TransmissionDestination::GnuRadioNetwork, icons::ICON_LAN.codepoint, "GNU Radio (TCP/UDP)", gnuradio_selected),
+                (TransmissionDestination::RtlTcpServer, icons::ICON_ROUTER.codepoint, "Servidor RTL-TCP", rtl_tcp_selected),
+                (TransmissionDestination::VirtualSink, icons::ICON_QUERY_STATS.codepoint, "Instrumento Virtual", vs_selected),
+            ];
 
-            let file_label = format!("{} Archivo I/Q", icons::ICON_SAVE.codepoint);
-            if ui.selectable_label(file_selected, RichText::new(file_label).strong()).clicked() {
-                state.destination = TransmissionDestination::IqFile;
-            }
+            for (dest, icon, label, is_sel) in dest_items {
+                let pill_btn = egui::Button::new(
+                    RichText::new(format!("{} {}", icon, label))
+                        .strong()
+                        .size(12.0)
+                        .color(if is_sel { theme.on_accent_primary() } else { theme.text_primary() }),
+                )
+                .fill(if is_sel { theme.accent_primary() } else { theme.card_bg() })
+                .stroke(if is_sel { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
+                .corner_radius(14.0);
 
-            let gnuradio_label = format!("{} GNU Radio (TCP/UDP)", icons::ICON_LAN.codepoint);
-            if ui.selectable_label(gnuradio_selected, RichText::new(gnuradio_label).strong()).clicked() {
-                state.destination = TransmissionDestination::GnuRadioNetwork;
-            }
-
-            let rtl_tcp_label = format!("{} Servidor RTL-TCP", icons::ICON_ROUTER.codepoint);
-            if ui.selectable_label(rtl_tcp_selected, RichText::new(rtl_tcp_label).strong()).clicked() {
-                state.destination = TransmissionDestination::RtlTcpServer;
-            }
-
-            let vs_label = format!("{} Instrumento Virtual", icons::ICON_QUERY_STATS.codepoint);
-            if ui.selectable_label(vs_selected, RichText::new(vs_label).strong()).clicked() {
-                state.destination = TransmissionDestination::VirtualSink;
+                if ui.add(pill_btn).clicked() {
+                    state.destination = dest;
+                }
             }
         });
 
@@ -246,18 +269,21 @@ pub fn render_transmission_tab(
                     );
 
                     ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Tasa objetivo de emisión/exportación:").strong());
-                        let current_rate_text = if state.target_sample_rate == sample_rate {
-                            format!("{} kHz (Nativa baseband)", sample_rate / 1000)
-                        } else if state.target_sample_rate >= 1_000_000 {
-                            format!("{:.2} MSps ({} kHz)", state.target_sample_rate as f32 / 1e6, state.target_sample_rate / 1000)
-                        } else {
-                            format!("{} kHz ({} Sps)", state.target_sample_rate / 1000, state.target_sample_rate)
-                        };
+                    let is_narrow_rate = ui.available_width() < 480.0;
+                    let current_rate_text = if state.target_sample_rate == sample_rate {
+                        format!("{} kHz (Nativa baseband)", sample_rate / 1000)
+                    } else if state.target_sample_rate >= 1_000_000 {
+                        format!("{:.2} MSps ({} kHz)", state.target_sample_rate as f32 / 1e6, state.target_sample_rate / 1000)
+                    } else {
+                        format!("{} kHz ({} Sps)", state.target_sample_rate / 1000, state.target_sample_rate)
+                    };
 
+                    if is_narrow_rate {
+                        ui.label(RichText::new("Tasa objetivo de emisión/exportación:").strong().color(theme.text_primary()));
+                        ui.add_space(2.0);
                         egui::ComboBox::from_id_salt("transmission_target_sample_rate_combo")
                             .selected_text(current_rate_text)
+                            .width(ui.available_width() - 8.0)
                             .show_ui(ui, |ui| {
                                 let native_txt = format!("{} kHz (Mantener nativa baseband)", sample_rate / 1000);
                                 if ui.selectable_value(&mut state.target_sample_rate, sample_rate, native_txt).clicked() {
@@ -297,20 +323,65 @@ pub fn render_transmission_tab(
                                     state.resampled_rate = 0;
                                 }
                             });
-                    });
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Tasa objetivo de emisión/exportación:").strong().color(theme.text_primary()));
+                            egui::ComboBox::from_id_salt("transmission_target_sample_rate_combo")
+                                .selected_text(current_rate_text)
+                                .show_ui(ui, |ui| {
+                                    let native_txt = format!("{} kHz (Mantener nativa baseband)", sample_rate / 1000);
+                                    if ui.selectable_value(&mut state.target_sample_rate, sample_rate, native_txt).clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 250_000, "250 kHz (250 kSps)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 288_000, "288 kHz (RTL-SDR mínimo)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 500_000, "500 kHz (500 kSps)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 1_000_000, "1.0 MSps (Airspy / SoapySDR)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 2_000_000, "2.0 MSps (HackRF One estándar)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 2_400_000, "2.4 MSps (RTL-SDR / Soapy)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 4_000_000, "4.0 MSps (bladeRF / USRP)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                    if ui.selectable_value(&mut state.target_sample_rate, 8_000_000, "8.0 MSps (Alto ancho de banda)").clicked() {
+                                        state.resampled_samples = None;
+                                        state.resampled_rate = 0;
+                                    }
+                                });
+                        });
+                    }
 
                     if is_rate_different {
                         ui.add_space(6.0);
                         if needs_resample {
                             Frame::new()
-                                .fill(Color32::from_rgba_unmultiplied(234, 179, 8, 25))
-                                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(234, 179, 8)))
+                                .fill(theme.status_warning_bg())
+                                .stroke(Stroke::new(1.0_f32, theme.status_warning_border()))
                                 .corner_radius(6.0)
                                 .inner_margin(8.0)
                                 .show(ui, |ui| {
                                     ui.horizontal_wrapped(|ui| {
                                         let (warn_rect, _) = ui.allocate_exact_size(Vec2::new(14.0, 14.0), egui::Sense::hover());
-                                        icons::draw_warning_icon(ui, warn_rect, Color32::from_rgb(250, 204, 21));
+                                        icons::draw_warning_icon(ui, warn_rect, theme.status_warning());
                                         ui.add(
                                             egui::Label::new(
                                                 RichText::new(format!(
@@ -319,7 +390,7 @@ pub fn render_transmission_tab(
                                                     sample_rate / 1000
                                                 ))
                                                 .size(11.5)
-                                                .color(Color32::from_rgb(250, 204, 21)),
+                                                .color(theme.status_warning()),
                                             )
                                             .wrap(),
                                         );
@@ -327,18 +398,22 @@ pub fn render_transmission_tab(
                                 });
 
                             ui.add_space(8.0);
+                            let can_resample = !samples.is_empty();
                             let resample_btn_text = format!(
                                 "{} Remuestrear Señal I/Q a {} kHz",
                                 icons::ICON_REFRESH.codepoint,
                                 target_rate / 1000
                             );
                             let resample_btn = egui::Button::new(
-                                RichText::new(resample_btn_text).strong().size(13.0).color(Color32::WHITE),
+                                RichText::new(resample_btn_text)
+                                    .strong()
+                                    .size(13.0)
+                                    .color(if can_resample { theme.on_accent_primary() } else { theme.text_secondary() }),
                             )
-                            .fill(theme.accent_blue())
+                            .fill(if can_resample { theme.accent_primary() } else { theme.surface_container_high() })
+                            .stroke(if can_resample { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
                             .corner_radius(6.0);
 
-                            let can_resample = !samples.is_empty();
                             if ui.add_enabled(can_resample, resample_btn).clicked() {
                                 let resampled = crate::utils::resample_iq(samples, sample_rate, target_rate);
                                 state.resampled_rate = target_rate;
@@ -690,7 +765,7 @@ fn render_sdr_panel(
                 };
 
                 if is_narrow_backend {
-                    ui.label(RichText::new("Framework / Backend SDR:").strong());
+                    ui.label(RichText::new("Framework / Backend SDR:").strong().color(theme.text_primary()));
                     ui.add_space(2.0);
                     egui::ComboBox::from_id_salt("sdr_backend_combo")
                         .selected_text(backend_name)
@@ -732,7 +807,7 @@ fn render_sdr_panel(
                         });
                 } else {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Framework / Backend SDR:").strong());
+                        ui.label(RichText::new("Framework / Backend SDR:").strong().color(theme.text_primary()));
                         egui::ComboBox::from_id_salt("sdr_backend_combo")
                             .selected_text(backend_name)
                             .show_ui(ui, |ui| {
@@ -797,7 +872,7 @@ fn render_sdr_panel(
                 }
 
                 if is_narrow_backend {
-                    ui.label(RichText::new("Dispositivo SDR:").strong());
+                    ui.label(RichText::new("Dispositivo SDR:").strong().color(theme.text_primary()));
                     ui.add_space(2.0);
                     if !backend_devices.is_empty() {
                         let curr_name = &backend_devices[state.selected_device_idx].display_name;
@@ -815,7 +890,7 @@ fn render_sdr_panel(
                     }
                 } else {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Dispositivo SDR:").strong());
+                        ui.label(RichText::new("Dispositivo SDR:").strong().color(theme.text_primary()));
                         if !backend_devices.is_empty() {
                             let curr_name = &backend_devices[state.selected_device_idx].display_name;
                             egui::ComboBox::from_id_salt("sdr_dev_filtered_combo")
@@ -894,14 +969,14 @@ fn render_sdr_panel(
                 if (state.tx_config.hw_type == SdrHardwareType::HackRfSoapy || state.tx_config.hw_type == SdrHardwareType::HackRfSeify) && active_sample_rate < 1_000_000 {
                     ui.add_space(4.0);
                     Frame::new()
-                        .fill(Color32::from_rgba_unmultiplied(234, 179, 8, 30))
-                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(234, 179, 8)))
+                        .fill(theme.status_warning_bg())
+                        .stroke(Stroke::new(1.0_f32, theme.status_warning_border()))
                         .corner_radius(6.0)
                         .inner_margin(8.0)
                         .show(ui, |ui| {
                             ui.horizontal_wrapped(|ui| {
                                 let (warn_rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
-                                icons::draw_warning_icon(ui, warn_rect, Color32::from_rgb(250, 204, 21));
+                                icons::draw_warning_icon(ui, warn_rect, theme.status_warning());
                                 ui.add(
                                     egui::Label::new(
                                         RichText::new(format!(
@@ -909,7 +984,7 @@ fn render_sdr_panel(
                                             active_sample_rate
                                         ))
                                         .size(11.5)
-                                        .color(Color32::from_rgb(250, 204, 21)),
+                                        .color(theme.status_warning()),
                                     )
                                     .wrap(),
                                 );
@@ -1079,10 +1154,15 @@ fn render_sdr_panel(
                 ui.horizontal_wrapped(|ui| {
                     if is_transmitting {
                         let stop_label = format!("{} Detener Transmisión", icons::ICON_STOP.codepoint);
+                        let stop_fg = if theme.id == ThemeId::CrtPhosphor || theme.id == ThemeId::AmberRadar {
+                            theme.on_accent_primary()
+                        } else {
+                            Color32::WHITE
+                        };
                         let stop_btn = egui::Button::new(
-                            RichText::new(stop_label).strong().size(14.0).color(Color32::WHITE),
+                            RichText::new(stop_label).strong().size(14.0).color(stop_fg),
                         )
-                        .fill(Color32::from_rgb(220, 38, 38))
+                        .fill(theme.accent_red())
                         .corner_radius(6.0);
 
                         if ui.add(stop_btn).clicked() {
@@ -1091,7 +1171,7 @@ fn render_sdr_panel(
                     } else {
                         let tx_label = format!("{} Transmitir con SDR", icons::ICON_PLAY_ARROW.codepoint);
                         let tx_btn = egui::Button::new(
-                            RichText::new(tx_label).strong().size(14.0).color(Color32::WHITE),
+                            RichText::new(tx_label).strong().size(14.0).color(theme.on_accent_primary()),
                         )
                         .fill(theme.accent_blue())
                         .corner_radius(6.0);
@@ -1120,7 +1200,7 @@ fn render_sdr_panel(
                                 egui::Label::new(
                                     RichText::new("(Debes remuestrear la señal en el panel superior antes de transmitir)")
                                         .size(12.0)
-                                        .color(Color32::from_rgb(234, 179, 8)),
+                                        .color(theme.status_warning()),
                                 )
                                 .wrap(),
                             );
@@ -1232,19 +1312,24 @@ fn render_file_panel(
                 ui.add_space(8.0);
 
                 // Formato de salida
+                crate::ui::iq_format_card::render_quick_origin_selector(ui, theme, &mut state.export_format);
+                ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Formato de salida I/Q:");
                     egui::ComboBox::from_id_salt("export_format_combo")
-                        .selected_text(state.export_format.name())
+                        .selected_text(state.export_format.short_name())
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::WavIq16, IqExportFormat::WavIq16.name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawSc16Q11, IqExportFormat::RawSc16Q11.name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawSc16Full, IqExportFormat::RawSc16Full.name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawInt8, IqExportFormat::RawInt8.name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::RawFloat32, IqExportFormat::RawFloat32.name());
-                            ui.selectable_value(&mut state.export_format, IqExportFormat::WavAudioMono, IqExportFormat::WavAudioMono.name());
+                            for fmt in IqExportFormat::all() {
+                                ui.selectable_value(&mut state.export_format, *fmt, fmt.short_name());
+                            }
                         });
                 });
+
+                ui.add_space(6.0);
+                crate::ui::iq_format_card::render_iq_format_spec_card(ui, theme, state.export_format);
+
+                ui.add_space(6.0);
+                crate::ui::iq_format_card::render_load_in_external_software_guide(ui, theme, &mut state.external_tool, state.export_format);
 
                 ui.add_space(6.0);
 
@@ -1299,7 +1384,7 @@ fn render_file_panel(
                 // Botón Guardar Archivo I/Q
                 let save_label = format!("{} Guardar Archivo I/Q", icons::ICON_SAVE.codepoint);
                 let save_btn = egui::Button::new(
-                    RichText::new(save_label).strong().color(Color32::WHITE),
+                    RichText::new(save_label).strong().color(theme.on_accent_primary()),
                 )
                 .fill(theme.accent_blue())
                 .corner_radius(6.0);
@@ -1381,7 +1466,7 @@ fn render_file_panel(
                     ui.label(
                         RichText::new("(Debes remuestrear la señal en el panel superior antes de guardar)")
                             .size(12.0)
-                            .color(Color32::from_rgb(234, 179, 8)),
+                            .color(theme.status_warning()),
                     );
                 } else if samples.is_empty() {
                     ui.label(RichText::new("(Primero genera la señal en el paso 2)").size(12.0).color(theme.text_secondary()));
@@ -1431,7 +1516,7 @@ fn render_gnuradio_panel(
                             ("DETENIDO", Color32::from_rgb(156, 163, 175))
                         };
                         let badge_frame = Frame::new()
-                            .fill(if *theme == AppTheme::Dark { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
+                            .fill(if theme.is_dark() { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
                             .stroke(Stroke::new(1.0, badge_col))
                             .corner_radius(4.0)
                             .inner_margin(egui::Margin::symmetric(6, 2));
@@ -1514,12 +1599,17 @@ fn render_gnuradio_panel(
                 let can_transmit = !active_samples.is_empty() && !needs_resample;
 
                 if stats.is_running {
+                    let stop_fg = if theme.id == ThemeId::CrtPhosphor || theme.id == ThemeId::AmberRadar {
+                        theme.on_accent_primary()
+                    } else {
+                        Color32::WHITE
+                    };
                     let stop_btn = egui::Button::new(
                         RichText::new(format!("{} Detener Streaming GNU Radio", icons::ICON_STOP.codepoint))
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(stop_fg),
                     )
-                    .fill(Color32::from_rgb(220, 38, 38))
+                    .fill(theme.accent_red())
                     .corner_radius(6.0)
                     .min_size(Vec2::new(240.0, 34.0));
 
@@ -1530,7 +1620,7 @@ fn render_gnuradio_panel(
                     let start_btn = egui::Button::new(
                         RichText::new(format!("{} Iniciar Streaming hacia GNU Radio", icons::ICON_PLAY_ARROW.codepoint))
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(theme.on_accent_primary()),
                     )
                     .fill(theme.accent_blue())
                     .corner_radius(6.0)
@@ -1561,7 +1651,7 @@ fn render_gnuradio_panel(
                     ui.label(
                         RichText::new("(Debes remuestrear la señal en el panel superior antes de transmitir)")
                             .size(12.0)
-                            .color(Color32::from_rgb(234, 179, 8)),
+                            .color(theme.status_warning()),
                     );
                 } else if samples.is_empty() {
                     ui.add_space(4.0);
@@ -1576,7 +1666,7 @@ fn render_gnuradio_panel(
                 // Diagnóstico y métricas en vivo
                 if stats.is_running {
                     ui.add_space(10.0);
-                    let metrics_bg = if *theme == AppTheme::Dark { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
+                    let metrics_bg = if theme.is_dark() { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
                     Frame::new()
                         .fill(metrics_bg)
                         .stroke(Stroke::new(1.0, theme.card_border()))
@@ -1632,7 +1722,7 @@ fn render_rtl_tcp_panel(
                             ("OFFLINE", Color32::from_rgb(156, 163, 175))
                         };
                         let badge_frame = Frame::new()
-                            .fill(if *theme == AppTheme::Dark { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
+                            .fill(if theme.is_dark() { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
                             .stroke(Stroke::new(1.0, badge_col))
                             .corner_radius(4.0)
                             .inner_margin(egui::Margin::symmetric(6, 2));
@@ -1657,7 +1747,7 @@ fn render_rtl_tcp_panel(
                 );
                 ui.add_space(10.0);
 
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("Dirección de Escucha:");
                     ui.add(egui::TextEdit::singleline(&mut state.rtl_tcp_host).desired_width(120.0));
                     ui.add_space(8.0);
@@ -1695,9 +1785,9 @@ fn render_rtl_tcp_panel(
                         let resample_btn = egui::Button::new(
                             RichText::new(format!("{} Remuestrear a {:.3} MSps", icons::ICON_SYNC.codepoint, state.target_sample_rate as f32 / 1_000_000.0))
                                 .size(11.5)
-                                .color(Color32::WHITE),
+                                .color(theme.on_accent_primary()),
                         )
-                        .fill(theme.accent_blue())
+                        .fill(theme.accent_primary())
                         .corner_radius(4.0);
                         if ui.add(resample_btn).clicked() {
                             let resampled = crate::utils::resample_iq(samples, sample_rate, state.target_sample_rate);
@@ -1736,22 +1826,28 @@ fn render_rtl_tcp_panel(
                 });
                 ui.add_space(6.0);
 
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Atenuación / Potencia TX Docente:").size(12.5).color(theme.text_primary()));
-                    let att_slider = egui::Slider::new(&mut state.rtl_tcp_attenuation_db, -60.0..=0.0)
-                        .suffix(" dB")
-                        .custom_formatter(|n, _| format!("{:.1} dB", n));
-                    if ui.add(att_slider).changed() && stats.is_running {
-                        state.network_controller.set_tx_attenuation(state.rtl_tcp_attenuation_db);
-                    }
-                    ui.label(RichText::new(if state.rtl_tcp_attenuation_db >= -0.5 {
-                        "(Máxima potencia nominal)"
-                    } else if state.rtl_tcp_attenuation_db <= -40.0 {
-                        "(Señal extremadamente débil)"
-                    } else {
-                        "(Atenuación intermedia)"
-                    }).size(11.0).color(theme.text_secondary()));
-                });
+                let att_note = if state.rtl_tcp_attenuation_db >= -0.5 {
+                    "(Máxima potencia nominal)"
+                } else if state.rtl_tcp_attenuation_db <= -40.0 {
+                    "(Señal extremadamente débil)"
+                } else {
+                    "(Atenuación intermedia)"
+                };
+
+                let att_slider = egui::Slider::new(&mut state.rtl_tcp_attenuation_db, -60.0..=0.0)
+                    .suffix(" dB")
+                    .custom_formatter(|n, _| format!("{:.1} dB", n));
+
+                let att_resp = crate::ui::components::responsive_slider(
+                    ui,
+                    theme,
+                    "Atenuación / Potencia TX Docente:",
+                    att_slider,
+                    Some(att_note),
+                );
+                if att_resp.changed() && stats.is_running {
+                    state.network_controller.set_tx_attenuation(state.rtl_tcp_attenuation_db);
+                }
                 ui.add_space(10.0);
 
                 let active_samples = if let Some(ref r) = state.resampled_samples {
@@ -1772,13 +1868,18 @@ fn render_rtl_tcp_panel(
                 let can_start = !active_samples.is_empty() && !needs_resample;
 
                 if stats.is_running {
+                    let stop_fg = if theme.id == ThemeId::CrtPhosphor || theme.id == ThemeId::AmberRadar {
+                        theme.on_accent_primary()
+                    } else {
+                        Color32::WHITE
+                    };
                     ui.horizontal_wrapped(|ui| {
                         let stop_btn = egui::Button::new(
                             RichText::new(format!("{} Detener Servidor RTL-TCP", icons::ICON_STOP.codepoint))
                                 .strong()
-                                .color(Color32::WHITE),
+                                .color(stop_fg),
                         )
-                        .fill(Color32::from_rgb(220, 38, 38))
+                        .fill(theme.accent_red())
                         .corner_radius(6.0)
                         .min_size(Vec2::new(200.0, 34.0));
 
@@ -1789,7 +1890,7 @@ fn render_rtl_tcp_panel(
                         let retrans_btn = egui::Button::new(
                             RichText::new(format!("{} Re-transmitir Señal", icons::ICON_REPLAY.codepoint))
                                 .strong()
-                                .color(Color32::WHITE),
+                                .color(theme.on_accent_primary()),
                         )
                         .fill(theme.accent_blue())
                         .corner_radius(6.0)
@@ -1803,7 +1904,7 @@ fn render_rtl_tcp_panel(
                     let start_btn = egui::Button::new(
                         RichText::new(format!("{} Iniciar Servidor RTL-TCP", icons::ICON_ROUTER.codepoint))
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(theme.on_accent_primary()),
                     )
                     .fill(theme.accent_blue())
                     .corner_radius(6.0)
@@ -1834,7 +1935,7 @@ fn render_rtl_tcp_panel(
                     ui.label(
                         RichText::new("(Debes remuestrear la señal en el panel superior antes de iniciar el servidor)")
                             .size(12.0)
-                            .color(Color32::from_rgb(234, 179, 8)),
+                            .color(theme.status_warning()),
                     );
                 } else if samples.is_empty() {
                     ui.add_space(4.0);
@@ -1848,7 +1949,7 @@ fn render_rtl_tcp_panel(
 
                 if stats.is_running {
                     ui.add_space(10.0);
-                    let metrics_bg = if *theme == AppTheme::Dark { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
+                    let metrics_bg = if theme.is_dark() { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
                     Frame::new()
                         .fill(metrics_bg)
                         .stroke(Stroke::new(1.0, theme.card_border()))
@@ -1937,7 +2038,7 @@ fn render_virtual_sink_panel(
                             ("LISTO", Color32::from_rgb(56, 189, 248))
                         };
                         let badge_frame = Frame::new()
-                            .fill(if *theme == AppTheme::Dark { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
+                            .fill(if theme.is_dark() { Color32::from_rgb(20, 25, 34) } else { Color32::from_rgb(240, 245, 250) })
                             .stroke(Stroke::new(1.0, badge_col))
                             .corner_radius(4.0)
                             .inner_margin(egui::Margin::symmetric(6, 2));
@@ -1970,7 +2071,7 @@ fn render_virtual_sink_panel(
                     ))
                     .strong()
                     .size(13.5)
-                    .color(Color32::WHITE),
+                    .color(theme.on_accent_primary()),
                 )
                 .fill(theme.accent_blue())
                 .corner_radius(8.0)
@@ -1992,7 +2093,7 @@ fn render_virtual_sink_panel(
                     ui.label(
                         RichText::new("(Debes remuestrear la señal en el panel superior antes de abrir el instrumento)")
                             .size(12.0)
-                            .color(Color32::from_rgb(234, 179, 8)),
+                            .color(theme.status_warning()),
                     );
                 } else if samples.is_empty() {
                     ui.add_space(4.0);
@@ -2001,28 +2102,21 @@ fn render_virtual_sink_panel(
 
                 ui.add_space(12.0);
 
-                // Selector de pestaña predeterminada para el instrumento
+                // Selector de pestañas activas/visibles para el instrumento
                 ui.horizontal_wrapped(|ui| {
-                    ui.label("Pestaña inicial al abrir:");
-                    let tabs = [
-                        (crate::ui::virtual_sink::VirtualSinkTab::Spectrum, "Espectro FFT"),
-                        (crate::ui::virtual_sink::VirtualSinkTab::Waterfall, "Cascada"),
-                        (crate::ui::virtual_sink::VirtualSinkTab::TimeDomain, "Dominio del Tiempo"),
-                        (crate::ui::virtual_sink::VirtualSinkTab::Constellation, "Constelación"),
-                        (crate::ui::virtual_sink::VirtualSinkTab::Metrics, "Métricas"),
-                    ];
-                    for (tab, label) in tabs {
-                        let is_active = state.virtual_sink.active_tab == tab;
-                        if ui.selectable_label(is_active, label).clicked() {
-                            state.virtual_sink.active_tab = tab;
-                        }
-                    }
+                    ui.label(RichText::new("Pestañas activas al abrir:").strong().size(12.0));
+                    ui.checkbox(&mut state.virtual_sink.tab_spectrum_visible, "Espectro RF");
+                    ui.checkbox(&mut state.virtual_sink.tab_waterfall_visible, "Cascada");
+                    ui.checkbox(&mut state.virtual_sink.tab_time_domain_visible, "Dominio del Tiempo");
+                    ui.checkbox(&mut state.virtual_sink.tab_eye_diagram_visible, "Diagrama de Ojo");
+                    ui.checkbox(&mut state.virtual_sink.tab_constellation_visible, "Constelación I/Q");
                 });
+                state.virtual_sink.ensure_active_tab_valid();
 
                 ui.add_space(10.0);
 
                 // Cuadro resumen de parámetros activos
-                let summary_bg = if *theme == AppTheme::Dark { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
+                let summary_bg = if theme.is_dark() { Color32::from_rgb(16, 22, 32) } else { Color32::from_rgb(243, 247, 252) };
                 Frame::new()
                     .fill(summary_bg)
                     .stroke(Stroke::new(1.0, theme.card_border()))

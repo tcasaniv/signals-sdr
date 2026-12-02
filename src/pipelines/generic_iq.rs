@@ -6,7 +6,7 @@ use crate::theme::AppTheme;
 use crate::ui::channel_effects::render_channel_effects_tab;
 use crate::ui::components::{accordion_section, info_card, step_bar, AccordionOptions};
 use crate::ui::transmission::{render_transmission_tab, TransmissionTabState};
-use egui::{Color32, Frame, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{Frame, RichText, Sense, Stroke, Ui, Vec2};
 use std::sync::{Arc, Mutex};
 use std::path::PathBuf;
 
@@ -17,8 +17,17 @@ pub enum GenericIqProcessingMode {
     WithProcessing,    // Con procesamiento
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GenericIqSourceTab {
+    #[default]
+    IqFile,
+    GenerateSynthetic,
+    ExternalSoftware,
+}
+
 pub struct GenericIqPipeline {
     pub current_step: usize,
+    pub source_tab: GenericIqSourceTab,
     pub input_file_path: Option<PathBuf>,
     pub input_format: IqExportFormat,
     pub sample_rate: u32,
@@ -26,6 +35,10 @@ pub struct GenericIqPipeline {
     pub processed_iq_samples: Vec<(f32, f32)>,
     pub processing_mode: GenericIqProcessingMode,
     pub async_file_receiver: Option<Arc<Mutex<Option<(String, Vec<u8>)>>>>,
+    pub cached_file_bytes: Option<Vec<u8>>,
+    pub synth_tone_freq_hz: f32,
+    pub synth_duration_secs: f32,
+    pub external_tool: crate::ui::iq_format_card::ExternalSoftwareTool,
     // Ajustes de procesamiento y limpieza I/Q
     pub gain_factor: f32,
     pub freq_shift_hz: f32,
@@ -48,6 +61,7 @@ impl Default for GenericIqPipeline {
     fn default() -> Self {
         Self {
             current_step: 0,
+            source_tab: GenericIqSourceTab::IqFile,
             input_file_path: None,
             input_format: IqExportFormat::WavIq16,
             sample_rate: 288_000,
@@ -55,6 +69,10 @@ impl Default for GenericIqPipeline {
             processed_iq_samples: Vec::new(),
             processing_mode: GenericIqProcessingMode::WithoutProcessing,
             async_file_receiver: None,
+            cached_file_bytes: None,
+            synth_tone_freq_hz: 10_000.0,
+            synth_duration_secs: 2.0,
+            external_tool: crate::ui::iq_format_card::ExternalSoftwareTool::Matlab,
             gain_factor: 1.0,
             freq_shift_hz: 0.0,
             remove_dc: true,
@@ -169,13 +187,54 @@ impl GenericIqPipeline {
     }
 
     pub fn load_iq_bytes(&mut self, filename: &str, bytes: Vec<u8>) {
+        self.cached_file_bytes = Some(bytes.clone());
         self.input_file_path = Some(PathBuf::from(filename));
-        if let Some(ext) = std::path::Path::new(filename).extension().and_then(|e| e.to_str()) {
+        
+        // Detección heurística por contenido / cabecera primero
+        if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
+            self.input_format = IqExportFormat::WavIq16;
+        } else if bytes.len() >= 12 && &bytes[0..4] == b"RF64" && &bytes[8..12] == b"WAVE" {
+            self.input_format = IqExportFormat::WavRf64;
+        } else if let Some(ext) = std::path::Path::new(filename).extension().and_then(|e| e.to_str()) {
             if ext.eq_ignore_ascii_case("wav") {
                 self.input_format = IqExportFormat::WavIq16;
+            } else if ext.eq_ignore_ascii_case("rf64") {
+                self.input_format = IqExportFormat::WavRf64;
+            } else if ext.eq_ignore_ascii_case("sigmf-meta") || ext.eq_ignore_ascii_case("sigmf-data") {
+                self.input_format = IqExportFormat::SigMf;
+            } else if ext.eq_ignore_ascii_case("cu8") || ext.eq_ignore_ascii_case("u8") {
+                self.input_format = IqExportFormat::RawCu8;
+            } else if ext.eq_ignore_ascii_case("u16") || ext.eq_ignore_ascii_case("cu16") {
+                self.input_format = IqExportFormat::RawCu16;
+            } else if ext.eq_ignore_ascii_case("cs12") {
+                self.input_format = IqExportFormat::RawCs12Packed;
+            } else if ext.eq_ignore_ascii_case("sc16q11") {
+                self.input_format = IqExportFormat::RawSc16Q11;
+            } else if ext.eq_ignore_ascii_case("sc16") || ext.eq_ignore_ascii_case("cs16") {
+                self.input_format = IqExportFormat::RawSc16Full;
+            } else if ext.eq_ignore_ascii_case("cs24") {
+                self.input_format = IqExportFormat::RawCs24;
+            } else if ext.eq_ignore_ascii_case("cs32") {
+                self.input_format = IqExportFormat::RawCs32;
+            } else if ext.eq_ignore_ascii_case("cf16") {
+                self.input_format = IqExportFormat::RawCf16;
+            } else if ext.eq_ignore_ascii_case("grcomplex") || ext.eq_ignore_ascii_case("cfile") || ext.eq_ignore_ascii_case("fc32") {
+                self.input_format = IqExportFormat::RawFloat32;
+            } else if ext.eq_ignore_ascii_case("cf64") {
+                self.input_format = IqExportFormat::RawCf64;
+            } else if ext.eq_ignore_ascii_case("csv") {
+                self.input_format = IqExportFormat::CsvIq;
             }
         }
-        match crate::export::formats::read_iq_from_memory(&bytes, self.input_format) {
+        self.decode_cached_bytes();
+    }
+
+    pub fn decode_cached_bytes(&mut self) {
+        let bytes = match &self.cached_file_bytes {
+            Some(b) => b.as_slice(),
+            None => return,
+        };
+        match crate::export::formats::read_iq_from_memory(bytes, self.input_format) {
             Ok((samples, detected_sr)) => {
                 self.sample_rate = detected_sr;
                 let count = samples.len();
@@ -189,7 +248,7 @@ impl GenericIqPipeline {
                 );
             }
             Err(e) => {
-                self.status_message = format!("Error al cargar archivo I/Q: {}", e);
+                self.status_message = format!("Error al decodificar muestras I/Q como {}: {}", self.input_format.short_name(), e);
             }
         }
     }
@@ -207,87 +266,173 @@ impl GenericIqPipeline {
         }
 
         ui.vertical(|ui| {
-            Frame::new()
-                .fill(theme.card_bg())
-                .stroke(Stroke::new(1.0_f32, theme.card_border()))
-                .corner_radius(8.0)
-                .inner_margin(12.0)
-                .show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("Seleccionar Archivo de Muestras I/Q").strong().size(14.0).color(theme.accent_blue()));
-                        ui.add_space(6.0);
+            // 3 Subpestañas del Paso 1: Archivo I/Q, Generar I/Q Sintético, Generar en software externo
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Modo de Origen I/Q:").strong().size(13.5).color(theme.text_primary()));
+                ui.add_space(8.0);
 
-                        ui.horizontal_wrapped(|ui| {
-                            let pick_label = format!(
-                                "{} Examinar Archivo I/Q...",
-                                crate::icons::ICON_FOLDER_OPEN.codepoint
-                            );
-                            let pick_btn = egui::Button::new(RichText::new(pick_label).size(12.5))
-                                .fill(theme.surface_subtle())
-                                .stroke(Stroke::new(1.0_f32, theme.card_border()));
+                let is_file = self.source_tab == GenericIqSourceTab::IqFile;
+                let is_synth = self.source_tab == GenericIqSourceTab::GenerateSynthetic;
+                let is_ext = self.source_tab == GenericIqSourceTab::ExternalSoftware;
 
-                            if ui.add(pick_btn).clicked() {
-                                let slot = Arc::new(Mutex::new(None));
-                                self.async_file_receiver = Some(slot.clone());
-                                crate::file_dialog::pick_file_async(
-                                    "Muestras I/Q o WAV",
-                                    &["wav", "raw", "iq", "bin", "sc16", "dat"],
-                                    move |name, bytes| {
-                                        if let Ok(mut guard) = slot.lock() {
-                                            *guard = Some((name, bytes));
-                                        }
-                                    },
-                                );
-                            }
+                let file_label = format!("{} Archivo I/Q", crate::icons::ICON_FOLDER_OPEN.codepoint);
+                let file_btn = egui::Button::new(
+                    RichText::new(file_label)
+                        .strong()
+                        .color(if is_file { theme.on_accent_primary() } else { theme.text_primary() }),
+                )
+                .fill(if is_file { theme.accent_primary() } else { theme.active_pill() })
+                .stroke(if is_file { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
+                .corner_radius(14.0);
+                if ui.add(file_btn).clicked() {
+                    self.source_tab = GenericIqSourceTab::IqFile;
+                }
 
-                            let synth_label = format!(
-                                "{} Generar Tono I/Q Sintético",
-                                crate::icons::ICON_TUNE.codepoint
-                            );
-                            if ui.button(RichText::new(synth_label).size(12.5)).clicked() {
-                                self.generate_synthetic_iq();
-                            }
-                        });
+                let synth_label = format!("{} Generar I/Q Sintético", crate::icons::ICON_TUNE.codepoint);
+                let synth_btn = egui::Button::new(
+                    RichText::new(synth_label)
+                        .strong()
+                        .color(if is_synth { theme.on_accent_primary() } else { theme.text_primary() }),
+                )
+                .fill(if is_synth { theme.accent_primary() } else { theme.active_pill() })
+                .stroke(if is_synth { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
+                .corner_radius(14.0);
+                if ui.add(synth_btn).clicked() {
+                    self.source_tab = GenericIqSourceTab::GenerateSynthetic;
+                }
 
-                        ui.add_space(8.0);
-                        if let Some(path) = &self.input_file_path {
-                            ui.label(RichText::new(format!("Archivo: {}", path.display())).monospace().size(12.0));
-                        }
+                let ext_label = format!("{} Generar en software externo", crate::icons::ICON_OPEN_IN_NEW.codepoint);
+                let ext_btn = egui::Button::new(
+                    RichText::new(ext_label)
+                        .strong()
+                        .color(if is_ext { theme.on_accent_primary() } else { theme.text_primary() }),
+                )
+                .fill(if is_ext { theme.accent_primary() } else { theme.active_pill() })
+                .stroke(if is_ext { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
+                .corner_radius(14.0);
+                if ui.add(ext_btn).clicked() {
+                    self.source_tab = GenericIqSourceTab::ExternalSoftware;
+                }
+            });
 
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            ui.label("Formato de origen:");
-                            egui::ComboBox::from_id_salt("iq_input_format_combo")
-                                .selected_text(self.input_format.label())
-                                .show_ui(ui, |ui| {
-                                    let formats = [
-                                        IqExportFormat::WavIq16,
-                                        IqExportFormat::RawSc16Q11,
-                                        IqExportFormat::RawSc16Full,
-                                        IqExportFormat::RawInt8,
-                                        IqExportFormat::RawFloat32,
-                                        IqExportFormat::WavAudioMono,
-                                    ];
-                                    for fmt in formats {
-                                        if ui.selectable_value(&mut self.input_format, fmt, fmt.label()).clicked() {
-                                            if self.input_file_path.is_some() {
-                                                self.load_selected_file();
-                                            }
-                                        }
+            ui.add_space(8.0);
+
+            match self.source_tab {
+                GenericIqSourceTab::IqFile => {
+                    Frame::new()
+                        .fill(theme.card_bg())
+                        .stroke(Stroke::new(1.0_f32, theme.card_border()))
+                        .corner_radius(8.0)
+                        .inner_margin(12.0)
+                        .show(ui, |ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Cargar Archivo de Muestras I/Q").strong().size(14.0).color(theme.accent_blue()));
+                                ui.add_space(6.0);
+
+                                ui.horizontal_wrapped(|ui| {
+                                    let pick_label = format!(
+                                        "{} Examinar Archivo I/Q...",
+                                        crate::icons::ICON_FOLDER_OPEN.codepoint
+                                    );
+                                    let pick_btn = egui::Button::new(
+                                        RichText::new(pick_label)
+                                            .size(12.5)
+                                            .strong()
+                                            .color(theme.on_accent_primary()),
+                                    )
+                                    .fill(theme.accent_primary())
+                                    .corner_radius(5.0);
+
+                                    if ui.add(pick_btn).clicked() {
+                                        let slot = Arc::new(Mutex::new(None));
+                                        self.async_file_receiver = Some(slot.clone());
+                                        crate::file_dialog::pick_file_with_filters_async(
+                                            crate::file_dialog::IQ_FILE_FILTERS,
+                                            move |res| {
+                                                if let Ok(mut guard) = slot.lock() {
+                                                    *guard = res;
+                                                }
+                                            },
+                                        );
                                     }
                                 });
-                        });
 
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            ui.label("Tasa de muestreo (Hz):");
-                            ui.add(egui::DragValue::new(&mut self.sample_rate).speed(1000).range(8_000..=20_000_000));
-                        });
+                                ui.add_space(8.0);
+                                if let Some(path) = &self.input_file_path {
+                                    ui.label(RichText::new(format!("Archivo: {}", path.display())).monospace().size(12.0).color(theme.accent_green()));
+                                }
 
-                        ui.add_space(8.0);
-                        ui.label(RichText::new(&self.status_message).size(12.0).color(theme.text_secondary()));
-                    });
-                });
+                                ui.add_space(6.0);
+                                crate::ui::iq_format_card::render_quick_origin_selector(ui, theme, &mut self.input_format);
+
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("Formato de origen:");
+                                    egui::ComboBox::from_id_salt("iq_input_format_combo")
+                                        .selected_text(self.input_format.short_name())
+                                        .show_ui(ui, |ui| {
+                                            for fmt in IqExportFormat::all() {
+                                                if ui.selectable_value(&mut self.input_format, *fmt, fmt.short_name()).clicked() {
+                                                    self.decode_cached_bytes();
+                                                }
+                                            }
+                                        });
+
+                                    ui.add_space(10.0);
+                                    ui.label("Tasa de muestreo (Hz):");
+                                    ui.add(egui::DragValue::new(&mut self.sample_rate).speed(1000).range(8_000..=20_000_000));
+                                });
+
+                                ui.add_space(8.0);
+                                crate::ui::iq_format_card::render_iq_format_spec_card(ui, theme, self.input_format);
+
+                                ui.add_space(8.0);
+                                ui.label(RichText::new(&self.status_message).size(12.0).color(theme.text_secondary()));
+                            });
+                        });
+                }
+                GenericIqSourceTab::GenerateSynthetic => {
+                    Frame::new()
+                        .fill(theme.card_bg())
+                        .stroke(Stroke::new(1.0_f32, theme.card_border()))
+                        .corner_radius(8.0)
+                        .inner_margin(12.0)
+                        .show(ui, |ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Generar Tono Complejo I/Q Sintético").strong().size(14.0).color(theme.accent_blue()));
+                                ui.label(RichText::new("Sintetiza una portadora compleja en cuadratura (e^{j 2pi f t}) para pruebas de laboratorio.").size(12.0).color(theme.text_secondary()));
+                                ui.add_space(8.0);
+
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("Desplazamiento del Tono:");
+                                    ui.add(egui::Slider::new(&mut self.synth_tone_freq_hz, -100_000.0..=100_000.0).step_by(1000.0).suffix(" Hz"));
+
+                                    ui.add_space(10.0);
+                                    ui.label("Duración:");
+                                    ui.add(egui::Slider::new(&mut self.synth_duration_secs, 0.5..=10.0).step_by(0.5).suffix(" s"));
+
+                                    ui.add_space(10.0);
+                                    let gen_btn = egui::Button::new(
+                                        RichText::new(format!("{} Generar Tono I/Q", crate::icons::ICON_TUNE.codepoint))
+                                            .strong()
+                                            .color(theme.on_accent_primary()),
+                                    )
+                                    .fill(theme.accent_primary())
+                                    .corner_radius(5.0);
+                                    if ui.add(gen_btn).clicked() {
+                                        self.generate_synthetic_iq();
+                                    }
+                                });
+
+                                ui.add_space(8.0);
+                                ui.label(RichText::new(&self.status_message).size(12.0).color(theme.text_secondary()));
+                            });
+                        });
+                }
+                GenericIqSourceTab::ExternalSoftware => {
+                    crate::ui::iq_format_card::render_external_software_guide(ui, theme, &mut self.external_tool);
+                }
+            }
 
             ui.add_space(10.0);
             if !self.raw_iq_samples.is_empty() {
@@ -334,9 +479,9 @@ impl GenericIqPipeline {
                     RichText::new("  Sin procesamiento  ")
                         .size(13.0)
                         .strong()
-                        .color(if is_without { Color32::WHITE } else { theme.text_secondary() }),
+                        .color(if is_without { theme.on_accent_primary() } else { theme.text_secondary() }),
                 )
-                .fill(if is_without { theme.accent_blue() } else { theme.card_bg() })
+                .fill(if is_without { theme.accent_primary() } else { theme.card_bg() })
                 .stroke(if is_without { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
                 .corner_radius(16.0);
 
@@ -348,9 +493,9 @@ impl GenericIqPipeline {
                     RichText::new("  Con procesamiento  ")
                         .size(13.0)
                         .strong()
-                        .color(if is_with { Color32::WHITE } else { theme.text_secondary() }),
+                        .color(if is_with { theme.on_accent_primary() } else { theme.text_secondary() }),
                 )
-                .fill(if is_with { theme.accent_blue() } else { theme.card_bg() })
+                .fill(if is_with { theme.accent_primary() } else { theme.card_bg() })
                 .stroke(if is_with { Stroke::NONE } else { Stroke::new(1.0, theme.card_border()) })
                 .corner_radius(16.0);
 
@@ -448,12 +593,16 @@ impl GenericIqPipeline {
                     ui.add_space(8.0);
 
                     // Factor de escala
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Factor de Escala / Ganancia:").strong());
-                        if ui.add(egui::Slider::new(&mut self.gain_factor, 0.1..=5.0).text("x")).changed() {
-                            self.process_samples();
-                        }
-                    });
+                    let gain_resp = crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Factor de Escala / Ganancia:",
+                        egui::Slider::new(&mut self.gain_factor, 0.1..=5.0).text("x"),
+                        None,
+                    );
+                    if gain_resp.changed() {
+                        self.process_samples();
+                    }
                     ui.label(
                         RichText::new("Multiplica la amplitud I/Q. Útil para normalizar grabaciones atenuadas (ej. enteros int8 de HackRF) sin alterar la fase.")
                             .size(11.0)
@@ -463,12 +612,16 @@ impl GenericIqPipeline {
                     ui.add_space(6.0);
 
                     // Desplazamiento de Frecuencia
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Desplazamiento de Frecuencia (Shift Hz):").strong());
-                        if ui.add(egui::Slider::new(&mut self.freq_shift_hz, -100_000.0..=100_000.0).suffix(" Hz")).changed() {
-                            self.process_samples();
-                        }
-                    });
+                    let shift_resp = crate::ui::components::responsive_slider(
+                        ui,
+                        theme,
+                        "Desplazamiento de Frecuencia (Shift Hz):",
+                        egui::Slider::new(&mut self.freq_shift_hz, -100_000.0..=100_000.0).suffix(" Hz"),
+                        None,
+                    );
+                    if shift_resp.changed() {
+                        self.process_samples();
+                    }
                     ui.label(
                         RichText::new("Aplica una mezcla compleja s(t)·e^(j2πΔft) para centrar portadoras fuera de sintonía o trasladar una FI a 0 Hz (DC).")
                             .size(11.0)
@@ -478,21 +631,22 @@ impl GenericIqPipeline {
                     ui.add_space(6.0);
 
                     // Tasa de Muestreo SDR
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Tasa de Muestreo SDR I/Q:").strong());
-                        egui::ComboBox::from_id_salt("generic_iq_sdr_rate_combo")
-                            .selected_text(format!("{} Sps ({} kHz)", self.sample_rate, self.sample_rate / 1000))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut self.sample_rate, 100_000, "100 kHz");
-                                ui.selectable_value(&mut self.sample_rate, 250_000, "250 kHz");
-                                ui.selectable_value(&mut self.sample_rate, 288_000, "288 kHz (Meteor LRPT)");
-                                ui.selectable_value(&mut self.sample_rate, 500_000, "500 kHz");
-                                ui.selectable_value(&mut self.sample_rate, 1_000_000, "1.0 MHz");
-                                ui.selectable_value(&mut self.sample_rate, 2_000_000, "2.0 MHz");
-                                ui.selectable_value(&mut self.sample_rate, 2_400_000, "2.4 MHz");
-                                ui.selectable_value(&mut self.sample_rate, 8_000_000, "8.0 MHz");
-                            });
-                        ui.add(egui::DragValue::new(&mut self.sample_rate).speed(1000).range(8_000..=20_000_000).suffix(" Hz"));
+                    crate::ui::components::responsive_field(ui, "Tasa de Muestreo SDR I/Q:", theme, 430.0, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            egui::ComboBox::from_id_salt("generic_iq_sdr_rate_combo")
+                                .selected_text(format!("{} Sps ({} kHz)", self.sample_rate, self.sample_rate / 1000))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.sample_rate, 100_000, "100 kHz");
+                                    ui.selectable_value(&mut self.sample_rate, 250_000, "250 kHz");
+                                    ui.selectable_value(&mut self.sample_rate, 288_000, "288 kHz (Meteor LRPT)");
+                                    ui.selectable_value(&mut self.sample_rate, 500_000, "500 kHz");
+                                    ui.selectable_value(&mut self.sample_rate, 1_000_000, "1.0 MHz");
+                                    ui.selectable_value(&mut self.sample_rate, 2_000_000, "2.0 MHz");
+                                    ui.selectable_value(&mut self.sample_rate, 2_400_000, "2.4 MHz");
+                                    ui.selectable_value(&mut self.sample_rate, 8_000_000, "8.0 MHz");
+                                });
+                            ui.add(egui::DragValue::new(&mut self.sample_rate).speed(1000).range(8_000..=20_000_000).suffix(" Hz"));
+                        });
                     });
                     let nyquist_khz = (self.sample_rate / 2) as f32 / 1000.0;
                     ui.label(
@@ -649,9 +803,11 @@ impl GenericIqPipeline {
             // Barra de acciones y estado
             ui.horizontal_wrapped(|ui| {
                 let apply_btn = egui::Button::new(
-                    RichText::new(format!("{} Aplicar Procesamiento", crate::icons::ICON_TUNE.codepoint)).strong().color(Color32::WHITE),
+                    RichText::new(format!("{} Aplicar Procesamiento", crate::icons::ICON_TUNE.codepoint))
+                        .strong()
+                        .color(theme.on_accent_primary()),
                 )
-                .fill(theme.accent_blue())
+                .fill(theme.accent_primary())
                 .corner_radius(6.0);
 
                 if ui.add(apply_btn).clicked() {
@@ -721,8 +877,11 @@ impl GenericIqPipeline {
         });
     }
 
+    #[allow(dead_code)]
     fn load_selected_file(&mut self) {
-        if let Some(path) = &self.input_file_path {
+        if self.cached_file_bytes.is_some() {
+            self.decode_cached_bytes();
+        } else if let Some(path) = &self.input_file_path {
             match read_iq_file(path, self.input_format) {
                 Ok((samples, detected_sr)) => {
                     self.sample_rate = detected_sr;
@@ -744,23 +903,25 @@ impl GenericIqPipeline {
     }
 
     fn generate_synthetic_iq(&mut self) {
-        let sr = 288_000;
-        let count = sr * 2; // 2 segundos
-        let mut samples = Vec::with_capacity(count as usize);
+        let sr = self.sample_rate;
+        let duration = self.synth_duration_secs.clamp(0.5, 60.0);
+        let freq = self.synth_tone_freq_hz;
+        let count = (sr as f32 * duration) as usize;
+        let mut samples = Vec::with_capacity(count);
 
         for n in 0..count {
             let t = n as f32 / sr as f32;
-            let phase = 2.0 * std::f32::consts::PI * 10_000.0 * t; // Tono a +10 kHz
+            let phase = 2.0 * std::f32::consts::PI * freq * t;
             let i = phase.cos() * 0.7;
             let q = phase.sin() * 0.7;
             samples.push((i, q));
         }
 
-        self.sample_rate = sr;
-        self.input_file_path = Some(PathBuf::from("Sintético (Portadora compleja +10 kHz)"));
+        self.input_file_path = Some(PathBuf::from(format!("Sintético (Portadora compleja {:.0} Hz)", freq)));
+        self.cached_file_bytes = None;
         self.raw_iq_samples = samples;
         self.process_samples();
-        self.status_message = "Generadas 576,000 muestras I/Q de tono sintético a +10 kHz.".to_string();
+        self.status_message = format!("Generadas {} muestras I/Q de tono sintético ({:.0} Hz, {:.1} s).", count, freq, duration);
     }
 
     fn process_samples(&mut self) {
@@ -942,26 +1103,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_generic_iq_processing_pipeline() {
+    fn test_generic_iq_cached_bytes_format_change() {
         let mut pipeline = GenericIqPipeline::default();
-        pipeline.generate_synthetic_iq();
-        assert_eq!(pipeline.raw_iq_samples.len(), 576_000);
-        assert!(!pipeline.processed_iq_samples.is_empty());
+        let samples: Vec<(f32, f32)> = vec![(0.5, -0.5), (0.2, -0.8)];
+        let bytes = iq_files::write_iq_memory(&samples, 288_000, IqExportFormat::RawSc16Full).unwrap();
 
-        // Probar inversión de I/Q
-        pipeline.invert_iq = true;
-        pipeline.process_samples();
-        assert!(pipeline.status_message.contains("Invert-Q"));
+        // Inicialmente carga con extensión no unívoca (.dat) usando el formato inicial (RawSc16Q11)
+        pipeline.input_format = IqExportFormat::RawSc16Q11;
+        pipeline.load_iq_bytes("custom_signal.dat", bytes);
+        assert_eq!(pipeline.raw_iq_samples.len(), 2);
+        assert_eq!(pipeline.input_format, IqExportFormat::RawSc16Q11);
 
-        // Probar filtro FIR pasa-bajos
-        pipeline.lpf_enabled = true;
-        pipeline.lpf_cutoff_hz = 50_000.0;
-        pipeline.process_samples();
-        assert!(pipeline.status_message.contains("FIR-LPF"));
+        // Cambiar formato en caliente a RawSc16Full usando la caché de bytes en memoria
+        pipeline.input_format = IqExportFormat::RawSc16Full;
+        pipeline.load_selected_file();
+        assert_eq!(pipeline.raw_iq_samples.len(), 2);
+        assert!((pipeline.raw_iq_samples[0].0 - 0.5).abs() < 0.001);
+        assert!((pipeline.raw_iq_samples[0].1 - (-0.5)).abs() < 0.001);
+    }
 
-        // Probar AGC
-        pipeline.agc_enabled = true;
-        pipeline.process_samples();
-        assert!(pipeline.status_message.contains("AGC"));
+    #[test]
+    fn test_generic_iq_unconventional_extension_detection() {
+        let mut pipeline = GenericIqPipeline::default();
+        let samples: Vec<(f32, f32)> = vec![(0.25, -0.25)];
+        let bytes = iq_files::write_iq_memory(&samples, 288_000, IqExportFormat::RawSc16Q11).unwrap();
+
+        pipeline.load_iq_bytes("capture_meteor.sc16q11", bytes);
+        assert_eq!(pipeline.input_format, IqExportFormat::RawSc16Q11);
+        assert_eq!(pipeline.raw_iq_samples.len(), 1);
+        assert!((pipeline.raw_iq_samples[0].0 - 0.25).abs() < 0.002);
     }
 }

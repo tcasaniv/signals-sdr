@@ -11,3 +11,4 @@ Cargo.lock
 !assets/*.png
 !assets/*.ico
 dist/
+*ignore*

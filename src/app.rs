@@ -1,4 +1,4 @@
-use crate::config::AppConfig;
+use crate::config::{AppConfig, ThemeId, WaterfallPalette};
 use crate::pipelines::{PipelineId, PipelinesState};
 use crate::sdr::SdrTransmissionController;
 use crate::theme::AppTheme;
@@ -47,11 +47,7 @@ impl Default for SignalsSdrApp {
 
 impl eframe::App for SignalsSdrApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        let theme = if self.dark_mode {
-            AppTheme::Dark
-        } else {
-            AppTheme::Light
-        };
+        let theme = self.config.current_theme();
         let c = theme.bg_canvas();
         [
             c.r() as f32 / 255.0,
@@ -62,18 +58,12 @@ impl eframe::App for SignalsSdrApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let theme = if self.dark_mode {
-            AppTheme::Dark
-        } else {
-            AppTheme::Light
-        };
-
-        // Actualizar configuración si cambia el tema
-        if self.config.is_dark_mode != self.dark_mode {
-            self.config.is_dark_mode = self.dark_mode;
-            self.config.save();
+        // Conmutación rápida inteligente al pulsar el botón del Navigation Rail
+        if self.dark_mode != self.config.active_theme.is_dark() {
+            self.toggle_dark_light();
         }
 
+        let theme = self.config.current_theme();
         theme.apply_to_context(ui.ctx());
 
         // Liberar recursos de pipelines inactivos si cambió el pipeline seleccionado
@@ -185,11 +175,19 @@ impl SignalsSdrApp {
 
         // 2. Panel flexible secundario (solo si side_panel_expanded es true)
         if self.desktop_nav.side_panel_expanded {
+            let total_width = ui.ctx().viewport_rect().width();
+            let rail_width = 72.0;
+            let central_min_width = 380.0;
+            let max_catalog_width = (total_width - rail_width - central_min_width).max(180.0);
+
+            // Sincronizar ancho funcional flexible
+            let current_target_w = self.desktop_nav.catalog_width.clamp(120.0, max_catalog_width);
+
             Panel::left("desktop_catalog")
                 .resizable(true)
-                .default_size(240.0)
-                .min_size(180.0)
-                .max_size(360.0)
+                .default_size(current_target_w)
+                .min_size(0.0)
+                .max_size(max_catalog_width)
                 .frame(
                     Frame::new()
                         .fill(theme.surface_container_low())
@@ -197,21 +195,31 @@ impl SignalsSdrApp {
                         .inner_margin(10.0),
                 )
                 .show(ui, |ui| {
-                    match self.desktop_nav.active_section {
-                        NavSection::Pipelines => {
-                            render_desktop_pipeline_list(
-                                ui,
-                                theme,
-                                &mut self.desktop_nav,
-                                &mut self.selected_pipeline,
-                            );
+                    let observed_w = ui.available_width();
+                    // Snap-to-close si el usuario arrastra hacia la izquierda por debajo del umbral mínimo
+                    if observed_w < 80.0 {
+                        self.desktop_nav.side_panel_expanded = false;
+                        if self.desktop_nav.catalog_width < 180.0 {
+                            self.desktop_nav.catalog_width = 260.0;
                         }
-                        NavSection::Settings => {
-                            render_desktop_settings_list(
-                                ui,
-                                theme,
-                                &mut self.desktop_nav,
-                            );
+                    } else {
+                        self.desktop_nav.catalog_width = observed_w.clamp(120.0, max_catalog_width);
+                        match self.desktop_nav.active_section {
+                            NavSection::Pipelines => {
+                                render_desktop_pipeline_list(
+                                    ui,
+                                    theme,
+                                    &mut self.desktop_nav,
+                                    &mut self.selected_pipeline,
+                                );
+                            }
+                            NavSection::Settings => {
+                                render_desktop_settings_list(
+                                    ui,
+                                    theme,
+                                    &mut self.desktop_nav,
+                                );
+                            }
                         }
                     }
                 });
@@ -257,6 +265,15 @@ impl SignalsSdrApp {
             PipelineId::NoaaHrpt => {
                 self.pipelines.hrpt.render(ui, theme, &self.config, &mut self.sdr_controller);
             }
+            PipelineId::DigitalMod => {
+                self.pipelines.digital_mod.render(ui, theme, &self.config, &mut self.sdr_controller);
+            }
+            PipelineId::MorseCw => {
+                self.pipelines.morse_cw.render(ui, theme, &self.config, &mut self.sdr_controller);
+            }
+            PipelineId::SignalGenerator => {
+                self.pipelines.signal_gen.render(ui, theme, &self.config, &mut self.sdr_controller);
+            }
         }
     }
 
@@ -273,18 +290,202 @@ impl SignalsSdrApp {
         });
     }
 
+    pub fn toggle_dark_light(&mut self) {
+        if self.config.active_theme.is_dark() {
+            self.config.last_dark_theme = self.config.active_theme;
+            self.config.active_theme = self.config.last_light_theme;
+            self.config.is_dark_mode = false;
+            self.dark_mode = false;
+        } else {
+            self.config.last_light_theme = self.config.active_theme;
+            self.config.active_theme = self.config.last_dark_theme;
+            self.config.is_dark_mode = true;
+            self.dark_mode = true;
+        }
+        self.config.save();
+    }
+
+    pub fn set_active_theme(&mut self, theme_id: ThemeId) {
+        self.config.active_theme = theme_id;
+        self.config.is_dark_mode = theme_id.is_dark();
+        self.dark_mode = theme_id.is_dark();
+        if theme_id.is_dark() {
+            self.config.last_dark_theme = theme_id;
+        } else {
+            self.config.last_light_theme = theme_id;
+        }
+        self.config.save();
+    }
+
+    pub fn set_waterfall_palette(&mut self, palette: WaterfallPalette) {
+        self.config.waterfall_palette = palette;
+        self.config.save();
+    }
+
     fn render_settings_appearance(&mut self, ui: &mut Ui, theme: &AppTheme) {
         ui.vertical(|ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Apariencia y Tema Visual").strong().size(18.0).color(theme.text_primary()));
+            ui.label(RichText::new("Apariencia y Combinaciones de Colores").strong().size(18.0).color(theme.text_primary()));
             ui.label(
-                RichText::new("Personalice el modo de color y contraste visual de la interfaz.")
+                RichText::new("Personalice el tema visual, los contrastes cromáticos y las paletas de instrumentación de laboratorio.")
                     .size(13.0)
                     .color(theme.text_secondary()),
             );
             ui.add_space(14.0);
 
-            // Tarjeta de modo de color
+            // =================================================================
+            // 1. TARJETA DE PREVISUALIZACIÓN EN VIVO (LIVE COMPONENT PREVIEW)
+            // =================================================================
+            Frame::new()
+                .fill(theme.card_bg())
+                .stroke(Stroke::new(1.0_f32, theme.card_border()))
+                .corner_radius(10.0)
+                .inner_margin(14.0)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.vertical(|ui| {
+                        let card_w = ui.available_width();
+                        let is_compact_header = card_w < 440.0;
+
+                        if is_compact_header {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    let (dot_rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), egui::Sense::hover());
+                                    ui.painter().circle_filled(dot_rect.center(), 4.5, theme.accent_primary());
+                                    ui.label(
+                                        RichText::new(format!("Previsualización en Vivo: {}", self.config.active_theme.display_name()))
+                                            .strong()
+                                            .size(13.5)
+                                            .color(theme.accent_primary()),
+                                    );
+                                });
+                                ui.add_space(2.0);
+                                ui.label(
+                                    RichText::new(if theme.is_dark() { "Entorno Oscuro" } else { "Entorno Claro" })
+                                        .size(11.0)
+                                        .color(theme.text_secondary()),
+                                );
+                            });
+                        } else {
+                            ui.horizontal(|ui| {
+                                let (dot_rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), egui::Sense::hover());
+                                ui.painter().circle_filled(dot_rect.center(), 4.5, theme.accent_primary());
+                                ui.label(
+                                    RichText::new(format!("Previsualización en Vivo: {}", self.config.active_theme.display_name()))
+                                        .strong()
+                                        .size(13.5)
+                                        .color(theme.accent_primary()),
+                                );
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.label(
+                                        RichText::new(if theme.is_dark() { "Entorno Oscuro" } else { "Entorno Claro" })
+                                            .size(11.0)
+                                            .color(theme.text_secondary()),
+                                    );
+                                });
+                            });
+                        }
+                        ui.add_space(8.0);
+
+                        // Miniatura de Osciloscopio con Trazas I/Q reales del tema
+                        let preview_h = 76.0;
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), preview_h), egui::Sense::hover());
+                        let p = ui.painter();
+
+                        // Fondo y Borde del Lienzo
+                        p.rect_filled(rect, 6.0, theme.plot_bg());
+                        p.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, theme.card_border()), egui::StrokeKind::Inside);
+
+                        // Cuadrícula central de nivel
+                        let cy = rect.top() + (preview_h * 0.58) as f32;
+                        p.line_segment([egui::Pos2::new(rect.left(), cy), egui::Pos2::new(rect.right(), cy)], Stroke::new(1.0_f32, theme.plot_grid()));
+
+                        let step_pts = 64;
+                        let i_col = theme.trace_i();
+                        let q_col = theme.trace_q();
+                        let amp = (preview_h * 0.28) as f32;
+
+                        let mut prev_i = None;
+                        let mut prev_q = None;
+                        for k in 0..=step_pts {
+                            let frac = k as f32 / step_pts as f32;
+                            let x = rect.left() + frac * rect.width();
+                            let angle = frac * std::f32::consts::PI * 4.0;
+                            let y_i = cy - angle.cos() * amp;
+                            let y_q = cy - angle.sin() * amp;
+
+                            let cur_i = egui::Pos2::new(x, y_i);
+                            let cur_q = egui::Pos2::new(x, y_q);
+
+                            if let Some(pi) = prev_i {
+                                p.line_segment([pi, cur_i], Stroke::new(1.8_f32, i_col));
+                            }
+                            if let Some(pq) = prev_q {
+                                p.line_segment([pq, cur_q], Stroke::new(1.4_f32, q_col));
+                            }
+                            prev_i = Some(cur_i);
+                            prev_q = Some(cur_q);
+                        }
+
+                        // Leyenda de trazas con cápsula de respaldo protectora (evita solapamiento con la onda)
+                        let badge_i = egui::Rect::from_min_size(egui::pos2(rect.left() + 6.0, rect.top() + 5.0), Vec2::new(104.0, 18.0));
+                        p.rect_filled(badge_i, 4.0, theme.card_bg());
+                        p.rect_stroke(badge_i, 4.0, Stroke::new(1.0, theme.card_border()), egui::StrokeKind::Inside);
+                        p.text(
+                            badge_i.center(),
+                            egui::Align2::CENTER_CENTER,
+                            "Canal I (En fase)",
+                            egui::FontId::proportional(10.5),
+                            i_col,
+                        );
+
+                        let badge_q = egui::Rect::from_min_size(egui::pos2(rect.right() - 126.0, rect.top() + 5.0), Vec2::new(120.0, 18.0));
+                        p.rect_filled(badge_q, 4.0, theme.card_bg());
+                        p.rect_stroke(badge_q, 4.0, Stroke::new(1.0, theme.card_border()), egui::StrokeKind::Inside);
+                        p.text(
+                            badge_q.center(),
+                            egui::Align2::CENTER_CENTER,
+                            "Canal Q (Cuadratura)",
+                            egui::FontId::proportional(10.5),
+                            q_col,
+                        );
+
+                        ui.add_space(8.0);
+
+                        // Fila de controles de muestra responsiva (baja a la siguiente línea si el ancho es reducido)
+                        ui.horizontal_wrapped(|ui| {
+                            let btn = egui::Button::new(
+                                RichText::new("▶ Iniciar Transmisión SDR")
+                                    .size(11.5)
+                                    .strong()
+                                    .color(theme.on_accent_primary()),
+                            )
+                            .fill(theme.accent_primary())
+                            .corner_radius(6.0);
+                            let _ = ui.add(btn);
+
+                            let pill_btn = egui::Button::new(
+                                RichText::new("1. Elegir fuente")
+                                    .size(11.5)
+                                    .color(theme.accent_primary()),
+                            )
+                            .fill(theme.active_pill())
+                            .stroke(Stroke::new(1.0_f32, theme.accent_primary()))
+                            .corner_radius(6.0);
+                            let _ = ui.add(pill_btn);
+
+                            let badge_text = RichText::new("Fs: 250 kHz • Envolvente Activa")
+                                .size(11.0)
+                                .color(theme.text_secondary());
+                            ui.label(badge_text);
+                        });
+                    });
+                });
+            ui.add_space(14.0);
+
+            // =================================================================
+            // 2. CONMUTADOR RÁPIDO DE MODO BASE (OSCURO / CLARO)
+            // =================================================================
             Frame::new()
                 .fill(theme.card_bg())
                 .stroke(Stroke::new(1.0_f32, theme.card_border()))
@@ -293,10 +494,10 @@ impl SignalsSdrApp {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.vertical(|ui| {
-                        ui.label(RichText::new("Modo de Color").strong().size(14.0).color(theme.accent_blue()));
-                        ui.add_space(6.0);
+                        ui.label(RichText::new("Modo Rápido de Contraste").strong().size(14.0).color(theme.accent_primary()));
+                        ui.add_space(4.0);
                         ui.label(
-                            RichText::new("Seleccione el tema visual para el entorno de trabajo:")
+                            RichText::new("Alterne rápidamente entre el último tema oscuro y el último tema claro seleccionado:")
                                 .size(12.0)
                                 .color(theme.text_secondary()),
                         );
@@ -304,21 +505,366 @@ impl SignalsSdrApp {
 
                         ui.horizontal(|ui| {
                             let dark_label = format!("{} Modo Oscuro", crate::icons::ICON_DARK_MODE.codepoint);
-                            if ui.selectable_label(self.dark_mode, dark_label).clicked() {
-                                self.dark_mode = true;
-                                self.config.is_dark_mode = true;
-                                self.config.save();
+                            let dark_color = if self.dark_mode { theme.on_accent_primary() } else { theme.text_primary() };
+                            if ui.selectable_label(self.dark_mode, RichText::new(dark_label).color(dark_color)).clicked() && !self.dark_mode {
+                                self.toggle_dark_light();
                             }
                             let light_label = format!("{} Modo Claro", crate::icons::ICON_LIGHT_MODE.codepoint);
-                            if ui.selectable_label(!self.dark_mode, light_label).clicked() {
-                                self.dark_mode = false;
-                                self.config.is_dark_mode = false;
-                                self.config.save();
+                            let light_color = if !self.dark_mode { theme.on_accent_primary() } else { theme.text_primary() };
+                            if ui.selectable_label(!self.dark_mode, RichText::new(light_label).color(light_color)).clicked() && self.dark_mode {
+                                self.toggle_dark_light();
                             }
                         });
                     });
                 });
+            ui.add_space(14.0);
+
+            // =================================================================
+            // 3. GALERÍA DE COMBINACIONES DE COLORES: TEMAS OSCUROS
+            // =================================================================
+            ui.label(RichText::new("Temas Oscuros").strong().size(15.0).color(theme.text_primary()));
+            ui.label(
+                RichText::new("Paletas de fondo oscuro diseñadas para trabajo nocturno y estaciones de radio:")
+                    .size(12.0)
+                    .color(theme.text_secondary()),
+            );
+            ui.add_space(8.0);
+
+            for &t_id in ThemeId::all_dark() {
+                let is_active = self.config.active_theme == t_id;
+                let th_instance = AppTheme::new(t_id);
+
+                Frame::new()
+                    .fill(if is_active { theme.active_pill() } else { theme.card_bg() })
+                    .stroke(Stroke::new(
+                        if is_active { 1.5_f32 } else { 1.0_f32 },
+                        if is_active { theme.accent_primary() } else { theme.card_border() },
+                    ))
+                    .corner_radius(8.0)
+                    .inner_margin(12.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let card_w = ui.available_width();
+                        let is_compact = card_w < 380.0;
+
+                        if is_compact {
+                            // En modo compacto, los botones bajan a la siguiente línea
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    // Muestras de color
+                                    let swatches = th_instance.swatch_colors();
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 3.0;
+                                        for col in swatches {
+                                            let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(14.0, 14.0), egui::Sense::hover());
+                                            ui.painter().rect_filled(sw_rect, 3.0, col);
+                                            ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
+                                        }
+                                    });
+                                    ui.add_space(6.0);
+                                    ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
+                                });
+                                ui.add_space(4.0);
+                                ui.label(RichText::new(t_id.description()).size(11.0).color(theme.text_secondary()));
+                                ui.add_space(6.0);
+
+                                if is_active {
+                                    Self::render_active_badge(ui, theme);
+                                } else {
+                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5).color(theme.text_primary()))
+                                        .fill(theme.surface_subtle())
+                                        .stroke(Stroke::new(1.0, theme.card_border()))
+                                        .min_size(Vec2::new(card_w, 28.0))
+                                        .corner_radius(6.0);
+                                    if ui.add(btn).clicked() {
+                                        self.set_active_theme(t_id);
+                                    }
+                                }
+                            });
+                        } else {
+                            ui.horizontal(|ui| {
+                                // Tira de Muestras de Color (Color Swatch Strip)
+                                let swatches = th_instance.swatch_colors();
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    for col in swatches {
+                                        let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
+                                        ui.painter().rect_filled(sw_rect, 3.0, col);
+                                        ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
+                                    }
+                                });
+                                ui.add_space(10.0);
+
+                                // Nombre y Descripción con ancho flexible
+                                let text_w = (card_w - 240.0).max(100.0);
+                                ui.allocate_ui_with_layout(Vec2::new(text_w, 36.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                    ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
+                                    ui.label(RichText::new(t_id.description()).size(11.5).color(theme.text_secondary()));
+                                });
+
+                                // Botón de Selección / Indicador de Activo a la derecha
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if is_active {
+                                        Self::render_active_badge(ui, theme);
+                                    } else {
+                                        let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5).color(theme.text_primary()))
+                                            .fill(theme.surface_subtle())
+                                            .stroke(Stroke::new(1.0, theme.card_border()))
+                                            .min_size(Vec2::new(88.0, 26.0))
+                                            .corner_radius(6.0);
+                                        if ui.add(btn).clicked() {
+                                            self.set_active_theme(t_id);
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    });
+                ui.add_space(6.0);
+            }
+            ui.add_space(14.0);
+
+            // =================================================================
+            // 4. GALERÍA DE COMBINACIONES DE COLORES: TEMAS CLAROS
+            // =================================================================
+            ui.label(RichText::new("Temas Claros").strong().size(15.0).color(theme.text_primary()));
+            ui.label(
+                RichText::new("Paletas claras calibradas con alto contraste para aulas, proyecciones y ambientes iluminados:")
+                    .size(12.0)
+                    .color(theme.text_secondary()),
+            );
+            ui.add_space(8.0);
+
+            for &t_id in ThemeId::all_light() {
+                let is_active = self.config.active_theme == t_id;
+                let th_instance = AppTheme::new(t_id);
+
+                Frame::new()
+                    .fill(if is_active { theme.active_pill() } else { theme.card_bg() })
+                    .stroke(Stroke::new(
+                        if is_active { 1.5_f32 } else { 1.0_f32 },
+                        if is_active { theme.accent_primary() } else { theme.card_border() },
+                    ))
+                    .corner_radius(8.0)
+                    .inner_margin(12.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let card_w = ui.available_width();
+                        let is_compact = card_w < 380.0;
+
+                        if is_compact {
+                            // En modo compacto, los botones bajan a la siguiente línea
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    // Muestras de color
+                                    let swatches = th_instance.swatch_colors();
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 3.0;
+                                        for col in swatches {
+                                            let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(14.0, 14.0), egui::Sense::hover());
+                                            ui.painter().rect_filled(sw_rect, 3.0, col);
+                                            ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
+                                        }
+                                    });
+                                    ui.add_space(6.0);
+                                    ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
+                                });
+                                ui.add_space(4.0);
+                                ui.label(RichText::new(t_id.description()).size(11.0).color(theme.text_secondary()));
+                                ui.add_space(6.0);
+
+                                if is_active {
+                                    Self::render_active_badge(ui, theme);
+                                } else {
+                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5).color(theme.text_primary()))
+                                        .fill(theme.surface_subtle())
+                                        .stroke(Stroke::new(1.0, theme.card_border()))
+                                        .min_size(Vec2::new(card_w, 28.0))
+                                        .corner_radius(6.0);
+                                    if ui.add(btn).clicked() {
+                                        self.set_active_theme(t_id);
+                                    }
+                                }
+                            });
+                        } else {
+                            ui.horizontal(|ui| {
+                                // Tira de Muestras de Color (Color Swatch Strip)
+                                let swatches = th_instance.swatch_colors();
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    for col in swatches {
+                                        let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
+                                        ui.painter().rect_filled(sw_rect, 3.0, col);
+                                        ui.painter().rect_stroke(sw_rect, 3.0, Stroke::new(1.0, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
+                                    }
+                                });
+                                ui.add_space(10.0);
+
+                                // Nombre y Descripción con ancho flexible
+                                let text_w = (card_w - 240.0).max(100.0);
+                                ui.allocate_ui_with_layout(Vec2::new(text_w, 36.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                    ui.label(RichText::new(t_id.display_name()).strong().size(13.0).color(theme.text_primary()));
+                                    ui.label(RichText::new(t_id.description()).size(11.5).color(theme.text_secondary()));
+                                });
+
+                                // Botón de Selección / Indicador de Activo a la derecha
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if is_active {
+                                        Self::render_active_badge(ui, theme);
+                                    } else {
+                                        let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5).color(theme.text_primary()))
+                                            .fill(theme.surface_subtle())
+                                            .stroke(Stroke::new(1.0, theme.card_border()))
+                                            .min_size(Vec2::new(88.0, 26.0))
+                                            .corner_radius(6.0);
+                                        if ui.add(btn).clicked() {
+                                            self.set_active_theme(t_id);
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    });
+                ui.add_space(6.0);
+            }
+            ui.add_space(14.0);
+
+            // =================================================================
+            // 5. PALETAS DE CASCADA ESPECTRAL / WATERFALL
+            // =================================================================
+            ui.label(RichText::new("Paleta de Cascada Espectral (Waterfall RF)").strong().size(15.0).color(theme.text_primary()));
+            ui.label(
+                RichText::new("Mapa de color térmico utilizado para representar la densidad espectral de potencia:")
+                    .size(12.0)
+                    .color(theme.text_secondary()),
+            );
+            ui.add_space(8.0);
+
+            for &palette in WaterfallPalette::all() {
+                let is_active = self.config.waterfall_palette == palette;
+
+                Frame::new()
+                    .fill(if is_active { theme.active_pill() } else { theme.card_bg() })
+                    .stroke(Stroke::new(
+                        if is_active { 1.5_f32 } else { 1.0_f32 },
+                        if is_active { theme.accent_primary() } else { theme.card_border() },
+                    ))
+                    .corner_radius(8.0)
+                    .inner_margin(10.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let card_w = ui.available_width();
+                        let is_compact = card_w < 380.0;
+
+                        if is_compact {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    // Miniatura de Gradiente en tiempo real
+                                    let (grad_rect, _) = ui.allocate_exact_size(Vec2::new(80.0, 16.0), egui::Sense::hover());
+                                    let p = ui.painter();
+                                    let steps = 30;
+                                    let w_step = grad_rect.width() / steps as f32;
+                                    for s in 0..steps {
+                                        let t_val = s as f32 / (steps - 1) as f32;
+                                        let [r, g, b, _] = palette.color(t_val);
+                                        let x0 = grad_rect.left() + s as f32 * w_step;
+                                        let x1 = x0 + w_step + 0.5;
+                                        p.rect_filled(
+                                            egui::Rect::from_min_max(egui::Pos2::new(x0, grad_rect.top()), egui::Pos2::new(x1, grad_rect.bottom())),
+                                            0.0,
+                                            Color32::from_rgb(r, g, b),
+                                        );
+                                    }
+                                    p.rect_stroke(grad_rect, 2.0, Stroke::new(1.0, Color32::from_black_alpha(60)), egui::StrokeKind::Inside);
+
+                                    ui.add_space(8.0);
+                                    ui.label(RichText::new(palette.name()).strong().size(12.5).color(theme.text_primary()));
+                                });
+                                ui.add_space(6.0);
+
+                                if is_active {
+                                    Self::render_active_badge(ui, theme);
+                                } else {
+                                    let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                        .min_size(Vec2::new(card_w, 28.0))
+                                        .corner_radius(6.0);
+                                    if ui.add(btn).clicked() {
+                                        self.set_waterfall_palette(palette);
+                                    }
+                                }
+                            });
+                        } else {
+                            ui.horizontal(|ui| {
+                                // Miniatura de Gradiente en tiempo real
+                                let (grad_rect, _) = ui.allocate_exact_size(Vec2::new(90.0, 16.0), egui::Sense::hover());
+                                let p = ui.painter();
+                                let steps = 40;
+                                let w_step = grad_rect.width() / steps as f32;
+                                for s in 0..steps {
+                                    let t_val = s as f32 / (steps - 1) as f32;
+                                    let [r, g, b, _] = palette.color(t_val);
+                                    let x0 = grad_rect.left() + s as f32 * w_step;
+                                    let x1 = x0 + w_step + 0.5;
+                                    p.rect_filled(
+                                        egui::Rect::from_min_max(egui::Pos2::new(x0, grad_rect.top()), egui::Pos2::new(x1, grad_rect.bottom())),
+                                        0.0,
+                                        Color32::from_rgb(r, g, b),
+                                    );
+                                }
+                                p.rect_stroke(grad_rect, 2.0, Stroke::new(1.0, Color32::from_black_alpha(60)), egui::StrokeKind::Inside);
+
+                                ui.add_space(10.0);
+                                ui.label(RichText::new(palette.name()).strong().size(12.5).color(theme.text_primary()));
+
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if is_active {
+                                        Self::render_active_badge(ui, theme);
+                                    } else {
+                                        let btn = egui::Button::new(RichText::new("Seleccionar").size(11.5))
+                                            .min_size(Vec2::new(88.0, 26.0))
+                                            .corner_radius(6.0);
+                                        if ui.add(btn).clicked() {
+                                            self.set_waterfall_palette(palette);
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    });
+                ui.add_space(6.0);
+            }
         });
+    }
+
+    /// Dibuja el badge o píldora de "ACTIVO" con icono vectorial garantizado (evita glifos rotos □)
+    fn render_active_badge(ui: &mut Ui, theme: &AppTheme) {
+        let badge_size = Vec2::new(82.0, 24.0);
+        let (rect, _) = ui.allocate_exact_size(badge_size, egui::Sense::hover());
+
+        // Fondo y borde del badge activo con contraste sólido y legible
+        let badge_bg = if theme.is_dark() {
+            theme.accent_primary().gamma_multiply(0.22)
+        } else {
+            theme.accent_primary().gamma_multiply(0.14)
+        };
+        ui.painter().rect_filled(rect, 12.0, badge_bg);
+        ui.painter().rect_stroke(rect, 12.0, Stroke::new(1.2, theme.accent_primary()), egui::StrokeKind::Inside);
+
+        // Icono vectorial de verificación (✓)
+        let check_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + 14.0, rect.center().y),
+            Vec2::new(14.0, 14.0),
+        );
+        crate::icons::draw_check_icon(ui, check_rect, theme.accent_primary());
+
+        // Texto ACTIVO con espaciado óptimo
+        ui.painter().text(
+            egui::pos2(rect.left() + 26.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            "ACTIVO",
+            egui::FontId::proportional(11.0),
+            theme.accent_primary(),
+        );
     }
 
     fn render_settings_general(&mut self, ui: &mut Ui, theme: &AppTheme) {
@@ -448,14 +994,14 @@ impl SignalsSdrApp {
 
             let is_available = crate::sdr::is_soapy_available();
             let status_bg = if is_available {
-                if *theme == AppTheme::Dark { Color32::from_rgb(10, 32, 18) } else { Color32::from_rgb(235, 250, 240) }
+                if theme.is_dark() { Color32::from_rgb(10, 32, 18) } else { Color32::from_rgb(235, 250, 240) }
             } else {
-                if *theme == AppTheme::Dark { Color32::from_rgb(32, 24, 10) } else { Color32::from_rgb(254, 249, 235) }
+                theme.status_warning_bg()
             };
             let status_stroke = if is_available {
-                Color32::from_rgb(34, 197, 94)
+                theme.status_success()
             } else {
-                Color32::from_rgb(234, 179, 8)
+                theme.status_warning()
             };
 
             Frame::new()
@@ -565,35 +1111,39 @@ impl SignalsSdrApp {
                             for inst in &self.desktop_nav.detected_soapy_installations {
                                 let is_active = inst.is_active || self.config.soapy_search_path.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&inst.path));
                                 Frame::new()
-                                    .fill(if is_active { theme.surface_container_high() } else { theme.surface_subtle() })
-                                    .stroke(Stroke::new(1.0, if is_active { theme.accent_blue() } else { theme.card_border() }))
+                                    .fill(if is_active { theme.active_pill() } else { theme.card_bg() })
+                                    .stroke(Stroke::new(1.0, if is_active { theme.accent_primary() } else { theme.card_border() }))
                                     .corner_radius(6.0)
                                     .inner_margin(10.0)
                                     .show(ui, |ui| {
-                                        ui.horizontal(|ui| {
-                                            let icon = if inst.name.to_lowercase().contains("pothos") {
-                                                crate::icons::ICON_RADIO.codepoint
-                                            } else {
-                                                crate::icons::ICON_TUNE.codepoint
-                                            };
-                                            ui.label(RichText::new(icon).size(18.0).color(if is_active { theme.accent_blue() } else { theme.text_secondary() }));
+                                        ui.set_width(ui.available_width());
+                                        let card_w = ui.available_width();
+                                        let is_compact = card_w < 440.0;
 
+                                        let icon = if inst.name.to_lowercase().contains("pothos") {
+                                            crate::icons::ICON_RADIO.codepoint
+                                        } else {
+                                            crate::icons::ICON_TUNE.codepoint
+                                        };
+
+                                        if is_compact {
                                             ui.vertical(|ui| {
                                                 ui.horizontal(|ui| {
-                                                    ui.label(RichText::new(&inst.name).strong().size(13.0));
-                                                    if is_active {
-                                                        ui.label(RichText::new("[ ✓ ACTIVO EN ESTA SESIÓN ]").strong().size(10.5).color(Color32::from_rgb(34, 197, 94)));
-                                                    }
+                                                    ui.label(RichText::new(icon).size(18.0).color(if is_active { theme.accent_primary() } else { theme.text_secondary() }));
+                                                    ui.label(RichText::new(&inst.name).strong().size(13.0).color(theme.text_primary()));
                                                 });
+                                                ui.add_space(2.0);
                                                 ui.label(RichText::new(&inst.path).size(11.0).monospace().color(theme.text_secondary()));
-                                            });
+                                                ui.add_space(6.0);
 
-                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                if !is_active {
+                                                if is_active {
+                                                    Self::render_active_badge(ui, theme);
+                                                } else {
                                                     let use_btn = egui::Button::new(
-                                                        RichText::new("Seleccionar y Usar").size(11.5).strong().color(Color32::WHITE)
+                                                        RichText::new("Seleccionar y Usar").size(11.5).strong().color(theme.on_accent_primary())
                                                     )
-                                                    .fill(theme.accent_blue())
+                                                    .fill(theme.accent_primary())
+                                                    .min_size(Vec2::new(card_w, 28.0))
                                                     .corner_radius(6.0);
 
                                                     if ui.add(use_btn).clicked() {
@@ -601,7 +1151,34 @@ impl SignalsSdrApp {
                                                     }
                                                 }
                                             });
-                                        });
+                                        } else {
+                                            ui.horizontal(|ui| {
+                                                ui.label(RichText::new(icon).size(18.0).color(if is_active { theme.accent_primary() } else { theme.text_secondary() }));
+
+                                                let text_w = (card_w - 180.0).max(120.0);
+                                                ui.allocate_ui_with_layout(Vec2::new(text_w, 36.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                                    ui.label(RichText::new(&inst.name).strong().size(13.0).color(theme.text_primary()));
+                                                    ui.label(RichText::new(&inst.path).size(11.0).monospace().color(theme.text_secondary()));
+                                                });
+
+                                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                    if is_active {
+                                                        Self::render_active_badge(ui, theme);
+                                                    } else {
+                                                        let use_btn = egui::Button::new(
+                                                            RichText::new("Seleccionar y Usar").size(11.5).strong().color(theme.on_accent_primary())
+                                                        )
+                                                        .fill(theme.accent_primary())
+                                                        .min_size(Vec2::new(130.0, 26.0))
+                                                        .corner_radius(6.0);
+
+                                                        if ui.add(use_btn).clicked() {
+                                                            selected_to_use = Some((inst.name.clone(), inst.path.clone()));
+                                                        }
+                                                    }
+                                                });
+                                            });
+                                        }
                                     });
                                 ui.add_space(6.0);
                             }
@@ -622,7 +1199,7 @@ impl SignalsSdrApp {
                         }
 
                         ui.add_space(10.0);
-                        ui.label(RichText::new("Ruta manual personalizada:").strong().size(12.5));
+                        ui.label(RichText::new("Ruta manual personalizada:").strong().size(12.5).color(theme.text_primary()));
                         ui.label(RichText::new("Si tienes una versión personalizada de SoapySDR en otra carpeta o disco:").size(11.5).color(theme.text_secondary()));
                         ui.add_space(4.0);
 
@@ -634,9 +1211,11 @@ impl SignalsSdrApp {
                             );
 
                             let browse_btn = egui::Button::new(
-                                RichText::new(format!("{} Examinar Carpeta...", crate::icons::ICON_FOLDER_OPEN.codepoint)).size(12.0)
+                                RichText::new(format!("{} Examinar Carpeta...", crate::icons::ICON_FOLDER_OPEN.codepoint))
+                                    .size(12.0)
+                                    .color(theme.text_primary())
                             )
-                            .fill(theme.surface_subtle())
+                            .fill(theme.surface_container_high())
                             .stroke(Stroke::new(1.0_f32, theme.card_border()))
                             .corner_radius(6.0);
 
@@ -658,9 +1237,9 @@ impl SignalsSdrApp {
                                 RichText::new(format!("{} Guardar y Aplicar", crate::icons::ICON_SAVE.codepoint))
                                     .strong()
                                     .size(12.0)
-                                    .color(Color32::WHITE)
+                                    .color(theme.on_accent_primary())
                             )
-                            .fill(theme.accent_blue())
+                            .fill(theme.accent_primary())
                             .corner_radius(6.0);
 
                             if ui.add(save_btn).clicked() {
@@ -686,9 +1265,11 @@ impl SignalsSdrApp {
                             }
 
                             let test_btn = egui::Button::new(
-                                RichText::new(format!("{} Probar Detección", crate::icons::ICON_TUNE.codepoint)).size(12.0)
+                                RichText::new(format!("{} Probar Detección", crate::icons::ICON_TUNE.codepoint))
+                                    .size(12.0)
+                                    .color(theme.text_primary())
                             )
-                            .fill(theme.surface_subtle())
+                            .fill(theme.surface_container_high())
                             .stroke(Stroke::new(1.0_f32, theme.card_border()))
                             .corner_radius(6.0);
 
@@ -701,14 +1282,14 @@ impl SignalsSdrApp {
                         if let Some((ref msg, is_ok)) = self.desktop_nav.soapy_test_status {
                             ui.add_space(10.0);
                             let color = if is_ok {
-                                Color32::from_rgb(34, 197, 94)
+                                theme.status_success()
                             } else {
-                                Color32::from_rgb(239, 68, 68)
+                                theme.accent_red()
                             };
                             let box_bg = if is_ok {
-                                if *theme == AppTheme::Dark { Color32::from_rgb(10, 30, 20) } else { Color32::from_rgb(235, 250, 240) }
+                                if theme.is_dark() { Color32::from_rgb(10, 30, 20) } else { Color32::from_rgb(235, 250, 240) }
                             } else {
-                                if *theme == AppTheme::Dark { Color32::from_rgb(35, 15, 15) } else { Color32::from_rgb(254, 242, 242) }
+                                if theme.is_dark() { Color32::from_rgb(35, 15, 15) } else { Color32::from_rgb(254, 242, 242) }
                             };
                             Frame::new()
                                 .fill(box_bg)
@@ -770,12 +1351,12 @@ impl SignalsSdrApp {
 
                         if self.desktop_nav.license_copied_feedback {
                             ui.add_space(4.0);
-                            ui.label(RichText::new("¡Texto completo de la licencia GPLv3 copiado al portapapeles!").size(12.0).color(Color32::from_rgb(34, 197, 94)));
+                            ui.label(RichText::new("¡Texto completo de la licencia GPLv3 copiado al portapapeles!").size(12.0).color(theme.status_success()));
                         }
 
                         ui.add_space(10.0);
 
-                        let bg_box = if *theme == AppTheme::Dark { Color32::from_rgb(15, 18, 24) } else { Color32::from_rgb(243, 244, 246) };
+                        let bg_box = if theme.is_dark() { theme.surface_subtle() } else { Color32::from_rgb(243, 244, 246) };
                         Frame::new()
                             .fill(bg_box)
                             .stroke(Stroke::new(1.0_f32, theme.card_border()))
@@ -879,7 +1460,7 @@ impl SignalsSdrApp {
                                 RichText::new(format!("{} Abrir Repositorio en GitHub", crate::icons::ICON_OPEN_IN_NEW.codepoint))
                                     .strong()
                                     .size(12.5)
-                                    .color(Color32::WHITE),
+                                    .color(theme.on_accent_primary()),
                             )
                             .fill(theme.accent_blue())
                             .corner_radius(6.0)
@@ -891,7 +1472,8 @@ impl SignalsSdrApp {
 
                             let issues_btn = egui::Button::new(
                                 RichText::new(format!("{} Reportar Problema en GitHub Issues", crate::icons::ICON_FEEDBACK.codepoint))
-                                    .size(12.5),
+                                    .size(12.5)
+                                    .color(theme.text_primary()),
                             )
                             .fill(theme.surface_subtle())
                             .stroke(Stroke::new(1.0_f32, theme.card_border()))

@@ -334,13 +334,13 @@ impl AudioPlayerWidget {
                         );
 
                         // Barra de progreso interactiva
-                        let available_w = (ui.available_width() - 56.0).max(60.0);
+                        let available_w = (ui.available_width() - 68.0).max(60.0);
                         let (bar_rect, bar_resp) = ui.allocate_exact_size(
                             Vec2::new(available_w, 10.0),
                             egui::Sense::click_and_drag(),
                         );
 
-                        let bg_fill = if *theme == AppTheme::Dark {
+                        let bg_fill = if theme.is_dark() {
                             Color32::from_rgb(32, 40, 52)
                         } else {
                             Color32::from_rgb(220, 228, 238)
