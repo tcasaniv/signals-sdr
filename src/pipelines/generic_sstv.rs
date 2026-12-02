@@ -340,6 +340,7 @@ impl GenericSstvPipeline {
         }
     }
 
+    #[allow(unused_variables)]
     pub fn step_preprocess(&mut self, config: &AppConfig) {
         let (w, h, is_mono) = Self::mode_dimensions(self.selected_mode);
         let source = self.img.get_image().cloned().unwrap_or_else(|| {
@@ -583,6 +584,7 @@ impl GenericSstvPipeline {
                         }
                     }
                     if action.download {
+                        #[allow(unused_variables)]
                         if let Some(ref bytes) = self.bytes_preprocessed {
                             #[cfg(not(target_arch = "wasm32"))]
                             if let Some(path) = rfd::FileDialog::new()

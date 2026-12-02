@@ -455,6 +455,7 @@ impl IssSstvPipeline {
                         }
                     }
                     if action.download {
+                        #[allow(unused_variables)]
                         if let Some(ref bytes) = self.bytes_preprocessed {
                             #[cfg(not(target_arch = "wasm32"))]
                             if let Some(path) = rfd::FileDialog::new()
@@ -746,6 +747,7 @@ impl IssSstvPipeline {
         }
     }
 
+    #[allow(unused_variables)]
     pub fn step_preprocess(&mut self, config: &AppConfig) {
         let (w, h) = Self::mode_dimensions(self.selected_mode);
         let source = self.img.get_image().cloned().unwrap_or_else(|| {
@@ -852,7 +854,8 @@ impl IssSstvPipeline {
     }
 
     /// Paso 3: Modulación FM NFM con tasa SDR seleccionada
-    pub fn step_modulate_fm(&mut self, _config: &AppConfig) {
+    #[allow(unused_variables)]
+    pub fn step_modulate_fm(&mut self, config: &AppConfig) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
