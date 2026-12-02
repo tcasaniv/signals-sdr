@@ -373,6 +373,14 @@ impl GenericFmPipeline {
                         egui::Slider::new(&mut self.custom_deviation, 1_000.0..=100_000.0).suffix(" Hz"),
                         None,
                     );
+                    let fm_ref_hz = 3_000.0;
+                    let beta = self.custom_deviation / fm_ref_hz;
+                    let carson_khz = 2.0 * (self.custom_deviation + fm_ref_hz) / 1000.0;
+                    ui.label(
+                        RichText::new(format!("Ancho de banda Carson aprox. (voz 3 kHz): {:.1} kHz (β ≈ {:.2})", carson_khz, beta))
+                            .size(11.5)
+                            .color(theme.text_secondary()),
+                    );
 
                     ui.add_space(6.0);
                     crate::ui::components::responsive_field(ui, "Filtro de Pre-énfasis:", theme, 420.0, |ui| {

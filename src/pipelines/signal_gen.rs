@@ -35,6 +35,7 @@ pub struct SignalGenPipeline {
     pub if_offset_hz: f32,
     pub iq_samples: Vec<(f32, f32)>,
     pub status_message: String,
+    pub spectrogram_state: crate::ui::spectrogram::SpectrogramState,
     pub channel_effects_state: ChannelEffectsState,
     pub transmission_state: TransmissionTabState,
 }
@@ -53,6 +54,7 @@ impl Default for SignalGenPipeline {
             if_offset_hz: 0.0,
             iq_samples: Vec::new(),
             status_message: "Listo para sintetizar formas de onda de laboratorio.".to_string(),
+            spectrogram_state: crate::ui::spectrogram::SpectrogramState::default(),
             channel_effects_state: ChannelEffectsState::new_for_pipeline("signal_gen", 144.5),
             transmission_state: TransmissionTabState::default(),
         }
@@ -289,7 +291,42 @@ impl SignalGenPipeline {
                     });
 
                 ui.add_space(10.0);
-                if ui.button(RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
+                accordion_section(
+                    ui,
+                    theme,
+                    "signal_gen_osc",
+                    AccordionOptions::new("Osciloscopio I/Q (Dominio del Tiempo)").default_open(false),
+                    |ui| {
+                        crate::ui::spectrum::render_signal_visualizer(
+                            ui,
+                            theme,
+                            &self.iq_samples,
+                            self.sdr_sample_rate,
+                        );
+                    },
+                );
+
+                ui.add_space(8.0);
+                accordion_section(
+                    ui,
+                    theme,
+                    "signal_gen_spec",
+                    AccordionOptions::new("Espectrograma / Cascada RF").default_open(false),
+                    |ui| {
+                        crate::ui::spectrogram::render_spectrogram_widget(
+                            ui,
+                            theme,
+                            &mut self.spectrogram_state,
+                            &self.iq_samples,
+                            self.sdr_sample_rate,
+                            "signal_gen",
+                            None,
+                        );
+                    },
+                );
+
+                ui.add_space(10.0);
+                if crate::ui::components::button_primary(ui, theme, format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).clicked() {
                     self.current_step = 2;
                 }
             }

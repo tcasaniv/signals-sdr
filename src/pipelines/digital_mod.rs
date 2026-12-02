@@ -62,6 +62,7 @@ pub struct DigitalModPipeline {
     pub if_offset_hz: f32,
     pub iq_samples: Vec<(f32, f32)>,
     pub status_message: String,
+    pub spectrogram_state: crate::ui::spectrogram::SpectrogramState,
     // Paso 3 y 4
     pub channel_effects_state: ChannelEffectsState,
     pub transmission_state: TransmissionTabState,
@@ -88,6 +89,7 @@ impl Default for DigitalModPipeline {
             if_offset_hz: 0.0,
             iq_samples: Vec::new(),
             status_message: "Listo para modular datos digitales.".to_string(),
+            spectrogram_state: crate::ui::spectrogram::SpectrogramState::default(),
             channel_effects_state: ChannelEffectsState::new_for_pipeline("digital_mod", 433.92),
             transmission_state: TransmissionTabState::default(),
         }
@@ -389,6 +391,21 @@ impl DigitalModPipeline {
                         _ => {}
                     }
 
+                    ui.add_space(4.0);
+                    let bps = self.bits_per_symbol();
+                    let bit_rate = self.baud_rate * bps as f32;
+                    let bw_hz = match self.scheme {
+                        DigitalModScheme::Fsk2 | DigitalModScheme::Fsk4 => {
+                            2.0 * (self.fsk_deviation + self.baud_rate * 0.5)
+                        }
+                        _ => self.baud_rate * (1.0 + self.rrc_alpha),
+                    };
+                    ui.label(
+                        RichText::new(format!("Tasa: {:.0} bps ({} bits/símb.) | BW ocupado aprox.: {:.0} Hz", bit_rate, bps, bw_hz))
+                            .size(11.5)
+                            .color(theme.text_secondary()),
+                    );
+
                     ui.add_space(6.0);
                     if ui.button(RichText::new("Re-sintetizar Modulación").strong()).clicked() {
                         self.modulate_signal();
@@ -410,6 +427,41 @@ impl DigitalModPipeline {
                         ui.add_space(6.0);
                         self.render_constellation_plot(ui, theme);
                     });
+
+                ui.add_space(10.0);
+                accordion_section(
+                    ui,
+                    theme,
+                    "digital_mod_osc",
+                    AccordionOptions::new("Osciloscopio I/Q (Dominio del Tiempo)").default_open(false),
+                    |ui| {
+                        crate::ui::spectrum::render_signal_visualizer(
+                            ui,
+                            theme,
+                            &self.iq_samples,
+                            self.sdr_sample_rate,
+                        );
+                    },
+                );
+
+                ui.add_space(8.0);
+                accordion_section(
+                    ui,
+                    theme,
+                    "digital_mod_spec",
+                    AccordionOptions::new("Espectrograma / Cascada RF").default_open(false),
+                    |ui| {
+                        crate::ui::spectrogram::render_spectrogram_widget(
+                            ui,
+                            theme,
+                            &mut self.spectrogram_state,
+                            &self.iq_samples,
+                            self.sdr_sample_rate,
+                            "digital_mod",
+                            None,
+                        );
+                    },
+                );
 
                 ui.add_space(10.0);
                 if crate::ui::components::button_primary(ui, theme, format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).clicked() {

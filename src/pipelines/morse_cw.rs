@@ -29,6 +29,7 @@ pub struct MorseCwPipeline {
     pub audio_samples: Vec<f32>,
     pub iq_samples: Vec<(f32, f32)>,
     pub status_message: String,
+    pub spectrogram_state: crate::ui::spectrogram::SpectrogramState,
     pub channel_effects_state: ChannelEffectsState,
     pub transmission_state: TransmissionTabState,
 }
@@ -51,6 +52,7 @@ impl Default for MorseCwPipeline {
             audio_samples: Vec::new(),
             iq_samples: Vec::new(),
             status_message: "Listo para codificar texto a código Morse CW.".to_string(),
+            spectrogram_state: crate::ui::spectrogram::SpectrogramState::default(),
             channel_effects_state: ChannelEffectsState::new_for_pipeline("morse_cw", 7.030), // 7.030 MHz QRP CW
             transmission_state: TransmissionTabState::default(),
         }
@@ -172,6 +174,12 @@ impl MorseCwPipeline {
                         egui::Slider::new(&mut self.wpm, 5.0..=45.0),
                         None,
                     );
+                    let dot_ms = 1200.0 / self.wpm.max(1.0);
+                    ui.label(
+                        RichText::new(format!("Temporización PARIS: punto = {:.1} ms | raya = {:.1} ms", dot_ms, dot_ms * 3.0))
+                            .size(11.5)
+                            .color(theme.text_secondary()),
+                    );
 
                     ui.add_space(4.0);
                     crate::ui::components::responsive_slider(
@@ -280,7 +288,42 @@ impl MorseCwPipeline {
                     });
 
                 ui.add_space(10.0);
-                if ui.button(RichText::new(format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).strong()).clicked() {
+                accordion_section(
+                    ui,
+                    theme,
+                    "morse_cw_osc",
+                    AccordionOptions::new("Osciloscopio I/Q (Dominio del Tiempo)").default_open(false),
+                    |ui| {
+                        crate::ui::spectrum::render_signal_visualizer(
+                            ui,
+                            theme,
+                            &self.iq_samples,
+                            self.sdr_sample_rate,
+                        );
+                    },
+                );
+
+                ui.add_space(8.0);
+                accordion_section(
+                    ui,
+                    theme,
+                    "morse_cw_spec",
+                    AccordionOptions::new("Espectrograma / Cascada RF").default_open(false),
+                    |ui| {
+                        crate::ui::spectrogram::render_spectrogram_widget(
+                            ui,
+                            theme,
+                            &mut self.spectrogram_state,
+                            &self.iq_samples,
+                            self.sdr_sample_rate,
+                            "morse_cw",
+                            None,
+                        );
+                    },
+                );
+
+                ui.add_space(10.0);
+                if crate::ui::components::button_primary(ui, theme, format!("Continuar a Efectos de Canal {}", crate::icons::ICON_ARROW_FORWARD.codepoint)).clicked() {
                     self.current_step = 2;
                 }
             }

@@ -324,6 +324,21 @@ impl GenericAmPipeline {
                             egui::Slider::new(&mut self.modulation_index, 0.05..=1.5).text(" (1.0 = 100%)"),
                             None,
                         );
+                        let m = self.modulation_index;
+                        if m > 1.0 {
+                            ui.label(
+                                RichText::new("⚠ Sobremodulación (m > 1.0): la envolvente se distorsiona.")
+                                    .size(11.5)
+                                    .color(theme.accent_red()),
+                            );
+                        } else {
+                            let eff = (m * m / (2.0 + m * m)) * 100.0;
+                            ui.label(
+                                RichText::new(format!("Eficiencia útil: {:.1}% (máx. 33.3% en DSB-FC)", eff))
+                                    .size(11.5)
+                                    .color(theme.text_secondary()),
+                            );
+                        }
                         ui.add_space(6.0);
                     }
 
