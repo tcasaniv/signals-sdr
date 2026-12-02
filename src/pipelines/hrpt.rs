@@ -6,7 +6,7 @@ use crate::ui::channel_effects::render_channel_effects_tab;
 use crate::ui::components::{accordion_section, info_card, step_bar, AccordionOptions};
 use crate::ui::spectrum::render_signal_visualizer;
 use crate::ui::transmission::{render_transmission_tab, TransmissionTabState};
-use egui::{Color32, Frame, RichText, Stroke, Ui};
+use egui::{Frame, RichText, Stroke, Ui};
 
 pub struct HrptPipeline {
     pub current_step: usize,

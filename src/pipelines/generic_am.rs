@@ -9,7 +9,7 @@ use crate::ui::transmission::{render_transmission_tab, TransmissionTabState};
 use am_modulator::{
     am_modulate_iq, load_audio_file, AmMode, AudioData,
 };
-use egui::{Color32, Frame, RichText, Stroke, Ui};
+use egui::{Frame, RichText, Stroke, Ui};
 
 use std::sync::{Arc, Mutex};
 

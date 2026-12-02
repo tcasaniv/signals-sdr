@@ -35,6 +35,9 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
       - name: Install Linux Dependencies (ALSA, udev, X11/Wayland, SoapySDR)
         if: runner.os == 'Linux'
         run: |
