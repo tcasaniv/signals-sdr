@@ -33,10 +33,6 @@ jobs:
             artifact_name: signals-sdr
             asset_name: signals-sdr-macos-arm64
             archive_format: tar.gz
-          - os: macos-13
-            artifact_name: signals-sdr
-            asset_name: signals-sdr-macos-amd64
-            archive_format: tar.gz
     steps:
       - uses: actions/checkout@v4
 
@@ -80,7 +76,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $tag = if ($env:GITHUB_REF -like "refs/tags/*") { $env:GITHUB_REF.Substring(10) } else { "v0.4.5" }
+          $tag = if ($env:GITHUB_REF -like "refs/tags/*") { $env:GITHUB_REF.Substring(10) } else { "v0.5.0" }
           $zipName = "signals-sdr-$tag-windows-amd64.zip"
           $files = @("target\release\signals-sdr.exe", "README.md", "LICENSE", "scripts\instalar-controladores-sdr.bat")
           if (Test-Path "C:\Program Files\PothosSDR\bin\SoapySDR.dll") {
