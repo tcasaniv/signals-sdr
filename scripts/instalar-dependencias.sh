@@ -16,7 +16,7 @@ if [ "$OS_NAME" = "Linux" ]; then
         sudo apt-get install -y libasound2 libudev1 libx11-6 libwayland-client0 soapysdr-tools libsoapysdr-dev
         echo "¡Dependencias instaladas con éxito!"
     elif command -v dnf >/dev/null 2>&1; then
-        sudo dnf install -y alsa-lib systemd-libs libX11 wayland-client SoapySDR
+        sudo dnf install -y alsa-lib systemd-libs libX11 libwayland-client SoapySDR
         echo "¡Dependencias instaladas con éxito!"
     elif command -v pacman >/dev/null 2>&1; then
         sudo pacman -Sy --noconfirm alsa-lib systemd-libs libx11 wayland soapysdr
