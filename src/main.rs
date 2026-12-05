@@ -76,7 +76,7 @@ fn main() {
             .expect("Elemento no es un Canvas");
 
         let runner = eframe::WebRunner::new();
-        runner
+        let start_result = runner
             .start(
                 canvas,
                 web_options,
@@ -86,8 +86,27 @@ fn main() {
                     Ok(Box::new(SignalsSdrApp::default()))
                 }),
             )
-            .await
-            .expect("Error al iniciar eframe en WebAssembly");
+            .await;
+
+        if let Some(window) = web_sys::window() {
+            match start_result {
+                Ok(()) => {
+                    if let Ok(ready_fn) = js_sys::Reflect::get(&window, &"_signals_sdr_ready".into()) {
+                        if let Some(func) = ready_fn.dyn_ref::<js_sys::Function>() {
+                            let _ = func.call0(&window);
+                        }
+                    }
+                }
+                Err(e) => {
+                    let msg = format!("{e:?}");
+                    if let Ok(err_fn) = js_sys::Reflect::get(&window, &"_signals_sdr_error".into()) {
+                        if let Some(func) = err_fn.dyn_ref::<js_sys::Function>() {
+                            let _ = func.call1(&window, &msg.into());
+                        }
+                    }
+                }
+            }
+        }
     });
 }
 

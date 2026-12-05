@@ -88,23 +88,37 @@
     <canvas id="signals_sdr_canvas"></canvas>
 
     <script>
-        // Ocultar pantalla de carga cuando el canvas de eframe comience a renderizar
-        const observer = new MutationObserver((mutations) => {
+        window._signals_sdr_ready = function() {
             const screen = document.getElementById('loading_screen');
             if (screen) {
                 screen.style.opacity = '0';
                 setTimeout(() => screen.remove(), 400);
             }
+        };
+
+        window._signals_sdr_error = function(msg) {
+            const screen = document.getElementById('loading_screen');
+            if (screen) {
+                const spinner = screen.querySelector('.spinner');
+                if (spinner) spinner.style.display = 'none';
+                const subtitle = screen.querySelector('.loading_subtitle');
+                if (subtitle) {
+                    subtitle.style.color = '#ff7b72';
+                    subtitle.style.maxWidth = '600px';
+                    subtitle.style.textAlign = 'center';
+                    subtitle.style.padding = '0 20px';
+                    subtitle.textContent = 'Error al iniciar WebAssembly: ' + msg;
+                }
+            }
+        };
+
+        window.addEventListener('error', (event) => {
+            window._signals_sdr_error(event.message || 'Error desconocido');
         });
 
-        window.addEventListener('load', () => {
-            setTimeout(() => {
-                const screen = document.getElementById('loading_screen');
-                if (screen) {
-                    screen.style.opacity = '0';
-                    setTimeout(() => screen.remove(), 400);
-                }
-            }, 1200);
+        window.addEventListener('unhandledrejection', (event) => {
+            const reason = event.reason ? (event.reason.message || String(event.reason)) : 'Promesa rechazada';
+            window._signals_sdr_error(reason);
         });
 
         // Selector web nativo directo sin ventana intermedia de confirmación
