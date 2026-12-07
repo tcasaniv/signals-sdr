@@ -390,8 +390,6 @@ impl AppConfig {
             candidates.push(PathBuf::from("/usr/local/lib"));
             candidates.push(PathBuf::from("/opt/radioconda/lib"));
             candidates.push(PathBuf::from("/opt/homebrew/lib"));
-            candidates.push(PathBuf::from("/usr/bin"));
-            candidates.push(PathBuf::from("/usr/local/bin"));
 
             for cand in candidates {
                 if Self::has_unix_soapy_binaries(&cand) {

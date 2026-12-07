@@ -1714,7 +1714,6 @@ fn scan_all_soapy_installations(current_active: Option<&str>) -> Vec<crate::ui::
             if let Ok(home) = std::env::var("HOME") {
                 let home_path = std::path::PathBuf::from(home);
                 candidates.push((home_path.join("radioconda").join("lib"), "Radioconda - Bibliotecas (~/radioconda/lib)"));
-                candidates.push((home_path.join("radioconda").join("bin"), "Radioconda - Herramientas (~/radioconda/bin)"));
                 candidates.push((home_path.join("miniconda3").join("lib"), "Miniconda - Bibliotecas (~/miniconda3/lib)"));
                 candidates.push((home_path.join("anaconda3").join("lib"), "Anaconda - Bibliotecas (~/anaconda3/lib)"));
                 candidates.push((home_path.join(".local").join("lib"), "Usuario - Bibliotecas (~/.local/lib)"));
@@ -1727,8 +1726,6 @@ fn scan_all_soapy_installations(current_active: Option<&str>) -> Vec<crate::ui::
             candidates.push((std::path::PathBuf::from("/usr/local/lib"), "Local - Bibliotecas (/usr/local/lib)"));
             candidates.push((std::path::PathBuf::from("/opt/radioconda/lib"), "Radioconda - Bibliotecas (/opt/radioconda/lib)"));
             candidates.push((std::path::PathBuf::from("/opt/homebrew/lib"), "Homebrew - Bibliotecas (/opt/homebrew/lib)"));
-            candidates.push((std::path::PathBuf::from("/usr/bin"), "Sistema - Herramientas (/usr/bin)"));
-            candidates.push((std::path::PathBuf::from("/usr/local/bin"), "Local - Herramientas (/usr/local/bin)"));
         }
 
         // Inspeccionar el PATH global de forma multiplataforma
