@@ -323,7 +323,7 @@ impl AppConfig {
         default_cfg
     }
 
-    /// Auto-detecta la ruta de instalación de SoapySDR en ubicaciones conocidas de Windows
+    /// Auto-detecta la ruta de instalación de SoapySDR en ubicaciones conocidas del sistema
     pub fn find_system_soapy_path() -> Option<PathBuf> {
         #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
         {
@@ -371,7 +371,56 @@ impl AppConfig {
                 }
             }
         }
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
+        {
+            let mut candidates = Vec::new();
+            if let Ok(home) = std::env::var("HOME") {
+                let home_path = PathBuf::from(home);
+                candidates.push(home_path.join("radioconda").join("lib"));
+                candidates.push(home_path.join("radioconda").join("bin"));
+                candidates.push(home_path.join("miniconda3").join("lib"));
+                candidates.push(home_path.join("anaconda3").join("lib"));
+                candidates.push(home_path.join(".local").join("lib"));
+            }
+            candidates.push(PathBuf::from("/usr/lib/x86_64-linux-gnu"));
+            candidates.push(PathBuf::from("/usr/lib/aarch64-linux-gnu"));
+            candidates.push(PathBuf::from("/usr/lib"));
+            candidates.push(PathBuf::from("/usr/local/lib"));
+            candidates.push(PathBuf::from("/opt/radioconda/lib"));
+            candidates.push(PathBuf::from("/opt/homebrew/lib"));
+            candidates.push(PathBuf::from("/usr/bin"));
+            candidates.push(PathBuf::from("/usr/local/bin"));
+
+            for cand in candidates {
+                if Self::has_unix_soapy_binaries(&cand) {
+                    return Some(cand);
+                }
+            }
+        }
         None
+    }
+
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
+    fn has_unix_soapy_binaries(dir: &std::path::Path) -> bool {
+        if !dir.is_dir() {
+            return false;
+        }
+        if dir.join("libSoapySDR.so").exists()
+            || dir.join("libSoapySDR.dylib").exists()
+            || dir.join("SoapySDRUtil").exists()
+        {
+            return true;
+        }
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                if let Some(name) = entry.file_name().to_str() {
+                    if name.starts_with("libSoapySDR.so.") {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// Inyecta la ruta de búsqueda de SoapySDR a la variable de entorno PATH y al cargador de Windows
@@ -416,6 +465,32 @@ impl AppConfig {
                             parent
                         };
                         std::env::set_var("SOAPY_SDR_ROOT", root.display().to_string());
+                    }
+                }
+            }
+        }
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
+        {
+            let resolved_path = self.soapy_search_path.as_ref()
+                .map(PathBuf::from)
+                .or_else(Self::find_system_soapy_path);
+
+            if let Some(path) = resolved_path {
+                if path.is_dir() {
+                    if let Some(current_path) = std::env::var_os("PATH") {
+                        let mut paths: Vec<PathBuf> = std::env::split_paths(&current_path)
+                            .filter(|p| p != &path)
+                            .collect();
+                        paths.insert(0, path.clone());
+                        if let Ok(new_path) = std::env::join_paths(paths) {
+                            std::env::set_var("PATH", new_path);
+                        }
+                    }
+                    // Si existe una subcarpeta SoapySDR/modules* o el usuario eligió una carpeta de módulos,
+                    // registrarla en SOAPY_SDR_PLUGIN_PATH para que libSoapySDR cargue los drivers.
+                    let soapy_subdir = path.join("SoapySDR");
+                    if soapy_subdir.is_dir() {
+                        std::env::set_var("SOAPY_SDR_PLUGIN_PATH", soapy_subdir.display().to_string());
                     }
                 }
             }
