@@ -7,6 +7,17 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
+## [0.5.1] - En desarrollo
+
+### Añadido y Mejorado (Controlador SoapySDR Multiplataforma)
+- **Detección y Configuración de SoapySDR en Linux/Unix**:
+  - Soporte nativo en `src/config.rs` y `src/app.rs` para detectar bibliotecas de SoapySDR (`libSoapySDR.so*`, `libSoapySDR.dylib`) en rutas estándar de **Fedora/RHEL/openSUSE** (`/usr/lib64`, `/usr/local/lib64`), **Ubuntu/Debian** (`/usr/lib/x86_64-linux-gnu`, `/usr/lib/aarch64-linux-gnu`, `/usr/lib`, `/usr/local/lib`) y entornos **Radioconda / Conda** (`~/radioconda/lib`, `/opt/radioconda/lib`, etc.).
+  - Manejo multiplataforma de `PATH` (`std::env::split_paths` / `join_paths`) y configuración automática de `SOAPY_SDR_PLUGIN_PATH` en sistemas Unix.
+  - Panel de **Diagnóstico de Módulos SoapySDR** en Ajustes que consulta `SoapySDRUtil --info` en tiempo real para mostrar la versión instalada, las rutas de búsqueda de módulos y los drivers de hardware detectados (o aviso si no hay módulos instalados).
+  - Validación estricta de rutas manuales en Linux (rechazando rutas de solo herramientas como `/usr/bin`), refresco automático del diagnóstico al guardar y botón **"Restablecer automático"**.
+
+---
+
 ## [0.5.0] - 2026-12-01
 
 ### Añadido y Mejorado (UI/UX, Pipelines y Rendimiento)
