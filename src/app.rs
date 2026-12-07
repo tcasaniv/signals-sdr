@@ -1001,9 +1001,9 @@ impl SignalsSdrApp {
                     "Controlador SoapySDR (Sistema / Radioconda)",
                     "Configuración de rutas y módulos de SoapySDR para la detección de dispositivos SDR en Linux.",
                     "Ruta de Bibliotecas y Módulos SoapySDR",
-                    "En Linux, SoapySDR se instala habitualmente mediante el gestor de paquetes del sistema \
-                     (libsoapysdr-dev, soapysdr-tools, soapysdr-module-*) o mediante Radioconda (ej. '~/radioconda/lib'). \
-                     Esta configuración permite localizar libSoapySDR.so, SoapySDRUtil o carpetas de módulos personalizados.",
+                    "En Linux, SoapySDR se instala habitualmente mediante el gestor de paquetes \
+                     (ej. Fedora/RHEL: 'SoapySDR', 'soapy-*'; Ubuntu/Debian: 'libsoapysdr-dev', 'soapysdr-tools', 'soapysdr-module-*') \
+                     o mediante Radioconda (ej. '~/radioconda/lib'). Esta configuración permite localizar libSoapySDR.so, SoapySDRUtil o carpetas de módulos personalizados.",
                     "Detectar SoapySDR y Radioconda en el Sistema",
                     "No se encontraron instalaciones de SoapySDR en las rutas estándar del sistema ni en Radioconda. Puedes indicar la carpeta manualmente abajo.",
                 )
@@ -1596,9 +1596,11 @@ fn scan_all_soapy_installations(current_active: Option<&str>) -> Vec<crate::ui::
                 candidates.push((home_path.join("anaconda3").join("lib"), "Anaconda (Usuario)"));
                 candidates.push((home_path.join(".local").join("lib"), "Usuario (~/.local/lib)"));
             }
+            candidates.push((std::path::PathBuf::from("/usr/lib64"), "Sistema (/usr/lib64)"));
             candidates.push((std::path::PathBuf::from("/usr/lib/x86_64-linux-gnu"), "Sistema (x86_64-linux-gnu)"));
             candidates.push((std::path::PathBuf::from("/usr/lib/aarch64-linux-gnu"), "Sistema (aarch64-linux-gnu)"));
             candidates.push((std::path::PathBuf::from("/usr/lib"), "Sistema (/usr/lib)"));
+            candidates.push((std::path::PathBuf::from("/usr/local/lib64"), "Local (/usr/local/lib64)"));
             candidates.push((std::path::PathBuf::from("/usr/local/lib"), "Local (/usr/local/lib)"));
             candidates.push((std::path::PathBuf::from("/opt/radioconda/lib"), "Radioconda (/opt/radioconda)"));
             candidates.push((std::path::PathBuf::from("/opt/homebrew/lib"), "Homebrew (/opt/homebrew/lib)"));

@@ -382,9 +382,11 @@ impl AppConfig {
                 candidates.push(home_path.join("anaconda3").join("lib"));
                 candidates.push(home_path.join(".local").join("lib"));
             }
+            candidates.push(PathBuf::from("/usr/lib64"));
             candidates.push(PathBuf::from("/usr/lib/x86_64-linux-gnu"));
             candidates.push(PathBuf::from("/usr/lib/aarch64-linux-gnu"));
             candidates.push(PathBuf::from("/usr/lib"));
+            candidates.push(PathBuf::from("/usr/local/lib64"));
             candidates.push(PathBuf::from("/usr/local/lib"));
             candidates.push(PathBuf::from("/opt/radioconda/lib"));
             candidates.push(PathBuf::from("/opt/homebrew/lib"));
