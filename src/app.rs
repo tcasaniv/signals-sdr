@@ -1336,7 +1336,30 @@ impl SignalsSdrApp {
                                 }
                                 self.config.apply_environment();
                                 self.config.save();
+                                self.desktop_nav.soapy_diagnostics = Some(inspect_soapy_diagnostics(
+                                    self.config.soapy_search_path.as_deref(),
+                                ));
                                 self.desktop_nav.soapy_test_status = Some(("Ruta guardada y aplicada al entorno de ejecución.".to_string(), true));
+                            }
+
+                            if self.config.soapy_search_path.is_some() {
+                                let reset_btn = egui::Button::new(
+                                    RichText::new("Restablecer automático")
+                                        .size(12.0)
+                                        .color(theme.text_secondary())
+                                )
+                                .fill(theme.surface_container_high())
+                                .stroke(Stroke::new(1.0_f32, theme.card_border()))
+                                .corner_radius(6.0);
+
+                                if ui.add(reset_btn).clicked() {
+                                    self.config.soapy_search_path = None;
+                                    self.desktop_nav.soapy_path_input.clear();
+                                    self.config.apply_environment();
+                                    self.config.save();
+                                    self.desktop_nav.soapy_diagnostics = Some(inspect_soapy_diagnostics(None));
+                                    self.desktop_nav.soapy_test_status = Some(("Configuración restablecida a detección automática del sistema.".to_string(), true));
+                                }
                             }
 
                             let test_btn = egui::Button::new(
@@ -1803,6 +1826,25 @@ fn test_soapy_detection(path_input: &str) -> (String, bool) {
                 p = p.join("bin");
             } else if dir_has_soapy_binaries(&p.join("lib")) {
                 p = p.join("lib");
+            }
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            let has_lib = p.join("libSoapySDR.so").exists()
+                || p.join("libSoapySDR.dylib").exists()
+                || p.join("SoapySDR").is_dir()
+                || std::fs::read_dir(&p)
+                    .map(|entries| entries.flatten().any(|e| {
+                        e.file_name().to_str().is_some_and(|n| n.starts_with("libSoapySDR.so."))
+                    }))
+                    .unwrap_or(false);
+
+            if !has_lib && p.join("SoapySDRUtil").exists() {
+                return (format!(
+                    "Aviso: '{}' solo contiene la herramienta 'SoapySDRUtil', no las bibliotecas ni módulos. En Linux debes indicar la carpeta de bibliotecas (ej. '/usr/lib64' o '~/radioconda/lib').",
+                    p.display()
+                ), false);
             }
         }
 
