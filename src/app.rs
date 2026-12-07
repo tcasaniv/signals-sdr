@@ -1053,6 +1053,56 @@ impl SignalsSdrApp {
 
             ui.add_space(12.0);
 
+            // Diagnóstico de versión y módulos SoapySDR
+            if is_available && self.desktop_nav.soapy_diagnostics.is_none() {
+                self.desktop_nav.soapy_diagnostics = Some(inspect_soapy_diagnostics(
+                    self.config.soapy_search_path.as_deref(),
+                ));
+            }
+            if let Some(diag) = &self.desktop_nav.soapy_diagnostics {
+                Frame::new()
+                    .fill(theme.card_bg())
+                    .stroke(Stroke::new(1.0_f32, theme.card_border()))
+                    .corner_radius(8.0)
+                    .inner_margin(12.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.vertical(|ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("Diagnóstico de Módulos SoapySDR").strong().size(13.0).color(theme.text_primary()));
+                                if let Some(ver) = &diag.version {
+                                    ui.label(RichText::new(format!("(v{})", ver.trim_start_matches('v'))).size(12.0).monospace().color(theme.accent_blue()));
+                                }
+                            });
+                            ui.add_space(4.0);
+                            if diag.modules.is_empty() {
+                                let hint = if cfg!(target_os = "windows") {
+                                    "No se detectaron módulos de hardware (drivers) en SoapySDR. Asegúrate de que la carpeta de módulos esté vinculada."
+                                } else {
+                                    "No se detectaron módulos de hardware (No modules found). Instala drivers como 'soapy-rtlsdr', 'soapy-hackrf' (Fedora/DNF) o 'soapysdr-module-*' (Ubuntu/Debian), o usa Radioconda."
+                                };
+                                ui.label(RichText::new(hint).size(11.5).color(theme.status_warning()));
+                            } else {
+                                ui.label(
+                                    RichText::new(format!("Módulos detectados ({}): {}", diag.modules.len(), diag.modules.join(", ")))
+                                        .size(11.5)
+                                        .color(theme.text_secondary()),
+                                );
+                            }
+                            if !diag.search_paths.is_empty() {
+                                ui.add_space(2.0);
+                                ui.label(
+                                    RichText::new(format!("Rutas de módulos: {}", diag.search_paths.join(" | ")))
+                                        .size(11.0)
+                                        .monospace()
+                                        .color(theme.text_secondary()),
+                                );
+                            }
+                        });
+                    });
+                ui.add_space(12.0);
+            }
+
             Frame::new()
                 .fill(theme.card_bg())
                 .stroke(Stroke::new(1.0_f32, theme.card_border()))
@@ -1087,6 +1137,7 @@ impl SignalsSdrApp {
                             if ui.add(scan_btn).clicked() {
                                 let active_ref = self.config.soapy_search_path.as_deref();
                                 self.desktop_nav.detected_soapy_installations = scan_all_soapy_installations(active_ref);
+                                self.desktop_nav.soapy_diagnostics = Some(inspect_soapy_diagnostics(active_ref));
                                 if self.desktop_nav.detected_soapy_installations.is_empty() {
                                     self.desktop_nav.soapy_test_status = Some((
                                         not_found_msg.to_string(),
@@ -1520,6 +1571,78 @@ impl SignalsSdrApp {
                 });
         });
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn inspect_soapy_diagnostics(active_path: Option<&str>) -> crate::ui::desktop_nav::SoapyDiagnostics {
+    let mut diag = crate::ui::desktop_nav::SoapyDiagnostics::default();
+
+    // 1. Intentar ejecutar SoapySDRUtil --info para obtener versión y rutas de búsqueda
+    let util_cmd = if let Some(p) = active_path {
+        let candidate = std::path::PathBuf::from(p).join(if cfg!(target_os = "windows") { "SoapySDRUtil.exe" } else { "SoapySDRUtil" });
+        if candidate.exists() { candidate.display().to_string() } else { "SoapySDRUtil".to_string() }
+    } else {
+        "SoapySDRUtil".to_string()
+    };
+
+    if let Ok(output) = std::process::Command::new(&util_cmd).arg("--info").output() {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        for line in stdout.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("Lib Version:") {
+                diag.version = Some(rest.trim().to_string());
+            } else if let Some(rest) = trimmed.strip_prefix("Search path:") {
+                let path_str = rest.trim().to_string();
+                if !path_str.is_empty() && !diag.search_paths.contains(&path_str) {
+                    diag.search_paths.push(path_str);
+                }
+            }
+        }
+    }
+
+    // 2. Escanear módulos en los Search paths reportados y en <active_path>/SoapySDR/modules*
+    let mut module_dirs: Vec<std::path::PathBuf> = diag
+        .search_paths
+        .iter()
+        .map(|s| s.split(" (").next().unwrap_or(s).trim())
+        .map(std::path::PathBuf::from)
+        .collect();
+
+    if let Some(p) = active_path {
+        let soapy_dir = std::path::PathBuf::from(p).join("SoapySDR");
+        if let Ok(entries) = std::fs::read_dir(&soapy_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() && !module_dirs.contains(&path) {
+                    module_dirs.push(path);
+                }
+            }
+        }
+    }
+
+    let mut seen_mods = std::collections::HashSet::new();
+    for dir in module_dirs {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() {
+                    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                        let is_mod = name.ends_with(".so") || name.ends_with(".dll") || name.ends_with(".dylib");
+                        if is_mod && seen_mods.insert(name.to_string()) {
+                            diag.modules.push(name.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    diag.modules.sort();
+    diag
+}
+
+#[cfg(target_arch = "wasm32")]
+fn inspect_soapy_diagnostics(_active_path: Option<&str>) -> crate::ui::desktop_nav::SoapyDiagnostics {
+    crate::ui::desktop_nav::SoapyDiagnostics::default()
 }
 
 #[cfg(not(target_arch = "wasm32"))]

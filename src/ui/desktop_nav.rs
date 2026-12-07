@@ -103,6 +103,13 @@ pub struct SoapyInstallation {
     pub is_active: bool,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct SoapyDiagnostics {
+    pub version: Option<String>,
+    pub modules: Vec<String>,
+    pub search_paths: Vec<String>,
+}
+
 pub struct DesktopNavState {
     pub active_section: NavSection,
     pub search_query: String,
@@ -114,6 +121,7 @@ pub struct DesktopNavState {
     pub soapy_path_input: String,
     pub detected_soapy_installations: Vec<SoapyInstallation>,
     pub soapy_scan_done: bool,
+    pub soapy_diagnostics: Option<SoapyDiagnostics>,
     pub license_copied_feedback: bool,
 }
 
@@ -130,6 +138,7 @@ impl Default for DesktopNavState {
             soapy_path_input: String::new(),
             detected_soapy_installations: Vec::new(),
             soapy_scan_done: false,
+            soapy_diagnostics: None,
             license_copied_feedback: false,
         }
     }
