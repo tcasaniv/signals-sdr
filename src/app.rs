@@ -984,9 +984,34 @@ impl SignalsSdrApp {
     fn render_settings_soapy(&mut self, ui: &mut Ui, theme: &AppTheme) {
         ui.vertical(|ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Controlador SoapySDR (Radioconda / PothosSDR)").strong().size(18.0).color(theme.text_primary()));
+            let (title_text, subtitle_text, card_title, card_desc, scan_btn_text, not_found_msg) = if cfg!(target_os = "windows") {
+                (
+                    "Controlador SoapySDR (Radioconda / PothosSDR)",
+                    "Configuración de rutas dinámicas de SoapySDR para la detección de dispositivos SDR en Windows.",
+                    "Ruta de Bibliotecas SoapySDR (Windows)",
+                    "En Windows, los controladores SDR de SoapySDR se instalan habitualmente a través de PothosSDR \
+                     (ej. 'C:\\Program Files\\PothosSDR\\bin') o Radioconda (ej. 'C:\\Users\\<usuario>\\radioconda\\Library\\bin'). \
+                     Estas carpetas contienen SoapySDR.dll y los módulos para PlutoSDR, LimeSDR, HackRF, Airspy, RTL-SDR y bladeRF. \
+                     Si no están en el PATH global, Signals SDR puede detectarlas y cargarlas automáticamente en tiempo de ejecución.",
+                    "Detectar Radioconda y PothosSDR en el Sistema",
+                    "No se encontraron instalaciones automáticas de Radioconda ni PothosSDR en las rutas estándar. Puedes indicar la carpeta manualmente abajo.",
+                )
+            } else {
+                (
+                    "Controlador SoapySDR (Sistema / Radioconda)",
+                    "Configuración de rutas y módulos de SoapySDR para la detección de dispositivos SDR en Linux.",
+                    "Ruta de Bibliotecas y Módulos SoapySDR",
+                    "En Linux, SoapySDR se instala habitualmente mediante el gestor de paquetes del sistema \
+                     (libsoapysdr-dev, soapysdr-tools, soapysdr-module-*) o mediante Radioconda (ej. '~/radioconda/lib'). \
+                     Esta configuración permite localizar libSoapySDR.so, SoapySDRUtil o carpetas de módulos personalizados.",
+                    "Detectar SoapySDR y Radioconda en el Sistema",
+                    "No se encontraron instalaciones de SoapySDR en las rutas estándar del sistema ni en Radioconda. Puedes indicar la carpeta manualmente abajo.",
+                )
+            };
+
+            ui.label(RichText::new(title_text).strong().size(18.0).color(theme.text_primary()));
             ui.label(
-                RichText::new("Configuración de rutas dinámicas de SoapySDR para la detección de dispositivos SDR en Windows.")
+                RichText::new(subtitle_text)
                     .size(13.0)
                     .color(theme.text_secondary()),
             );
@@ -1036,16 +1061,11 @@ impl SignalsSdrApp {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.vertical(|ui| {
-                        ui.label(RichText::new("Ruta de Bibliotecas SoapySDR (Windows)").strong().size(14.0).color(theme.accent_blue()));
+                        ui.label(RichText::new(card_title).strong().size(14.0).color(theme.accent_blue()));
                         ui.add_space(6.0);
                         ui.add(
                             egui::Label::new(
-                                RichText::new(
-                                    "En Windows, los controladores SDR de SoapySDR se instalan habitualmente a través de PothosSDR \
-                                     (ej. 'C:\\Program Files\\PothosSDR\\bin') o Radioconda (ej. 'C:\\Users\\<usuario>\\radioconda\\Library\\bin'). \
-                                     Estas carpetas contienen SoapySDR.dll y los módulos para PlutoSDR, LimeSDR, HackRF, Airspy, RTL-SDR y bladeRF. \
-                                     Si no están en el PATH global, Signals SDR puede detectarlas y cargarlas automáticamente en tiempo de ejecución."
-                                )
+                                RichText::new(card_desc)
                                 .size(12.0)
                                 .color(theme.text_secondary())
                             )
@@ -1053,10 +1073,10 @@ impl SignalsSdrApp {
                         );
                         ui.add_space(10.0);
 
-                        // Botón principal destacado para detectar Radioconda y PothosSDR
+                        // Botón principal destacado para detectar SoapySDR
                         ui.horizontal_wrapped(|ui| {
                             let scan_btn = egui::Button::new(
-                                RichText::new(format!("{} Detectar Radioconda y PothosSDR en el Sistema", crate::icons::ICON_SEARCH.codepoint))
+                                RichText::new(format!("{} {}", crate::icons::ICON_SEARCH.codepoint, scan_btn_text))
                                     .size(13.0)
                                     .strong()
                                     .color(Color32::WHITE)
@@ -1069,7 +1089,7 @@ impl SignalsSdrApp {
                                 self.desktop_nav.detected_soapy_installations = scan_all_soapy_installations(active_ref);
                                 if self.desktop_nav.detected_soapy_installations.is_empty() {
                                     self.desktop_nav.soapy_test_status = Some((
-                                        "No se encontraron instalaciones automáticas de Radioconda ni PothosSDR en las rutas estándar. Puedes indicar la carpeta manualmente abajo.".to_string(),
+                                        not_found_msg.to_string(),
                                         false,
                                     ));
                                 } else {
@@ -1206,7 +1226,11 @@ impl SignalsSdrApp {
                         ui.horizontal_wrapped(|ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.desktop_nav.soapy_path_input)
-                                    .hint_text("Ej: C:\\Program Files\\PothosSDR\\bin o C:\\Users\\USUARIO\\radioconda\\Library\\bin")
+                                    .hint_text(if cfg!(target_os = "windows") {
+                                        "Ej: C:\\Program Files\\PothosSDR\\bin o C:\\Users\\USUARIO\\radioconda\\Library\\bin"
+                                    } else {
+                                        "Ej: /usr/lib/x86_64-linux-gnu o ~/radioconda/lib"
+                                    })
                                     .desired_width((ui.available_width() - 320.0).clamp(180.0, 420.0)),
                             );
 
@@ -1498,74 +1522,129 @@ impl SignalsSdrApp {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn dir_has_soapy_binaries(dir: &std::path::Path) -> bool {
+    if !dir.is_dir() {
+        return false;
+    }
+    if dir.join("SoapySDR.dll").exists()
+        || dir.join("SoapySDRUtil.exe").exists()
+        || dir.join("SoapySDRUtil").exists()
+        || dir.join("libSoapySDR.so").exists()
+        || dir.join("libSoapySDR.dylib").exists()
+    {
+        return true;
+    }
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if let Some(name) = entry.file_name().to_str() {
+                if name.starts_with("libSoapySDR.so.") {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 fn scan_all_soapy_installations(current_active: Option<&str>) -> Vec<crate::ui::desktop_nav::SoapyInstallation> {
     let mut results = Vec::new();
 
     #[cfg(not(target_arch = "wasm32"))]
     {
         let mut seen = std::collections::HashSet::new();
-        let mut candidates: Vec<(String, &'static str)> = Vec::new();
+        let mut candidates: Vec<(std::path::PathBuf, &'static str)> = Vec::new();
 
-        if let Ok(pothos_root) = std::env::var("POTHOS_ROOT") {
-            candidates.push((format!("{}\\bin", pothos_root), "PothosSDR (Variable POTHOS_ROOT)"));
-        }
-        if let Ok(pf) = std::env::var("ProgramFiles") {
-            candidates.push((format!("{}\\PothosSDR\\bin", pf), "PothosSDR (Oficial 64-bit)"));
-        }
-        if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
-            candidates.push((format!("{}\\PothosSDR\\bin", pf86), "PothosSDR (Oficial 32-bit)"));
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(pothos_root) = std::env::var("POTHOS_ROOT") {
+                candidates.push((std::path::PathBuf::from(pothos_root).join("bin"), "PothosSDR (Variable POTHOS_ROOT)"));
+            }
+            if let Ok(pf) = std::env::var("ProgramFiles") {
+                candidates.push((std::path::PathBuf::from(pf).join("PothosSDR").join("bin"), "PothosSDR (Oficial 64-bit)"));
+            }
+            if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
+                candidates.push((std::path::PathBuf::from(pf86).join("PothosSDR").join("bin"), "PothosSDR (Oficial 32-bit)"));
+            }
+
+            if let Ok(userprofile) = std::env::var("USERPROFILE") {
+                let up = std::path::PathBuf::from(userprofile);
+                candidates.push((up.join("radioconda").join("Library").join("bin"), "Radioconda (Usuario - Recomendado)"));
+                candidates.push((up.join("miniconda3").join("Library").join("bin"), "Miniconda (Usuario)"));
+                candidates.push((up.join("anaconda3").join("Library").join("bin"), "Anaconda (Usuario)"));
+                candidates.push((up.join("PothosSDR").join("bin"), "PothosSDR (Usuario)"));
+            }
+
+            candidates.push((std::path::PathBuf::from(r"C:\Program Files\PothosSDR\bin"), "PothosSDR (C:\\Program Files)"));
+            candidates.push((std::path::PathBuf::from(r"C:\Program Files (x86)\PothosSDR\bin"), "PothosSDR (32-bit)"));
+            candidates.push((std::path::PathBuf::from(r"C:\PothosSDR\bin"), "PothosSDR (Raíz C:)"));
+            candidates.push((std::path::PathBuf::from(r"D:\Program Files\PothosSDR\bin"), "PothosSDR (D:\\Program Files)"));
+            candidates.push((std::path::PathBuf::from(r"D:\PothosSDR\bin"), "PothosSDR (Raíz D:)"));
+            candidates.push((std::path::PathBuf::from(r"C:\radioconda\Library\bin"), "Radioconda (Raíz C:)"));
+            candidates.push((std::path::PathBuf::from(r"D:\radioconda\Library\bin"), "Radioconda (Raíz D:)"));
+            candidates.push((std::path::PathBuf::from(r"C:\miniconda3\Library\bin"), "Conda (Raíz C:)"));
+            candidates.push((std::path::PathBuf::from(r"C:\anaconda3\Library\bin"), "Anaconda (Raíz C:)"));
         }
 
-        if let Ok(userprofile) = std::env::var("USERPROFILE") {
-            candidates.push((format!("{}\\radioconda\\Library\\bin", userprofile), "Radioconda (Usuario - Recomendado)"));
-            candidates.push((format!("{}\\miniconda3\\Library\\bin", userprofile), "Miniconda (Usuario)"));
-            candidates.push((format!("{}\\anaconda3\\Library\\bin", userprofile), "Anaconda (Usuario)"));
-            candidates.push((format!("{}\\PothosSDR\\bin", userprofile), "PothosSDR (Usuario)"));
+        #[cfg(not(target_os = "windows"))]
+        {
+            if let Ok(home) = std::env::var("HOME") {
+                let home_path = std::path::PathBuf::from(home);
+                candidates.push((home_path.join("radioconda").join("lib"), "Radioconda (Usuario - lib)"));
+                candidates.push((home_path.join("radioconda").join("bin"), "Radioconda (Usuario - bin)"));
+                candidates.push((home_path.join("miniconda3").join("lib"), "Miniconda (Usuario)"));
+                candidates.push((home_path.join("anaconda3").join("lib"), "Anaconda (Usuario)"));
+                candidates.push((home_path.join(".local").join("lib"), "Usuario (~/.local/lib)"));
+            }
+            candidates.push((std::path::PathBuf::from("/usr/lib/x86_64-linux-gnu"), "Sistema (x86_64-linux-gnu)"));
+            candidates.push((std::path::PathBuf::from("/usr/lib/aarch64-linux-gnu"), "Sistema (aarch64-linux-gnu)"));
+            candidates.push((std::path::PathBuf::from("/usr/lib"), "Sistema (/usr/lib)"));
+            candidates.push((std::path::PathBuf::from("/usr/local/lib"), "Local (/usr/local/lib)"));
+            candidates.push((std::path::PathBuf::from("/opt/radioconda/lib"), "Radioconda (/opt/radioconda)"));
+            candidates.push((std::path::PathBuf::from("/opt/homebrew/lib"), "Homebrew (/opt/homebrew/lib)"));
+            candidates.push((std::path::PathBuf::from("/usr/bin"), "Sistema (/usr/bin)"));
+            candidates.push((std::path::PathBuf::from("/usr/local/bin"), "Local (/usr/local/bin)"));
         }
 
-        candidates.push((r"C:\Program Files\PothosSDR\bin".to_string(), "PothosSDR (C:\\Program Files)"));
-        candidates.push((r"C:\Program Files (x86)\PothosSDR\bin".to_string(), "PothosSDR (32-bit)"));
-        candidates.push((r"C:\PothosSDR\bin".to_string(), "PothosSDR (Raíz C:)"));
-        candidates.push((r"D:\Program Files\PothosSDR\bin".to_string(), "PothosSDR (D:\\Program Files)"));
-        candidates.push((r"D:\PothosSDR\bin".to_string(), "PothosSDR (Raíz D:)"));
-        candidates.push((r"C:\radioconda\Library\bin".to_string(), "Radioconda (Raíz C:)"));
-        candidates.push((r"D:\radioconda\Library\bin".to_string(), "Radioconda (Raíz D:)"));
-        candidates.push((r"C:\miniconda3\Library\bin".to_string(), "Conda (Raíz C:)"));
-        candidates.push((r"C:\anaconda3\Library\bin".to_string(), "Anaconda (Raíz C:)"));
-
-        // Inspeccionar el PATH global
-        if let Ok(path_var) = std::env::var("PATH") {
-            for entry in path_var.split(';') {
-                let trimmed = entry.trim();
-                if !trimmed.is_empty() {
-                    let lower = trimmed.to_lowercase();
-                    if lower.contains("pothos") {
-                        candidates.push((trimmed.to_string(), "PothosSDR (Detectado en PATH)"));
-                    } else if lower.contains("radioconda") {
-                        candidates.push((trimmed.to_string(), "Radioconda (Detectado en PATH)"));
-                    } else if lower.contains("conda") {
-                        candidates.push((trimmed.to_string(), "Conda / Soapy (Detectado en PATH)"));
-                    }
+        // Inspeccionar el PATH global de forma multiplataforma
+        if let Some(path_var) = std::env::var_os("PATH") {
+            for entry in std::env::split_paths(&path_var) {
+                let lower = entry.display().to_string().to_lowercase();
+                if lower.contains("pothos") {
+                    candidates.push((entry, "PothosSDR (Detectado en PATH)"));
+                } else if lower.contains("radioconda") {
+                    candidates.push((entry, "Radioconda (Detectado en PATH)"));
+                } else if lower.contains("conda") {
+                    candidates.push((entry, "Conda / Soapy (Detectado en PATH)"));
                 }
             }
         }
 
-        for (cand, flavor) in candidates {
-            let mut p = std::path::PathBuf::from(&cand);
-            if !p.join("SoapySDR.dll").exists() && !p.join("SoapySDRUtil.exe").exists() {
-                if p.join("Library").join("bin").join("SoapySDR.dll").exists() {
+        for (mut p, flavor) in candidates {
+            if !dir_has_soapy_binaries(&p) {
+                if dir_has_soapy_binaries(&p.join("Library").join("bin")) {
                     p = p.join("Library").join("bin");
-                } else if p.join("bin").join("SoapySDR.dll").exists() {
+                } else if dir_has_soapy_binaries(&p.join("bin")) {
                     p = p.join("bin");
+                } else if dir_has_soapy_binaries(&p.join("lib")) {
+                    p = p.join("lib");
                 }
             }
 
-            if p.is_dir() && (p.join("SoapySDR.dll").exists() || p.join("SoapySDRUtil.exe").exists() || p.join("libSoapySDR.so").exists()) {
+            if dir_has_soapy_binaries(&p) {
                 let p_str = p.display().to_string();
-                let norm = p_str.to_lowercase().replace('/', "\\");
+                let norm = if cfg!(target_os = "windows") {
+                    p_str.to_lowercase().replace('/', "\\")
+                } else {
+                    p_str.clone()
+                };
                 if seen.insert(norm) {
                     let is_active = if let Some(active) = current_active {
-                        active.trim().eq_ignore_ascii_case(&p_str)
+                        if cfg!(target_os = "windows") {
+                            active.trim().eq_ignore_ascii_case(&p_str)
+                        } else {
+                            active.trim() == p_str
+                        }
                     } else {
                         results.is_empty()
                     };
@@ -1595,29 +1674,32 @@ fn test_soapy_detection(path_input: &str) -> (String, bool) {
             return (format!("La ruta especificada no existe o no es una carpeta: {}", trimmed), false);
         }
 
-        if !p.join("SoapySDR.dll").exists() && !p.join("SoapySDRUtil.exe").exists() {
-            if p.join("Library").join("bin").join("SoapySDR.dll").exists() {
+        if !dir_has_soapy_binaries(&p) {
+            if dir_has_soapy_binaries(&p.join("Library").join("bin")) {
                 p = p.join("Library").join("bin");
-            } else if p.join("bin").join("SoapySDR.dll").exists() {
+            } else if dir_has_soapy_binaries(&p.join("bin")) {
                 p = p.join("bin");
+            } else if dir_has_soapy_binaries(&p.join("lib")) {
+                p = p.join("lib");
             }
         }
 
-        let has_dll = p.join("SoapySDR.dll").exists();
-        let has_util = p.join("SoapySDRUtil.exe").exists() || p.join("SoapySDRUtil").exists();
-        let has_so = p.join("libSoapySDR.so").exists();
-
-        if has_dll || has_util || has_so {
+        if dir_has_soapy_binaries(&p) {
             let resolved_str = p.display().to_string();
-            if let Ok(current_path) = std::env::var("PATH") {
-                if !current_path.split(';').any(|item| item.trim().eq_ignore_ascii_case(&resolved_str)) {
-                    let new_path = format!("{};{}", resolved_str, current_path);
+            if let Some(current_path) = std::env::var_os("PATH") {
+                let mut paths: Vec<std::path::PathBuf> = std::env::split_paths(&current_path)
+                    .filter(|item| item != &p)
+                    .collect();
+                paths.insert(0, p.clone());
+                if let Ok(new_path) = std::env::join_paths(paths) {
                     std::env::set_var("PATH", new_path);
                 }
             }
             (format!("¡Éxito! SoapySDR detectado en: {} (Binarios encontrados y vinculados correctamente)", resolved_str), true)
-        } else {
+        } else if cfg!(target_os = "windows") {
             (format!("Aviso: No se encontraron 'SoapySDR.dll' ni 'SoapySDRUtil.exe' en la carpeta indicada ({}). Verifica que sea la carpeta bin (ej. 'PothosSDR\\bin' o 'radioconda\\Library\\bin').", trimmed), false)
+        } else {
+            (format!("Aviso: No se encontraron 'libSoapySDR.so' ni 'SoapySDRUtil' en la carpeta indicada ({}). Verifica que sea una ruta válida (ej. '/usr/lib/x86_64-linux-gnu' o '~/radioconda/lib').", trimmed), false)
         }
     }
     #[cfg(target_arch = "wasm32")]
