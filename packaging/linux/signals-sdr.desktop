@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Signals SDR
+Comment=Generador Didáctico de Señales de Radio y Transmisión SDR
+Exec=signals-sdr
+Icon=signals-sdr
+Categories=Education;Science;HamRadio;
+Terminal=false
+StartupWMClass=signals-sdr
