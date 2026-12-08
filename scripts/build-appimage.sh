@@ -68,7 +68,7 @@ copy_sdr_deps() {
                 ;;
         esac
         if [ -f "${dep}" ] && [ ! -e "${APPDIR}/usr/lib/${base}" ]; then
-            cp -a "${dep}" "${APPDIR}/usr/lib/"
+            cp -L "${dep}" "${APPDIR}/usr/lib/${base}"
         fi
     done
 }
