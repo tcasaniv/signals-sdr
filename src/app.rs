@@ -1734,6 +1734,12 @@ fn scan_all_soapy_installations(current_active: Option<&str>) -> Vec<crate::ui::
 
         #[cfg(not(target_os = "windows"))]
         {
+            if let Ok(appdir) = std::env::var("APPDIR") {
+                candidates.push((
+                    std::path::PathBuf::from(appdir).join("usr").join("lib"),
+                    "AppImage - Integrado (Portable)",
+                ));
+            }
             if let Ok(home) = std::env::var("HOME") {
                 let home_path = std::path::PathBuf::from(home);
                 candidates.push((home_path.join("radioconda").join("lib"), "Radioconda - Bibliotecas (~/radioconda/lib)"));

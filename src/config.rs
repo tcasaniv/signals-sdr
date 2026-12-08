@@ -374,6 +374,9 @@ impl AppConfig {
         #[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
         {
             let mut candidates = Vec::new();
+            if let Ok(appdir) = std::env::var("APPDIR") {
+                candidates.push(PathBuf::from(appdir).join("usr").join("lib"));
+            }
             if let Ok(home) = std::env::var("HOME") {
                 let home_path = PathBuf::from(home);
                 candidates.push(home_path.join("radioconda").join("lib"));
