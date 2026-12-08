@@ -62,7 +62,7 @@ copy_sdr_deps() {
         # Excluir librerías base del sistema/gráficas/audio para mantener compatibilidad entre distros
         case "${base}" in
             libc.so*|libm.so*|libdl.so*|libpthread.so*|librt.so*|libstdc++.so*|libgcc_s.so*|ld-linux*|libSoapySDR.so*|\
-            libGL*.so*|libEGL*.so*|libX11*.so*|libxcb*.so*|libwayland*.so*|libxkbcommon*.so*|libasound*.so*|\
+            libGL*.so*|libEGL*.so*|libX11*.so*|libxcb*.so*|libwayland*.so*|libxkbcommon*.so*|\
             libdbus*.so*|libsystemd*.so*|libudev*.so*|libz.so*|libresolv.so*|libnsl.so*)
                 continue
                 ;;
@@ -90,6 +90,9 @@ for mod_dir in \
         break
     fi
 done
+
+echo "==> Empaquetando dependencias del binario (ej. libasound)..."
+copy_sdr_deps "${APPDIR}/usr/bin/signals-sdr"
 
 echo "==> Módulos SoapySDR empaquetados: ${MODULES_COPIED}"
 
