@@ -97,7 +97,18 @@ jobs:
           chmod +x ./instalar-dependencias.sh
           tar -czvf "$TAR_NAME" signals-sdr README.md LICENSE instalar-dependencias.sh
           rm ./signals-sdr ./instalar-dependencias.sh
-          echo "ASSET_PATH=$TAR_NAME" >> $GITHUB_ENV
+
+          chmod +x ./scripts/build-appimage.sh
+          ./scripts/build-appimage.sh
+          APPIMAGE_NAME="${{ matrix.asset_name }}-${TAG}.AppImage"
+          mv "Signals-SDR-$(uname -m).AppImage" "$APPIMAGE_NAME"
+
+          {
+            echo "ASSET_PATH<<EOF"
+            echo "$TAR_NAME"
+            echo "$APPIMAGE_NAME"
+            echo "EOF"
+          } >> $GITHUB_ENV
 
       - name: Package Binary (macOS)
         if: runner.os == 'macOS'
