@@ -46,7 +46,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libudev-dev pkg-config libx11-dev libxcursor-dev libxcb1-dev libxkbcommon-dev libwayland-dev soapysdr-tools libsoapysdr-dev
+          sudo apt-get install -y libasound2-dev libudev-dev pkg-config libx11-dev libxcursor-dev libxcb1-dev libxkbcommon-dev libwayland-dev soapysdr-tools libsoapysdr-dev curl
+          for pkg in soapysdr-module-rtlsdr soapysdr-module-hackrf soapysdr-module-airspy \
+                     soapysdr-module-bladerf soapysdr-module-lms7 soapysdr-module-uhd; do
+            sudo apt-get install -y "$pkg" || true
+          done
 
       - name: Install macOS Dependencies (SoapySDR)
         if: runner.os == 'macOS'

@@ -49,6 +49,50 @@ if [ "${SOAPY_COPIED}" -eq 0 ]; then
     echo "ADVERTENCIA: No se encontró libSoapySDR.so* en las rutas estándar del sistema." >&2
 fi
 
+# Empaquetar módulos SoapySDR (modules0.8/*.so) y sus librerías SDR dependientes
+MODULES_DEST="${APPDIR}/usr/lib/SoapySDR/modules0.8"
+mkdir -p "${MODULES_DEST}"
+MODULES_COPIED=0
+
+copy_sdr_deps() {
+    local target_bin="$1"
+    ldd "${target_bin}" 2>/dev/null | awk '/=> \// {print $3}' | while read -r dep; do
+        local base
+        base="$(basename "${dep}")"
+        # Excluir librerías base del sistema/gráficas/audio para mantener compatibilidad entre distros
+        case "${base}" in
+            libc.so*|libm.so*|libdl.so*|libpthread.so*|librt.so*|libstdc++.so*|libgcc_s.so*|ld-linux*|libSoapySDR.so*|\
+            libGL*.so*|libEGL*.so*|libX11*.so*|libxcb*.so*|libwayland*.so*|libxkbcommon*.so*|libasound*.so*|\
+            libdbus*.so*|libsystemd*.so*|libudev*.so*|libz.so*|libresolv.so*|libnsl.so*)
+                continue
+                ;;
+        esac
+        if [ -f "${dep}" ] && [ ! -e "${APPDIR}/usr/lib/${base}" ]; then
+            cp -a "${dep}" "${APPDIR}/usr/lib/"
+        fi
+    done
+}
+
+for mod_dir in \
+    /usr/lib64/SoapySDR/modules0.8 \
+    /usr/lib/x86_64-linux-gnu/SoapySDR/modules0.8 \
+    /usr/lib/aarch64-linux-gnu/SoapySDR/modules0.8 \
+    /usr/lib/SoapySDR/modules0.8 \
+    /usr/local/lib64/SoapySDR/modules0.8 \
+    /usr/local/lib/SoapySDR/modules0.8; do
+    if [ -d "${mod_dir}" ] && compgen -G "${mod_dir}/*.so" > /dev/null; then
+        echo "==> Empaquetando módulos SoapySDR desde ${mod_dir}..."
+        for mod in "${mod_dir}"/*.so; do
+            cp -a "${mod}" "${MODULES_DEST}/"
+            copy_sdr_deps "${mod}"
+            MODULES_COPIED=$((MODULES_COPIED + 1))
+        done
+        break
+    fi
+done
+
+echo "==> Módulos SoapySDR empaquetados: ${MODULES_COPIED}"
+
 # Descargar appimagetool si no está disponible en PATH
 APPIMAGETOOL_BIN="$(command -v appimagetool || true)"
 if [ -z "${APPIMAGETOOL_BIN}" ]; then
