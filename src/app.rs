@@ -1633,6 +1633,9 @@ fn inspect_soapy_diagnostics(active_path: Option<&str>) -> crate::ui::desktop_na
 
     if let Some(p) = active_path {
         let soapy_dir = std::path::PathBuf::from(p).join("SoapySDR");
+        if soapy_dir.is_dir() && !module_dirs.contains(&soapy_dir) {
+            module_dirs.push(soapy_dir.clone());
+        }
         if let Ok(entries) = std::fs::read_dir(&soapy_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();

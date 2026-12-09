@@ -62,7 +62,7 @@ copy_sdr_deps() {
         # Excluir librerías base del sistema/gráficas/audio para mantener compatibilidad entre distros
         case "${base}" in
             libc.so*|libm.so*|libdl.so*|libpthread.so*|librt.so*|libstdc++.so*|libgcc_s.so*|ld-linux*|libSoapySDR.so*|\
-            libGL*.so*|libEGL*.so*|libX11*.so*|libxcb*.so*|libwayland*.so*|libxkbcommon*.so*|\
+            libGL*.so*|libEGL*.so*|libX11*.so*|libxcb*.so*|libwayland*.so*|\
             libdbus*.so*|libsystemd*.so*|libudev*.so*|libz.so*|libresolv.so*|libnsl.so*)
                 continue
                 ;;
