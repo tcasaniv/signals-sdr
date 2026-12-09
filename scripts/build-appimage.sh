@@ -94,6 +94,17 @@ done
 echo "==> Empaquetando dependencias del binario (ej. libasound)..."
 copy_sdr_deps "${APPDIR}/usr/bin/signals-sdr"
 
+# winit carga libxkbcommon vía dlopen (no aparece en ldd), empaquetarla explícitamente
+for lib_dir in /usr/lib64 /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu /usr/lib; do
+    if [ -e "${lib_dir}/libxkbcommon.so.0" ] && [ ! -e "${APPDIR}/usr/lib/libxkbcommon.so.0" ]; then
+        cp -L "${lib_dir}/libxkbcommon.so.0" "${APPDIR}/usr/lib/libxkbcommon.so.0"
+        if [ -e "${lib_dir}/libxkbcommon-x11.so.0" ]; then
+            cp -L "${lib_dir}/libxkbcommon-x11.so.0" "${APPDIR}/usr/lib/libxkbcommon-x11.so.0"
+        fi
+        break
+    fi
+done
+
 echo "==> Módulos SoapySDR empaquetados: ${MODULES_COPIED}"
 
 # Descargar appimagetool si no está disponible en PATH
