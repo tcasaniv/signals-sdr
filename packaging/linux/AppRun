@@ -6,6 +6,11 @@ HERE="$(dirname "$(readlink -f "${0}")")"
 # Cargar librerías empaquetadas (ej. libSoapySDR.so*) primero, manteniendo fallback al sistema
 export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 
+# Fallback para mapas de teclado XKB en distros/contenedores mínimos sin /usr/share/X11/xkb
+if [ ! -d "/usr/share/X11/xkb" ] && [ -d "${HERE}/usr/share/X11/xkb" ] && [ -z "${XKB_CONFIG_ROOT:-}" ]; then
+    export XKB_CONFIG_ROOT="${HERE}/usr/share/X11/xkb"
+fi
+
 # Combinar módulos SoapySDR empaquetados (si existen) con rutas estándar del sistema
 SOAPY_PATHS="${HERE}/usr/lib/SoapySDR/modules0.8"
 for sys_mod in \

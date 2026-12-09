@@ -105,6 +105,11 @@ for lib_dir in /usr/lib64 /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu /
     fi
 done
 
+if [ -d "/usr/share/X11/xkb" ]; then
+    mkdir -p "${APPDIR}/usr/share/X11"
+    cp -a "/usr/share/X11/xkb" "${APPDIR}/usr/share/X11/"
+fi
+
 echo "==> Módulos SoapySDR empaquetados: ${MODULES_COPIED}"
 
 # Descargar appimagetool si no está disponible en PATH
