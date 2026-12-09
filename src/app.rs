@@ -1053,6 +1053,13 @@ impl SignalsSdrApp {
 
             ui.add_space(12.0);
 
+            // Auto-escanear instalaciones SoapySDR la primera vez que se abre esta pestaña
+            if !self.desktop_nav.soapy_scan_done {
+                self.desktop_nav.soapy_scan_done = true;
+                let active_ref = self.config.soapy_search_path.as_deref();
+                self.desktop_nav.detected_soapy_installations = scan_all_soapy_installations(active_ref);
+            }
+
             // Diagnóstico de versión y módulos SoapySDR
             if is_available && self.desktop_nav.soapy_diagnostics.is_none() {
                 self.desktop_nav.soapy_diagnostics = Some(inspect_soapy_diagnostics(
@@ -1260,6 +1267,7 @@ impl SignalsSdrApp {
                             self.config.soapy_search_path = Some(path.clone());
                             self.config.apply_environment();
                             self.config.save();
+                            self.desktop_nav.soapy_diagnostics = Some(inspect_soapy_diagnostics(Some(&path)));
                             for item in &mut self.desktop_nav.detected_soapy_installations {
                                 item.is_active = item.path.eq_ignore_ascii_case(&path);
                             }
@@ -1616,7 +1624,7 @@ fn inspect_soapy_diagnostics(active_path: Option<&str>) -> crate::ui::desktop_na
                 diag.version = Some(rest.trim().to_string());
             } else if let Some(rest) = trimmed.strip_prefix("Search path:") {
                 let path_str = rest.trim().to_string();
-                if !path_str.is_empty() && !diag.search_paths.contains(&path_str) {
+                if !path_str.is_empty() && !path_str.ends_with("(missing)") && !diag.search_paths.contains(&path_str) {
                     diag.search_paths.push(path_str);
                 }
             }
@@ -1631,8 +1639,16 @@ fn inspect_soapy_diagnostics(active_path: Option<&str>) -> crate::ui::desktop_na
         .map(std::path::PathBuf::from)
         .collect();
 
-    if let Some(p) = active_path {
-        let soapy_dir = std::path::PathBuf::from(p).join("SoapySDR");
+    let resolved_active = active_path
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(crate::config::AppConfig::find_system_soapy_path);
+
+    if let Some(p) = resolved_active {
+        let soapy_dir = p.join("SoapySDR");
+        if soapy_dir.is_dir() && !module_dirs.contains(&soapy_dir) {
+            module_dirs.push(soapy_dir.clone());
+        }
         if let Ok(entries) = std::fs::read_dir(&soapy_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
@@ -1734,6 +1750,12 @@ fn scan_all_soapy_installations(current_active: Option<&str>) -> Vec<crate::ui::
 
         #[cfg(not(target_os = "windows"))]
         {
+            if let Ok(appdir) = std::env::var("APPDIR") {
+                candidates.push((
+                    std::path::PathBuf::from(appdir).join("usr").join("lib"),
+                    "AppImage - Integrado (Portable)",
+                ));
+            }
             if let Ok(home) = std::env::var("HOME") {
                 let home_path = std::path::PathBuf::from(home);
                 candidates.push((home_path.join("radioconda").join("lib"), "Radioconda - Bibliotecas (~/radioconda/lib)"));
