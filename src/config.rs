@@ -476,6 +476,7 @@ impl AppConfig {
         {
             let resolved_path = self.soapy_search_path.as_ref()
                 .map(PathBuf::from)
+                .filter(|p| p.is_dir())
                 .or_else(Self::find_system_soapy_path);
 
             if let Some(path) = resolved_path {

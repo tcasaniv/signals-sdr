@@ -1053,6 +1053,13 @@ impl SignalsSdrApp {
 
             ui.add_space(12.0);
 
+            // Auto-escanear instalaciones SoapySDR la primera vez que se abre esta pestaña
+            if !self.desktop_nav.soapy_scan_done {
+                self.desktop_nav.soapy_scan_done = true;
+                let active_ref = self.config.soapy_search_path.as_deref();
+                self.desktop_nav.detected_soapy_installations = scan_all_soapy_installations(active_ref);
+            }
+
             // Diagnóstico de versión y módulos SoapySDR
             if is_available && self.desktop_nav.soapy_diagnostics.is_none() {
                 self.desktop_nav.soapy_diagnostics = Some(inspect_soapy_diagnostics(
@@ -1633,6 +1640,7 @@ fn inspect_soapy_diagnostics(active_path: Option<&str>) -> crate::ui::desktop_na
 
     let resolved_active = active_path
         .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
         .or_else(crate::config::AppConfig::find_system_soapy_path);
 
     if let Some(p) = resolved_active {
