@@ -14,7 +14,13 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
   - Soporte nativo en `src/config.rs` y `src/app.rs` para detectar bibliotecas de SoapySDR (`libSoapySDR.so*`, `libSoapySDR.dylib`) en rutas estándar de **Fedora/RHEL/openSUSE** (`/usr/lib64`, `/usr/local/lib64`), **Ubuntu/Debian** (`/usr/lib/x86_64-linux-gnu`, `/usr/lib/aarch64-linux-gnu`, `/usr/lib`, `/usr/local/lib`) y entornos **Radioconda / Conda** (`~/radioconda/lib`, `/opt/radioconda/lib`, etc.).
   - Manejo multiplataforma de `PATH` (`std::env::split_paths` / `join_paths`) y configuración automática de `SOAPY_SDR_PLUGIN_PATH` en sistemas Unix.
   - Panel de **Diagnóstico de Módulos SoapySDR** en Ajustes que consulta `SoapySDRUtil --info` en tiempo real para mostrar la versión instalada, las rutas de búsqueda de módulos y los drivers de hardware detectados (o aviso si no hay módulos instalados).
-  - Validación estricta de rutas manuales en Linux (rechazando rutas de solo herramientas como `/usr/bin`), refresco automático del diagnóstico al guardar y botón **"Restablecer automático"**.
+  - Validación estricta de rutas manuales en Linux (rechazando rutas de solo herramientas como `/usr/bin`), refresco automático del diagnóstico al guardar/cambiar instalación y botón **"Restablecer automático"**.
+  - Auto-escaneo al abrir la pestaña y fallback automático si una ruta guardada previamente ya no existe.
+- **Empaquetado Portable AppImage para Linux (`x86_64` / `aarch64`)**:
+  - Nuevo script `scripts/build-appimage.sh` junto a `packaging/linux/AppRun` y `packaging/linux/signals-sdr.desktop` con icono integrado (`assets/icon_256.png`).
+  - Empaquetado automático de `libSoapySDR.so*`, módulos `SoapySDR/modules0.8/*.so` y sus dependencias SDR, además de `libasound.so.2`, `libxkbcommon.so.0` y `/usr/share/X11/xkb` para portabilidad entre distros.
+  - Detección automática de la instalación integrada del AppImage (`APPDIR/usr/lib`) como `"AppImage - Integrado (Portable)"`.
+  - Integración en `.github/workflows/release.yml` para generar y publicar el `.AppImage` en los releases de Linux.
 
 ---
 
