@@ -1267,6 +1267,7 @@ impl SignalsSdrApp {
                             self.config.soapy_search_path = Some(path.clone());
                             self.config.apply_environment();
                             self.config.save();
+                            self.desktop_nav.soapy_diagnostics = Some(inspect_soapy_diagnostics(Some(&path)));
                             for item in &mut self.desktop_nav.detected_soapy_installations {
                                 item.is_active = item.path.eq_ignore_ascii_case(&path);
                             }
