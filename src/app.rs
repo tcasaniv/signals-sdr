@@ -1616,7 +1616,7 @@ fn inspect_soapy_diagnostics(active_path: Option<&str>) -> crate::ui::desktop_na
                 diag.version = Some(rest.trim().to_string());
             } else if let Some(rest) = trimmed.strip_prefix("Search path:") {
                 let path_str = rest.trim().to_string();
-                if !path_str.is_empty() && !diag.search_paths.contains(&path_str) {
+                if !path_str.is_empty() && !path_str.ends_with("(missing)") && !diag.search_paths.contains(&path_str) {
                     diag.search_paths.push(path_str);
                 }
             }
