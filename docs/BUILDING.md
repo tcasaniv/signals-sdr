@@ -60,13 +60,13 @@ cd signals-sdr
 
 | Dispositivo | Debian / Ubuntu (`apt`) | Fedora (`dnf`) | Arch (`pacman`) |
 | :--- | :--- | :--- | :--- |
-| **HackRF One** *(también en Seify Nativo)* | `soapysdr-module-hackrf` | *Compilar / AppImage / Radioconda* | `soapyhackrf` |
+| **HackRF One** *(también en Seify Nativo)* | `soapysdr-module-hackrf` | *Compilar (`SoapyHackRF`) / Radioconda* | `soapyhackrf` |
 | **RTL-SDR** | `soapysdr-module-rtlsdr` | `soapy-rtlsdr` | `soapyrtlsdr` |
-| **PlutoSDR** | `soapysdr-module-plutosdr` *(Ubuntu 26.04+)* | *AppImage / Radioconda* | `soapyplutosdr` |
+| **PlutoSDR** | `soapysdr-module-plutosdr` *(Ubuntu 26.04+)* | *Compilar (`SoapyPlutoSDR`) / Radioconda* | `soapyplutosdr` |
 | **USRP (UHD)** | `soapysdr-module-uhd` | `soapy-uhd` | `soapyuhd` |
 | **Airspy / AirspyHF** | `soapysdr-module-airspy` / `-airspyhf` | `soapy-airspyhf` | `soapyairspy` |
-| **bladeRF** | `soapysdr-module-bladerf` | *AppImage / Radioconda* | `soapybladerf` |
-| **LimeSDR** | `soapysdr-module-lms7` | *AppImage / Radioconda* | `limesuite` |
+| **bladeRF** | `soapysdr-module-bladerf` | *Compilar (`SoapyBladeRF`) / Radioconda* | `soapybladerf` |
+| **LimeSDR** | `soapysdr-module-lms7` | *Compilar (`LimeSuite`) / Radioconda* | `limesuite` |
 
 ### 3. Compilar y Empaquetar
 ```bash
