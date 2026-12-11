@@ -1105,6 +1105,41 @@ impl SignalsSdrApp {
                                         .color(theme.text_secondary()),
                                 );
                             }
+                            ui.add_space(6.0);
+                            ui.horizontal_wrapped(|ui| {
+                                const SDR_DRIVERS: &[(&str, &[&str])] = &[
+                                    ("RTL-SDR", &["rtlsdr"]),
+                                    ("HackRF", &["hackrf"]),
+                                    ("PlutoSDR", &["pluto"]),
+                                    ("LimeSDR", &["lms7", "lime"]),
+                                    ("bladeRF", &["bladerf"]),
+                                    ("USRP", &["uhd"]),
+                                    ("Airspy", &["airspy"]),
+                                ];
+                                for &(label, patterns) in SDR_DRIVERS {
+                                    let present = diag.modules.iter().any(|m| {
+                                        let lower = m.to_lowercase();
+                                        patterns.iter().any(|p| lower.contains(p))
+                                    });
+                                    let (icon, color) = if present {
+                                        (crate::icons::ICON_CHECK_CIRCLE.codepoint, theme.status_success())
+                                    } else {
+                                        (crate::icons::ICON_INFO.codepoint, theme.text_secondary())
+                                    };
+                                    Frame::new()
+                                        .fill(theme.surface_container_high())
+                                        .stroke(Stroke::new(1.0, if present { color } else { theme.card_border() }))
+                                        .corner_radius(6.0)
+                                        .inner_margin(egui::Margin::symmetric(8, 3))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 4.0;
+                                                ui.label(RichText::new(icon).size(13.0).color(color));
+                                                ui.label(RichText::new(label).size(11.5).color(if present { theme.text_primary() } else { theme.text_secondary() }));
+                                            });
+                                        });
+                                }
+                            });
                         });
                     });
                 ui.add_space(12.0);

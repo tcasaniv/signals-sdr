@@ -41,7 +41,7 @@ cargo run --release
 cargo test
 ```
 
-> Para dependencias del sistema en Linux/macOS/Windows (SoapySDR, ALSA, X11/Wayland), consulta [CONTRIBUTING.md](CONTRIBUTING.md) o los scripts en `scripts/`.
+> Para dependencias de compilación y configuración por plataforma (Windows, Linux, macOS Apple Silicon y WebAssembly), consulta [docs/BUILDING.md](docs/BUILDING.md) o [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
