@@ -956,6 +956,8 @@ impl IssSstvPipeline {
     }
 
     pub fn execute_pipeline(&mut self, config: &AppConfig) {
+        self.step_preprocess(config);
+
         #[cfg(not(target_arch = "wasm32"))]
         {
             let res_arc = std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -963,7 +965,8 @@ impl IssSstvPipeline {
             self.active_async_phase = Some(IssSstvAsyncPhase::AllPhases);
             self.status_message = "Procesando codificación completa ISS SSTV en segundo plano...".to_string();
 
-            let img = self.img.get_image().cloned()
+            let img = self.preprocessed_dynamic.clone()
+                .or_else(|| self.img.get_image().cloned())
                 .unwrap_or_else(|| DynamicImage::ImageRgb8(RgbImage::new(320, 240)));
             let mode = self.selected_mode;
             let sdr_rate = self.sdr_sample_rate;
