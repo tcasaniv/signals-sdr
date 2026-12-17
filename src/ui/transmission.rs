@@ -1,7 +1,7 @@
 use crate::config::AppConfig;
-use crate::export::formats::IqExportFormat;
+use iq_files::IqExportFormat;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::export::formats::export_iq_file;
+use iq_files::export_iq_file;
 use crate::icons;
 use crate::sdr::{
     detect_detailed_radios, DetectedDeviceInfo, GnuRadioFormat, GnuRadioProtocol,
@@ -1414,10 +1414,10 @@ fn render_file_panel(
                     {
                         let filename = format!("{}.{}", state.output_filename, state.export_format.default_extension());
                         let mime_type = match state.export_format {
-                            crate::export::IqExportFormat::WavIq16 | crate::export::IqExportFormat::WavAudioMono => "audio/wav",
+                            iq_files::IqExportFormat::WavIq16 | iq_files::IqExportFormat::WavAudioMono => "audio/wav",
                             _ => "application/octet-stream",
                         };
-                        match crate::export::export_iq_to_memory(active_samples, active_rate, state.export_format) {
+                        match iq_files::export_iq_to_memory(active_samples, active_rate, state.export_format) {
                             Ok(bytes) => {
                                 match crate::web_utils::trigger_browser_download(&filename, &bytes, mime_type) {
                                     Ok(_) => {

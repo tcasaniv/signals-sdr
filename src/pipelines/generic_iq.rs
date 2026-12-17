@@ -1,6 +1,6 @@
 use crate::channel::ChannelEffectsState;
 use crate::config::AppConfig;
-use crate::export::formats::{read_iq_file, IqExportFormat};
+use iq_files::{read_iq_file, IqExportFormat};
 use crate::sdr::SdrTransmissionController;
 use crate::theme::AppTheme;
 use crate::ui::channel_effects::render_channel_effects_tab;
@@ -234,7 +234,7 @@ impl GenericIqPipeline {
             Some(b) => b.as_slice(),
             None => return,
         };
-        match crate::export::formats::read_iq_from_memory(bytes, self.input_format) {
+        match iq_files::read_iq_from_memory(bytes, self.input_format) {
             Ok((samples, detected_sr)) => {
                 self.sample_rate = detected_sr;
                 let count = samples.len();

@@ -1,4 +1,4 @@
-use signals_sdr::export::formats::{export_iq_file, read_iq_file, IqExportFormat};
+use iq_files::{export_iq_file, read_iq_file, IqExportFormat};
 use std::fs;
 
 #[test]
