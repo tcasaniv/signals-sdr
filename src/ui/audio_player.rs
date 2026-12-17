@@ -153,18 +153,27 @@ impl AudioPlayerWidget {
                     let mut loaded = false;
 
                     if let Some(ref path) = self.loaded_path {
-                        if let Ok(file) = File::open(path) {
-                            let reader = BufReader::new(file);
-                            if let Ok(source) = rodio::Decoder::try_from(reader) {
-                                player.append(source);
-                                loaded = true;
+                        match File::open(path) {
+                            Ok(file) => {
+                                let reader = BufReader::new(file);
+                                match rodio::Decoder::try_from(reader) {
+                                    Ok(source) => {
+                                        player.append(source);
+                                        loaded = true;
+                                    }
+                                    Err(e) => log::warn!("No se pudo decodificar el audio '{}': {:?}", path, e),
+                                }
                             }
+                            Err(e) => log::warn!("No se pudo abrir el archivo de audio '{}': {}", path, e),
                         }
                     } else if let Some(ref bytes) = self.loaded_bytes {
                         let cursor = std::io::Cursor::new(bytes.clone());
-                        if let Ok(source) = rodio::Decoder::try_from(cursor) {
-                            player.append(source);
-                            loaded = true;
+                        match rodio::Decoder::try_from(cursor) {
+                            Ok(source) => {
+                                player.append(source);
+                                loaded = true;
+                            }
+                            Err(e) => log::warn!("No se pudo decodificar el audio en memoria: {:?}", e),
                         }
                     }
 
