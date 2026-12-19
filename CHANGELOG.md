@@ -7,16 +7,24 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
-## [0.5.1] - En desarrollo
+## [0.6.0] - En desarrollo
 
-### Añadido y Mejorado (Controlador SoapySDR Multiplataforma)
-- **Detección y Configuración de SoapySDR en Linux/Unix**:
+### Refactorización y Arquitectura Modular (Crates Independientes en `crates.io`)
+- **`signal-instrument v0.1.0` (`signal-instrument-rs`):** Extracción completa del Instrumento Virtual de Laboratorio (`virtual_sink.rs`, `spectrogram.rs`, `theme.rs`, paletas y `ThemeId`) a un crate independiente con soporte de widget embebible `egui`, núcleo DSP sin UI y aplicación `standalone` (`eframe` + `iq-files`). Incluye `export_title_prefix` configurable para las capturas PNG (establecido en `"SIGNALS SDR"` desde `src/ui/transmission.rs`). Eliminadas 9,241 líneas duplicadas de `signals-sdr`.
+- **`sdr-network v0.1.2` (`sdr-network-rs`):** Extracción de `src/sdr/network_tx.rs` (servidor RTL-TCP y stream GNU Radio UDP/TCP) a un crate independiente sin dependencias obligatorias (`std::net`), modularizado en `controller.rs`, `gnuradio.rs` y `rtl_tcp.rs`, con **deadline monotónico** para eliminar *drift* acumulado y *underruns* en clientes como SDR++.
+- **`rf-channels v0.1.0` (`rf-channels-rs`):** Extracción de la simulación de efectos de canal RF (`src/channel/effects.rs`, AWGN, Doppler, fading y presets) a un crate independiente en `crates.io`.
+- **`iq-files v0.1.1`:** Eliminado el wrapper redundante `src/export/` (`formats.rs`, `mod.rs`) para consumir `iq-files` directamente en `signals-sdr` y sus tests.
+
+### Corregido y Mejorado
+- **Reproducción de Audio WAV (`rodio`):** Habilitada la feature `"wav"` en `Cargo.toml` y añadidos logs de advertencia en `src/ui/audio_player.rs` si falla la apertura o decodificación del audio.
+- **Preprocesamiento en `ISS SSTV` (`Procesar Todo`):** `execute_pipeline` ahora ejecuta `step_preprocess` antes de codificar la trama SSTV para actualizar y mostrar la vista previa de Fase 1.
+- **Guía de Compilación (`docs/BUILDING.md`):** Nueva guía unificada multiplataforma (Windows, Linux, macOS Apple Silicon y WebAssembly) enlazada desde `README.md`.
+- **Controlador SoapySDR en Linux/Unix y Badges por SDR:**
   - Soporte nativo en `src/config.rs` y `src/app.rs` para detectar bibliotecas de SoapySDR (`libSoapySDR.so*`, `libSoapySDR.dylib`) en rutas estándar de **Fedora/RHEL/openSUSE** (`/usr/lib64`, `/usr/local/lib64`), **Ubuntu/Debian** (`/usr/lib/x86_64-linux-gnu`, `/usr/lib/aarch64-linux-gnu`, `/usr/lib`, `/usr/local/lib`) y entornos **Radioconda / Conda** (`~/radioconda/lib`, `/opt/radioconda/lib`, etc.).
   - Manejo multiplataforma de `PATH` (`std::env::split_paths` / `join_paths`) y configuración automática de `SOAPY_SDR_PLUGIN_PATH` en sistemas Unix.
-  - Panel de **Diagnóstico de Módulos SoapySDR** en Ajustes que consulta `SoapySDRUtil --info` en tiempo real para mostrar la versión instalada, las rutas de búsqueda de módulos y los drivers de hardware detectados (o aviso si no hay módulos instalados).
-  - Validación estricta de rutas manuales en Linux (rechazando rutas de solo herramientas como `/usr/bin`), refresco automático del diagnóstico al guardar/cambiar instalación y botón **"Restablecer automático"**.
-  - Auto-escaneo al abrir la pestaña y fallback automático si una ruta guardada previamente ya no existe.
-- **Empaquetado Portable AppImage para Linux (`x86_64` / `aarch64`)**:
+  - Panel de **Diagnóstico de Módulos SoapySDR** en Ajustes que consulta `SoapySDRUtil --info` en tiempo real (filtrando rutas `(missing)`), muestra **badges visuales por cada SDR** con Material Icons (`egui_icons`) y avisa si no hay módulos instalados.
+  - Validación estricta de rutas manuales en Linux (rechazando rutas de solo herramientas como `/usr/bin`), auto-escaneo al abrir la pestaña, fallback automático si una ruta guardada ya no existe, refresco automático al guardar/cambiar instalación y botón **"Restablecer automático"**.
+- **Empaquetado Portable AppImage para Linux (`x86_64` / `aarch64`):**
   - Nuevo script `scripts/build-appimage.sh` junto a `packaging/linux/AppRun` y `packaging/linux/signals-sdr.desktop` con icono integrado (`assets/icon_256.png`).
   - Empaquetado automático de `libSoapySDR.so*`, módulos `SoapySDR/modules0.8/*.so` y sus dependencias SDR, además de `libasound.so.2`, `libxkbcommon.so.0` y `/usr/share/X11/xkb` para portabilidad entre distros.
   - Detección automática de la instalación integrada del AppImage (`APPDIR/usr/lib`) como `"AppImage - Integrado (Portable)"`.
