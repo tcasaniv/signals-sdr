@@ -152,6 +152,7 @@ pub fn render_transmission_tab(
 ) {
     state.ensure_devices_probed();
     state.virtual_sink.pipeline_slug = pipeline_slug.to_string();
+    state.virtual_sink.export_title_prefix = "SIGNALS SDR".to_string();
 
     if state.configured_for_pipeline.as_deref() != Some(pipeline_slug) {
         let is_digital = matches!(pipeline_slug, "meteor_lrpt" | "noaa_hrpt" | "digital_mod" | "generic_iq");
