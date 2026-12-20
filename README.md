@@ -15,9 +15,9 @@ Diseñada para **estudiantes universitarios, docentes, radioaficionados e invest
 ## Características Clave
 
 - **10 Pipelines Didácticos:** Satélites (`NOAA APT`, `METEOR LRPT`), SSTV (`ISS SSTV`, `Generic SSTV` con preprocesamiento y vista previa), Analógicas (`Generic FM`, `Generic AM`), Digitales (`Modulación Digital`, `Código Morse CW`), Instrumentos (`Generador de Señales`) y `Generic IQ`.
-- **Instrumento Virtual de Laboratorio (VSA) + Servidor RTL-TCP:** Espectro FFT, Cascada temporal, Osciloscopio I/Q, Constelación OQPSK/QAM, Diagrama de Ojo y emulación RTL-SDR (`127.0.0.1:1234`) compatible con SDR#, SDR++, GQRX y GNU Radio.
-- **UI/UX Adaptativa y 11 Temas:** Diseño responsivo (Escritorio $\ge 720\text{ px}$ / Móvil $< 720\text{ px}$), iconografía vectorial y 11 temas claros/oscuros con contraste unificado.
-- **Rendimiento y Multiplataforma:** Efectos de canal paralelos multi-hilo (`std::thread::scope`), compilación `--release` optimizada (`Thin LTO`, `strip`, `panic = "abort"`), soporte para Windows, Linux, macOS, Raspberry Pi (ARM) y WebAssembly.
+- **Instrumento Virtual de Laboratorio + Red SDR:** Espectro FFT, Cascada temporal, Osciloscopio I/Q, Constelación OQPSK/QAM y Diagrama de Ojo (`signal-instrument`); servidor RTL-TCP y streaming GNU Radio UDP/TCP (`sdr-network`); hardware SDR vía `seify` / `SoapySDR`.
+- **UI/UX Adaptativa y 11 Temas:** Diseño responsivo (Escritorio $\ge 720\text{ px}$ / Móvil $< 720\text{ px}$), iconografía vectorial (`egui_icons`) y 11 temas claros/oscuros con contraste unificado.
+- **Rendimiento y Multiplataforma:** Efectos de canal paralelos (`rf-channels`), compilación `--release` optimizada (`Thin LTO`, `strip`, `panic = "abort"`), empaquetado **AppImage** en Linux, soporte para Windows, Linux, macOS Apple Silicon, Raspberry Pi (ARM) y WebAssembly.
 
 ---
 

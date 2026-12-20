@@ -38,6 +38,10 @@ Sin embargo, aplican las siguientes reglas obligatorias:
 - **Target WebAssembly (opcional pero recomendado):** `rustup target add wasm32-unknown-unknown`.
 - **Cargo-clippy y Rustfmt:** `rustup component add clippy rustfmt`.
 - **Git** configurado con tu nombre y correo electrónico real.
+- Para dependencias de sistema por plataforma (Windows, Linux, macOS Apple Silicon), consulta [docs/BUILDING.md](docs/BUILDING.md).
+- Para conocer el flujo de señal y qué hace cada crate del proyecto, consulta [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Para dependencias de sistema por plataforma (Windows, Linux, macOS Apple Silicon), consulta [docs/BUILDING.md](docs/BUILDING.md).
+- Para conocer el flujo de señal y qué hace cada crate del proyecto, consulta [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Flujo de Trabajo (Fork & Branch)
 1. Haz un **Fork** del repositorio en GitHub.

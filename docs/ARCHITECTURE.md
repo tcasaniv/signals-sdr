@@ -6,38 +6,65 @@ Este documento describe la arquitectura modular de **Signals SDR**, el flujo de 
 
 ## 1. Visión General de la Arquitectura
 
-Signals SDR está construido en **Rust** utilizando un enfoque modular desacoplado en capas:
+**Signals SDR** está construido en **Rust** con una arquitectura modular organizada en capas.
+
+### 1.1. Flujo General de Señal
+
+```mermaid
+flowchart LR
+    A["1. Fuente<br/>(Imagen, Audio, Datos, I/Q)"] --> B["2. Codificación / Modulación<br/>(Pipelines + Moduladores)"]
+    B --> C["3. Efectos de Canal<br/>(AWGN, Doppler, Fading)"]
+    C --> D["4. Destino<br/>(SDR, Red, Archivo I/Q)"]
+    C -.-> E["Instrumento Virtual<br/>(Espectro, Cascada, Ojo, Constelación)"]
+```
+
+### 1.2. Capas y Dependencias del Sistema
 
 ```mermaid
 flowchart TD
-    subgraph UI ["Capa de Presentación (egui / eframe)"]
-        Nav["Navegación Unificada (M3 / HIG)<br/>Rail Escritorio (72 px) / Bottom Bar Móvil"]
-        Catalog["Catálogo Deslizable (220-450 px)<br/>Buscador en Vivo y Filtros de Categoría"]
-        VirtualInst["Instrumento Virtual de Laboratorio<br/>FFT, Cascada 2D, Osciloscopio I/Q, Constelación y Métricas"]
+    subgraph UI["Capa de Interfaz (egui / eframe / egui_icons)"]
+        App["app.rs · Navegación · Catálogo · Ajustes"]
+        View["signal-instrument<br/>(Espectro, Cascada, Osciloscopio, Ojo, Constelación, Tema)"]
     end
 
-    subgraph PipelineLayer ["Capa Didáctica de Pipelines (src/pipelines/)"]
-        P1["1. Elegir Fuente (Imágenes, Audios, Archivos I/Q)"]
-        P2["2. Codificación / Modulación Paso a Paso"]
-        P3["3. Efectos de Canal (Hilo Background sin Truncamiento)"]
-        P4["4. Transmisión (Selector de Destino)"]
+    subgraph Core["Orquestación (signals-sdr)"]
+        Pipelines["src/pipelines/<br/>10 pipelines didácticos"]
+        Config["src/config.rs<br/>Configuración y rutas SoapySDR"]
+        Tx["src/sdr/worker.rs<br/>Controlador de transmisión"]
     end
 
-    subgraph TransmissionSubsystems ["Capa de Emisión y Transporte (src/sdr/ y src/export/)"]
-        SDR_HW["Hardware SDR Físico (Seify)<br/>HackRF, bladeRF, USRP, SoapySDR, Dummy"]
-        RTL_TCP["Servidor RTL-TCP Didáctico (TCP 1234)<br/>Emulación R820T, 29 pasos ganancia, Dither ADC -75 dBFS"]
-        GNURadio["Streaming GNU Radio (UDP)<br/>Formatos Float32, Complex32, Int16"]
-        IQ_Files["Archivos I/Q en Disco<br/>WAV I/Q 16-bit, RAW SC16_Q11, int8, float32"]
+    subgraph DSP["Crates de Procesamiento y E/S"]
+        Enc["Codificadores Sat/SSTV<br/>apt-encoder · lrpt-encoder · sstv-encoder"]
+        Mod["Moduladores<br/>fm · am · cw · ask · fsk · psk · signal-generator"]
+        Ch["rf-channels<br/>Efectos de canal RF"]
+        IO["iq-files · hound · symphonia · rodio<br/>Archivos I/Q y audio"]
     end
 
-    UI --> PipelineLayer
-    P1 --> P2 --> P3 --> P4
-    P4 --> SDR_HW
-    P4 --> RTL_TCP
-    P4 --> GNURadio
-    P4 --> IQ_Files
-    P4 -.-> VirtualInst
+    subgraph Out["Crates de Emisión"]
+        HW["seify (HackRF, bladeRF, USRP, Dummy) · SoapySDR"]
+        Net["sdr-network<br/>(RTL-TCP, GNU Radio UDP/TCP)"]
+    end
+
+    App --> Pipelines
+    App --> View
+    App --> Config
+    Pipelines --> Enc & Mod & Ch & IO
+    Pipelines --> Tx
+    Tx --> HW & Net
 ```
+
+### 1.3. Crates y Rol en Signals SDR
+
+| Categoría | Crate | Función en Signals SDR |
+| :--- | :--- | :--- |
+| **Interfaz gráfica** | `egui`, `eframe`, `egui_extras`, `egui_icons` | Renderizado multiplataforma, diseño responsivo e iconografía Material Icons |
+| **Instrumentación** | `signal-instrument` | Espectro FFT, cascada, osciloscopio, diagrama de ojo, constelación, espectrograma, tema y paletas |
+| **Codificación** | `apt-encoder`, `lrpt-encoder`, `sstv-encoder` | Generación de tramas NOAA APT, METEOR LRPT y modos SSTV (ISS / Genérico) |
+| **Modulación** | `fm-modulator`, `am-modulator`, `cw-modulator` | Modulación analógica FM/AM y código Morse (CW) |
+| **Modulación digital** | `ask-modulator`, `fsk-modulator`, `psk-modulator`, `signal-generator` | Modulaciones OOK/ASK, FSK, BPSK/QPSK, ondas sintéticas y ruido |
+| **Canal RF** | `rf-channels` | Simulación de AWGN, desplazamiento Doppler, desvanecimiento y presets de canal |
+| **Archivos y audio** | `iq-files`, `image`, `hound`, `symphonia`, `rodio` | Importación/exportación de archivos I/Q, imágenes y reproducción/decodificación de audio |
+| **Hardware y red** | `seify`, `sdr-network` | Transmisión en hardware SDR (HackRF, bladeRF, USRP, SoapySDR, Dummy), servidor RTL-TCP y streaming GNU Radio UDP/TCP |
 
 ---
 

@@ -21,7 +21,14 @@ Signals SDR invierte el flujo: permite **generar transmisiones idénticas a las 
 
 ---
 
-## 2. Estado de Implementación (Versión v0.5.0 - Actual)
+## 2. Estado de Implementación (v0.5.0 / v0.6.0 en desarrollo)
+
+### 2.0. Organización Modular por Función
+- **Visualización e instrumentación:** `signal-instrument` (espectro, cascada, osciloscopio, ojo, constelación, espectrograma, tema y paletas).
+- **Red SDR:** `sdr-network` (servidor RTL-TCP con *deadline monotónico* y streaming GNU Radio UDP/TCP).
+- **Efectos de canal RF:** `rf-channels` (AWGN, Doppler, fading y presets).
+- **Archivos I/Q:** `iq-files` (importación/exportación WAV, SC16, int8 y float32).
+- **Codificación y modulación:** `apt-encoder`, `lrpt-encoder`, `sstv-encoder`, `fm-modulator`, `am-modulator`, `cw-modulator`, `ask-modulator`, `fsk-modulator`, `psk-modulator`, `signal-generator`.
 
 ### 2.1. Arquitectura de UI/UX Unificada (Material 3 + Apple HIG)
 - **Framework:** `egui / eframe` en Rust puro a 60 FPS estables.
