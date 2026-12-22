@@ -1,7 +1,7 @@
 # Signals SDR
 
 [![Licencia: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Versión](https://img.shields.io/badge/version-0.5.0-green.svg)](Cargo.toml)
+[![Versión](https://img.shields.io/badge/version-0.6.0-green.svg)](Cargo.toml)
 [![Rust: 2021](https://img.shields.io/badge/Rust-2021_Edition-orange.svg)](https://www.rust-lang.org/)
 [![UI: Material 3 / HIG](https://img.shields.io/badge/UI-Material_3_%2F_Apple_HIG-purple.svg)](docs/ARCHITECTURE.md)
 [![Tests: 64 passed](https://img.shields.io/badge/tests-64%20passed-brightgreen.svg)](tests/)
@@ -26,7 +26,7 @@ Diseñada para **estudiantes universitarios, docentes, radioaficionados e invest
 - **[Guía de Pipelines Didácticos (`docs/PIPELINES.md`)](docs/PIPELINES.md)** — Detalle de los 10 pipelines, fases, preprocesamiento y micro-pistas teóricas.
 - **[Instrumento Virtual y Servidor RTL-TCP (`docs/VIRTUAL_INSTRUMENTS.md`)](docs/VIRTUAL_INSTRUMENTS.md)** — VSA integrado, constelación, cascada y emulación RTL-SDR.
 - **[Arquitectura del Sistema (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)** — Diseño modular, crates externos y flujo de datos.
-- **[Roadmap (`ROADMAP.md`)](ROADMAP.md)** — Estado actual (`v0.5.0`) y próximos hitos.
+- **[Roadmap (`ROADMAP.md`)](ROADMAP.md)** — Estado actual (`v0.6.0`) y próximos hitos.
 - **[Registro de Cambios (`CHANGELOG.md`)](CHANGELOG.md)** — Historial de versiones.
 
 ---

@@ -7,7 +7,7 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ---
 
-## [0.6.0] - En desarrollo
+## [0.6.0] - 2026-12-22
 
 ### Refactorización y Arquitectura Modular (Crates Independientes en `crates.io`)
 - **`signal-instrument v0.1.0` (`signal-instrument-rs`):** Extracción completa del Instrumento Virtual de Laboratorio (`virtual_sink.rs`, `spectrogram.rs`, `theme.rs`, paletas y `ThemeId`) a un crate independiente con soporte de widget embebible `egui`, núcleo DSP sin UI y aplicación `standalone` (`eframe` + `iq-files`). Incluye `export_title_prefix` configurable para las capturas PNG (establecido en `"SIGNALS SDR"` desde `src/ui/transmission.rs`). Eliminadas 9,241 líneas duplicadas de `signals-sdr`.

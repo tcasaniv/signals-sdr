@@ -12,3 +12,4 @@ Cargo.lock
 !assets/*.ico
 dist/
 *ignore*
+*.AppImage
