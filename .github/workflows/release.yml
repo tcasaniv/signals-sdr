@@ -145,8 +145,60 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - name: Generate Release Notes from CHANGELOG
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          VERSION="${TAG#v}"
+          NOTES=$(awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { found=1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md)
+
+          cat <<EOF > release-notes.md
+          # Signals SDR ${TAG}
+
+          Esta versión incluye la **versión web** alojada en GitHub Pages y **ejecutables precompilados** para Windows, Linux (\`.tar.gz\` y \`.AppImage\` portable) y macOS (Apple Silicon).
+
+          ## Demo en Línea (WebAssembly)
+
+          Puedes probar la app directamente desde tu navegador sin instalar dependencias: [Abrir Signals SDR Web](https://tcasaniv.github.io/signals-sdr/)
+
+          ## Instalación y Ejecución
+
+          ### Windows 10 / 11 (x64)
+          1. Descarga \`signals-sdr-${TAG}-windows-amd64.zip\`.
+          2. Descomprime y ejecuta \`.\signals-sdr.exe\`.
+
+          ### Linux (x64)
+          - **AppImage portable (recomendado):**
+            \`\`\`bash
+            chmod +x signals-sdr-linux-amd64-${TAG}.AppImage
+            ./signals-sdr-linux-amd64-${TAG}.AppImage
+            \`\`\`
+          - **Binario comprimido (\`.tar.gz\`):**
+            \`\`\`bash
+            tar -xzvf signals-sdr-linux-amd64-${TAG}.tar.gz
+            ./signals-sdr
+            \`\`\`
+
+          ### macOS (Apple Silicon M1/M2/M3/M4)
+          \`\`\`bash
+          tar -xzvf signals-sdr-macos-arm64-${TAG}.tar.gz
+          ./signals-sdr
+          \`\`\`
+          > [!TIP]
+          > Si Gatekeeper bloquea la ejecución: \`xattr -cr signals-sdr\`.
+
+          ## Novedades y Mejoras en ${TAG}
+
+          ${NOTES}
+          EOF
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: Signals SDR ${{ github.ref_name }}
           files: release-assets/*
+          body_path: release-notes.md
           generate_release_notes: false
